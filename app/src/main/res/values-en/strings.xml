@@ -41,6 +41,7 @@
     <string name="lsposed_fix_ok">Fixed, restarting UI</string>
     <string name="lsposed_fix_failed">Fix failed: %1$s</string>
     <string name="lsposed_ready">LSPosed ready</string>
+    <string name="lsposed_need_reboot">Zygisk injection is broken and cannot be fixed in-app. Please reboot fully (temporary root will be lost; re-run one-tap root after reboot)</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Do not switch theme or language during execution</string>

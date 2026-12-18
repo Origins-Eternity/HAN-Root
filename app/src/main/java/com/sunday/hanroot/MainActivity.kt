@@ -259,10 +259,16 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     btnFixLsposed.isEnabled = true
                     if (result.isSuccess) {
-                        // 修复成功即持久化已就绪态，禁用按钮防止重复点击
-                        markLspDone()
-                        applyLsposedButtonState()
-                        Toast.makeText(this, getString(R.string.lsposed_fix_ok), Toast.LENGTH_SHORT).show()
+                        val state = result.getOrNull()
+                        if (state == "NEED_REBOOT") {
+                            // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
+                            Toast.makeText(this, getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG).show()
+                        } else {
+                            // 真实检测到 System server: connected 才算修复成功
+                            markLspDone()
+                            applyLsposedButtonState()
+                            Toast.makeText(this, getString(R.string.lsposed_fix_ok), Toast.LENGTH_SHORT).show()
+                        }
                     } else {
                         val msg = result.exceptionOrNull()?.message ?: ""
                         Toast.makeText(this, getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_SHORT).show()

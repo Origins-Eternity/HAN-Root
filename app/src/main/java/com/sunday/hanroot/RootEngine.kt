@@ -87,41 +87,78 @@ object RootEngine {
     }.getOrDefault(false)
 
     /**
-     * 修复软重启后 LSPosed 未生效：先拉起 lspd，再重启 zygote 让 system_server 重新注入。
-     * 全部命令经 Shizuku 的 su 执行（不依赖 14444 root shell），以便 Shell 授权被撤销时
-     * 由调用方引导用户重新授权 Shizuku。
+     * 修复软重启后 LSPosed 未生效：拉起 lspd -> 确认 daemon 在线 -> 重启 zygote -> 复检注入。
+     *
+     * 关键教训（2026-12-18 真机验证）：
+     * - su 上下文里 `cd ... && ./daemon` 相对路径会报 No such file or directory，必须用绝对路径。
+     * - daemon 包装层会 segfault，直接绝对路径执行 lspd 最稳。
+     * - 只确认 lspd 进程在不够；ZygiskNext bridge 断时 daemon 虽在线但 system_server 永远连不上，
+     *   此时 App 内无解（需完整重启重建 Zygisk），必须诚实反馈而非假报成功。
+     *
+     * 返回状态前缀：OK / NEED_REBOOT（bridge 断或注入未恢复）
      */
     fun fixLsposed(): Result<String> = runCatching {
-        val quoted = { s: String -> s.replace("'", "'\\''") }
-        val start = exec(
-            "su -c '" + quoted(
-                """
-                if ps -A | grep -q "[l]spd"; then
-                  echo LSPD_RUNNING
-                elif cd /data/adb/modules/zygisk_lsposed 2>/dev/null; then
-                  (setsid ./daemon --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &)
-                  i=0
-                  while [ ${'$'}i -lt 12 ]; do
-                    if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; break; fi
-                    i=${'$'}((i+1)); sleep 0.5
-                  done
-                else
-                  echo NO_LSPOSED_MODULE
-                fi
-                """.trimIndent()
-            ) + "'",
-            timeoutMs = 30_000
-        )
-        val out = (start.stdout + start.stderr).trim()
-        if (!out.contains("LSPD_RUNNING")) {
-            throw IllegalStateException(out.ifEmpty { "lspd 启动失败" })
+        val LSPD = "/data/adb/modules/zygisk_lsposed/lspd"
+        val LSPCTL = "/data/adb/ksu/bin/lspctl"
+
+        // 0) 模块是否存在
+        val chk = execRoot("[ -x $LSPD ] && echo HAS_LSPD || echo NO_LSPD", timeoutMs = 8_000)
+        if (!(chk.stdout + chk.stderr).contains("HAS_LSPD")) {
+            throw IllegalStateException("未找到 LSPosed 模块")
         }
-        // zygote 重启后连接会断开，忽略命令返回
+
+        // 1) 拉起 lspd（绝对路径，优先用已有的；否则 nohup 后台启动）
+        val start = execRoot(
+            """
+            if ps -A | grep -q "[l]spd"; then
+              echo LSPD_ALREADY
+            else
+              nohup $LSPD --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &
+              echo LSPD_LAUNCHED
+            fi
+            """.trimIndent(),
+            timeoutMs = 15_000
+        )
+
+        // 2) 轮询确认 daemon 可连（lspctl status 能返回即 daemon 在线）
+        var daemonOnline = false
+        for (i in 0 until 12) {
+            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+            val s = st.stdout + st.stderr
+            if (s.contains("LSPosed", ignoreCase = true) && !s.contains("cannot connect", ignoreCase = true)) {
+                daemonOnline = true
+                break
+            }
+            Thread.sleep(500)
+        }
+        if (!daemonOnline) {
+            // daemon 起不来：Zygisk 层或模块损坏，App 内无法自愈
+            return@runCatching "NEED_REBOOT"
+        }
+
+        // 3) 若 system_server 已连接，无需重启直接成功
+        val before = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
+            return@runCatching "OK"
+        }
+
+        // 4) 重启 zygote，让 system_server 重新走 Zygisk 注入
         try {
-            exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000)
+            execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
         } catch (_: Throwable) {
         }
-        "LSPD_RUNNING"
+
+        // 5) 等待 system_server 重新起来后复检注入（zombie 重启期间连接会断，需容错）
+        for (i in 0 until 40) {
+            Thread.sleep(1000)
+            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+            val s = st.stdout + st.stderr
+            if (s.contains("System server: connected", ignoreCase = true)) {
+                return@runCatching "OK"
+            }
+        }
+        // 复检仍未连接：Zygisk bridge 断，App 内无解
+        "NEED_REBOOT"
     }
 
     /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
