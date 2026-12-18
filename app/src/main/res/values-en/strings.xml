@@ -127,6 +127,15 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     </string-array>
 
     <string name="row_theme_value_current">%1$s</string>
+    <string name="row_check_update">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_latest_title">Up to date</string>
+    <string name="update_latest_message">Version v%1$s is up to date.</string>
+    <string name="update_found_title">New version %1$s</string>
+    <string name="update_found_message">Current version: v%1$s\n\n%2$s</string>
+    <string name="update_open">Download</string>
+    <string name="update_ok">OK</string>
+    <string name="update_check_failed">Update check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>
     <string name="row_github_summary">Origins-Eternity/HAN-Root · tap to view source</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>

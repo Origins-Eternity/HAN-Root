@@ -90,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowLanguage: View
     private lateinit var rowAbout: View
     private lateinit var rowGithub: View
+    private lateinit var rowCheckUpdate: View
+    private lateinit var rowUpdateValue: TextView
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -200,6 +202,8 @@ class MainActivity : AppCompatActivity() {
         rowLanguage = findViewById(R.id.rowLanguage)
         rowAbout = findViewById(R.id.rowAbout)
         rowGithub = findViewById(R.id.rowGithub)
+        rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
+        rowUpdateValue = findViewById(R.id.rowUpdateValue)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -263,9 +267,11 @@ class MainActivity : AppCompatActivity() {
             showOptionsPopup(rowLanguage, false)
         }
 
-        // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库
+        // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
         rowAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
         rowGithub.setOnClickListener { openGithub() }
+        rowUpdateValue.text = "v${appVersionName()}"
+        rowCheckUpdate.setOnClickListener { checkForUpdate() }
 
         updateSettingRows()
         initUptimeBase()
@@ -809,6 +815,79 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.browser_not_found), Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun appVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun checkForUpdate() {
+        Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+        thread {
+            val result = UpdateChecker.fetchLatest()
+            runOnUiThread {
+                result.onSuccess { info ->
+                    val current = appVersionName()
+                    if (UpdateChecker.isNewer(info.tag, current)) {
+                        showUpdateDialog(info, current)
+                    } else {
+                        showLatestDialog(current)
+                    }
+                }.onFailure { e ->
+                    Toast.makeText(
+                        this,
+                        getString(R.string.update_check_failed, e.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: UpdateChecker.ReleaseInfo, current: String) {
+        val view = layoutInflater.inflate(R.layout.dialog_update, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogUpdateTitle).text =
+            getString(R.string.update_found_title, info.tag)
+        val notes = info.body.ifEmpty { info.name }
+        view.findViewById<TextView>(R.id.dialogUpdateMessage).text =
+            getString(R.string.update_found_message, current, notes)
+        view.findViewById<Button>(R.id.btnUpdateCancel).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.btnUpdateOpen).setOnClickListener {
+            dialog.dismiss()
+            val url = info.apkUrl.ifEmpty { info.htmlUrl }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: Exception) {
+                Toast.makeText(this, getString(R.string.browser_not_found), Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showLatestDialog(current: String) {
+        val view = layoutInflater.inflate(R.layout.dialog_update, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogUpdateTitle).text =
+            getString(R.string.update_latest_title)
+        view.findViewById<TextView>(R.id.dialogUpdateMessage).text =
+            getString(R.string.update_latest_message, current)
+        view.findViewById<View>(R.id.btnUpdateCancel).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnUpdateOpen).apply {
+            text = getString(R.string.update_ok)
+            setOnClickListener { dialog.dismiss() }
+        }
+        dialog.show()
     }
 
     /** 设置行右侧当前值 + 内嵌选项选中态 */

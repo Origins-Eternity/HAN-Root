@@ -36,11 +36,22 @@ object RootEngine {
         false
     }
 
-    /** 检查当前是否已取得 root（软重启后据此恢复完成态） */
-    fun isRooted(): Boolean = runCatching {
-        val r = exec("su -c id", timeoutMs = 8_000)
-        r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
-    }.getOrDefault(false)
+    /** 检查当前是否已取得 root；优先 14444 root shell，其次 Shizuku，最后 App 直接 su */
+    fun isRooted(): Boolean {
+        val viaSocket = runCatching {
+            execRootSocket("id", 5_000).stdout.contains("uid=0(root)")
+        }.getOrDefault(false)
+        if (viaSocket) return true
+        val viaShizuku = runCatching {
+            val r = exec("su -c id", timeoutMs = 8_000)
+            r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
+        }.getOrDefault(false)
+        if (viaShizuku) return true
+        return runCatching {
+            val r = execLocalRoot("id", 12_000)
+            r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
+        }.getOrDefault(false)
+    }
 
     /** 通过 Shizuku shell 关机 */
     fun powerOff(): Result<Unit> = runCatching {
@@ -59,32 +70,79 @@ object RootEngine {
      * 需要当前已有临时 Root。
      */
     fun fixLsposed(): Result<String> = runCatching {
-        val start = exec(
+        val start = execRoot(
             """
-            su -c '
-              if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; exit 0; fi
-              cd /data/adb/modules/zygisk_lsposed 2>/dev/null || { echo NO_LSPOSED_MODULE; exit 3; }
+            if ps -A | grep -q "[l]spd"; then
+              echo LSPD_RUNNING
+            elif cd /data/adb/modules/zygisk_lsposed 2>/dev/null; then
               (setsid ./daemon --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &)
               i=0
               while [ ${'$'}i -lt 12 ]; do
-                ps -A | grep -q "[l]spd" && { echo LSPD_RUNNING; exit 0; }
+                if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; break; fi
                 i=${'$'}((i+1)); sleep 0.5
               done
-              echo LSPD_START_FAILED; exit 4
-            '
+            else
+              echo NO_LSPOSED_MODULE
+            fi
             """.trimIndent(),
             timeoutMs = 30_000
         )
         val out = (start.stdout + start.stderr).trim()
-        if (start.exitCode != 0 || !out.contains("LSPD_RUNNING")) {
+        if (!out.contains("LSPD_RUNNING")) {
             throw IllegalStateException(out.ifEmpty { "lspd 启动失败" })
         }
         // zygote 重启后当前连接会断开，忽略命令返回
         try {
-            exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000)
+            execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
         } catch (_: Throwable) {
         }
         "LSPD_RUNNING"
+    }
+
+    /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
+    private fun execRoot(cmd: String, timeoutMs: Int = 30_000): ExecResult {
+        val viaSocket = runCatching { execRootSocket(cmd, timeoutMs) }.getOrNull()
+        if (viaSocket != null) return viaSocket
+        val quoted = cmd.replace("'", "'\\''")
+        val viaShizuku = runCatching { exec("su -c '$quoted'", timeoutMs) }.getOrNull()
+        if (viaShizuku != null && viaShizuku.exitCode == 0) return viaShizuku
+        return execLocalRoot(cmd, timeoutMs)
+    }
+
+    /** 直接连接 root_payload 暴露的 127.0.0.1:14444 root shell */
+    private fun execRootSocket(cmd: String, timeoutMs: Int): ExecResult {
+        val socket = java.net.Socket()
+        try {
+            socket.connect(java.net.InetSocketAddress("127.0.0.1", 14444), 3_000)
+            socket.soTimeout = timeoutMs
+            val writer = socket.getOutputStream().bufferedWriter()
+            writer.write(cmd)
+            writer.write("\n")
+            writer.flush()
+            socket.shutdownOutput()
+            val out = socket.getInputStream().bufferedReader().use { it.readText() }
+            return ExecResult(0, out, "")
+        } finally {
+            runCatching { socket.close() }
+        }
+    }
+
+    /** App 直接调用 su（KernelSU 已授权时可用） */
+    private fun execLocalRoot(cmd: String, timeoutMs: Int): ExecResult {
+        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val out = StringBuilder()
+        val reader = Thread {
+            BufferedReader(InputStreamReader(p.inputStream)).forEachLine { out.appendLine(it) }
+        }
+        reader.isDaemon = true
+        reader.start()
+        val finished = p.waitFor(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            try { p.destroy() } catch (_: Throwable) {}
+            throw IllegalStateException("root 命令超时")
+        }
+        reader.join(1000)
+        return ExecResult(p.exitValue(), out.toString(), "")
     }
 
     /**
