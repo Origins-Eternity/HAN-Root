@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     // 主页设备信息
     private lateinit var rowShizuku: View
     private lateinit var valShizuku: TextView
+    private lateinit var valModel: TextView
     private lateinit var valSystem: TextView
     private lateinit var valKernel: TextView
     private lateinit var valCompat: TextView
@@ -191,6 +192,7 @@ class MainActivity : AppCompatActivity() {
 
         rowShizuku = findViewById(R.id.rowShizuku)
         valShizuku = findViewById(R.id.valShizuku)
+        valModel = findViewById(R.id.valModel)
         valSystem = findViewById(R.id.valSystem)
         valKernel = findViewById(R.id.valKernel)
         valCompat = findViewById(R.id.valCompat)
@@ -434,6 +436,7 @@ class MainActivity : AppCompatActivity() {
                 valShizuku.text = getString(if (available) R.string.shizuku_ok else R.string.shizuku_no)
                 applyRootButtonState()
                 applyLsposedButtonState()
+                valModel.text = info.model.ifEmpty { getString(R.string.dash) }
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
                 valCompat.text = getString(

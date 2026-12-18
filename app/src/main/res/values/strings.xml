@@ -15,7 +15,7 @@
     <string name="label_kernel">内核</string>
     <string name="label_compat">内核兼容</string>
     <string name="label_ksu">KSU 模块</string>
-    <string name="label_uptime">开机时间</string>
+    <string name="label_uptime">开机时长</string>
     <string name="uptime_hm">%1$d时%2$d分%3$d秒</string>
     <string name="uptime_m">%1$d分%2$d秒</string>
     <string name="uptime_lt1">%1$d秒</string>
