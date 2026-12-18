@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色主题 · Shizuku 风格深灰蓝 -->
+    <color name="page_bg">#FF12161C</color>
+    <color name="card_bg">#FF1C222B</color>
+    <color name="card_stroke">#FF2C3542</color>
+    <color name="primary">#FF6FA0FF</color>
+    <color name="primary_dark">#FF4E7FE0</color>
+    <color name="primary_text">#FF0E1420</color>
+    <color name="progress_trail">#806FA0FF</color>
+    <color name="progress_track">#FF2C3542</color>
+    <color name="shimmer_hi">#66FFFFFF</color>
+    <color name="btn_disabled_bg">#FF242C37</color>
+    <color name="btn_disabled_stroke">#FF384455</color>
+    <color name="btn_disabled_text">#FF6E7B8C</color>
+    <color name="fail">#FFFF6B6B</color>
+    <color name="text_primary">#FFE7ECF3</color>
+    <color name="text_secondary">#FFA3AEBD</color>
+    <color name="text_hint">#FF6E7B8C</color>
+    <color name="log_bg">#FF161B22</color>
+    <color name="log_stroke">#FF2C3542</color>
+    <color name="btn_sec_bg">#FF242C37</color>
+    <color name="btn_sec_stroke">#FF384455</color>
+    <color name="status_bar">#FF12161C</color>
+    <color name="nav_bar">#FF1C222B</color>
+    <!-- 底部胶囊导航条（深色） -->
+    <color name="nav_container">#FF202734</color>
+    <color name="nav_container_stroke">#FF2E3949</color>
+    <color name="nav_active_bg">#FF6FA0FF</color>
+    <color name="nav_active_text">#FF0E1420</color>
+    <color name="nav_inactive">#FF7A8798</color>
+</resources>

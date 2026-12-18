@@ -1,0 +1,459 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/page_bg">
+
+    <ScrollView
+        android:id="@+id/rootScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:paddingBottom="80dp"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="34dp"
+            android:paddingBottom="12dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <!-- ============ 页面1：状态 ============ -->
+            <LinearLayout
+                android:id="@+id/pageStatus"
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:text="@string/app_name"
+                        android:textSize="26sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:layout_weight="1"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content" />
+
+                    <ImageView
+                        android:id="@+id/btnPower"
+                        android:src="@drawable/ic_power"
+                        android:tint="@color/nav_inactive"
+                        android:contentDescription="@string/power_off"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:padding="8dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp" />
+                </LinearLayout>
+
+                <!-- 实时进度卡片（百分比） -->
+                <LinearLayout
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card"
+                    android:padding="22dp"
+                    android:minHeight="126dp"
+                    android:layout_marginTop="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <TextView
+                            android:text="@string/card_progress"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                        <TextView
+                            android:id="@+id/tvPhaseInline"
+                            android:text="@string/phase_idle_short"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"
+                            android:gravity="end"
+                            android:singleLine="true"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="10dp"
+                            android:layout_weight="1"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content" />
+                        <TextView
+                            android:id="@+id/tvPercent"
+                            android:text="@string/progress_placeholder"
+                            android:textSize="18sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/primary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/progressWrap"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/progress_track_rounded"
+                        android:clipChildren="true"
+                        android:clipToOutline="true"
+                        android:layout_width="match_parent"
+                        android:layout_height="16dp">
+
+                        <ProgressBar
+                            android:id="@+id/progressHome"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:max="100"
+                            android:progress="0"
+                            android:secondaryProgress="0"
+                            android:progressDrawable="@drawable/progress_bar_rounded"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <!-- 流光扫过动画 -->
+                        <View
+                            android:id="@+id/shimmerView"
+                            android:background="@drawable/shimmer_gradient"
+                            android:visibility="invisible"
+                            android:layout_width="120dp"
+                            android:layout_height="match_parent" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvTips"
+                        android:text="@string/tip_idle"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary"
+                        android:lines="1"
+                        android:ellipsize="end"
+                        android:lineSpacingExtra="2dp"
+                        android:layout_marginTop="10dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <!-- 设备状态：逐行分割 -->
+                <LinearLayout
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:text="@string/device_status"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:layout_marginTop="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <LinearLayout
+                            android:id="@+id/rowShizuku"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingTop="12dp"
+                            android:paddingBottom="12dp"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+                            <TextView android:text="@string/label_shizuku" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
+                            <TextView android:id="@+id/valShizuku" android:text="@string/dash" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+                            <TextView android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_marginStart="6dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+                    </LinearLayout>
+
+                    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+                            <TextView android:text="@string/label_system" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
+                            <TextView android:id="@+id/valSystem" android:text="@string/dash" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+                        </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+                    </LinearLayout>
+
+                    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+                            <TextView android:text="@string/label_kernel" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
+                            <TextView android:id="@+id/valKernel" android:text="@string/dash" android:textSize="12sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+                        </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+                    </LinearLayout>
+
+                    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+                            <TextView android:text="@string/label_compat" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
+                            <TextView android:id="@+id/valCompat" android:text="@string/compat_pending" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+                        </LinearLayout>
+                        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+                    </LinearLayout>
+
+                    <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:text="@string/label_uptime" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/valUptime" android:text="@string/dash" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnStart"
+                    android:text="@string/btn_root"
+                    android:textColor="@color/primary_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:background="@drawable/bg_btn_primary"
+                    app:backgroundTint="@null"
+                    android:stateListAnimator="@null"
+                    android:layout_marginTop="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp" />
+
+            </LinearLayout>
+
+            <!-- ============ 页面2：执行（仅日志） ============ -->
+            <LinearLayout
+                android:id="@+id/pageRun"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:text="@string/nav_run"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <LinearLayout
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card"
+                    android:padding="16dp"
+                    android:layout_marginTop="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:text="@string/card_log"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <ScrollView
+                        android:id="@+id/logScroll"
+                        android:background="@drawable/bg_log"
+                        android:layout_marginTop="10dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="440dp">
+                        <TextView
+                            android:id="@+id/tvLog"
+                            android:textSize="12sp"
+                            android:typeface="monospace"
+                            android:textColor="@color/text_primary"
+                            android:lineSpacingExtra="4dp"
+                            android:padding="12dp"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </ScrollView>
+
+                </LinearLayout>
+
+                <LinearLayout android:orientation="horizontal" android:layout_marginTop="10dp" android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <Button
+                        android:id="@+id/btnCopyLog"
+                        android:text="@string/btn_copy"
+                        android:textColor="@color/primary"
+                        android:textSize="14sp"
+                        android:background="@drawable/bg_btn_secondary"
+                        app:backgroundTint="@null"
+                        android:stateListAnimator="@null"
+                        android:layout_weight="1"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp" />
+                    <Button
+                        android:id="@+id/btnShareLog"
+                        android:text="@string/btn_share"
+                        android:textColor="@color/primary"
+                        android:textSize="14sp"
+                        android:background="@drawable/bg_btn_secondary"
+                        app:backgroundTint="@null"
+                        android:stateListAnimator="@null"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ============ 页面3：设置 ============ -->
+            <LinearLayout
+                android:id="@+id/pageSettings"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:text="@string/settings_title"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <!-- 外观：点击行后内嵌展开选项（ReSukiSU 风格） -->
+                <LinearLayout
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:layout_marginTop="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView android:text="@string/settings_appearance" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_marginTop="14dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                    <!-- 主题行 -->
+                    <LinearLayout
+                        android:id="@+id/rowTheme"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_marginTop="6dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_settings_theme" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/settings_theme" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/rowThemeValue" android:text="@string/theme_follow" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/chevronTheme" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+
+                    <!-- 语言行 -->
+                    <LinearLayout
+                        android:id="@+id/rowLanguage"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_settings_language" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/settings_language" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/rowLanguageValue" android:text="@string/lang_follow" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/chevronLanguage" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 其他：关于 / GitHub（行式，点击跳转） -->
+                <LinearLayout
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_card"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:id="@+id/rowAbout"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_settings_about" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/settings_about" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+
+                    <LinearLayout
+                        android:id="@+id/rowGithub"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_settings_github" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/row_github" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 底部悬浮胶囊导航：indicator 动画滑动 + 三 tab -->
+    <FrameLayout
+        android:id="@+id/navContainer"
+        android:background="@drawable/bg_nav_container"
+        android:elevation="12dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="20dp"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="16dp"
+        android:layout_width="match_parent"
+        android:layout_height="60dp">
+
+        <!-- 滑动药丸（代码控制 translationX 动画） -->
+        <View
+            android:id="@+id/navIndicator"
+            android:background="@drawable/bg_nav_active"
+            android:layout_gravity="center_vertical|start"
+            android:layout_width="100dp"
+            android:layout_height="44dp" />
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <LinearLayout android:id="@+id/navStatus" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconStatus" android:src="@drawable/ic_tab_status" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelStatus" android:text="@string/nav_status" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navRun" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconRun" android:src="@drawable/ic_tab_run" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelRun" android:text="@string/nav_run" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navSettings" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconSettings" android:src="@drawable/ic_tab_about" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelSettings" android:text="@string/nav_settings" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

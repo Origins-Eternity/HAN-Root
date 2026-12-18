@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 浅色主题 · 简约中性风 -->
+    <color name="page_bg">#FFF7F8FA</color>
+    <color name="card_bg">#FFFFFFFF</color>
+    <color name="card_stroke">#FFE5EAF0</color>
+    <color name="primary">#FF3B6FE0</color>
+    <color name="primary_dark">#FF2B55B0</color>
+    <color name="primary_text">#FFFFFFFF</color>
+    <color name="progress_trail">#803B6FE0</color>
+    <color name="progress_track">#FFE3E9F2</color>
+    <color name="shimmer_hi">#99FFFFFF</color>
+    <color name="btn_disabled_bg">#FFE9EDF3</color>
+    <color name="btn_disabled_stroke">#FFD5DEEC</color>
+    <color name="btn_disabled_text">#FF9AA4B2</color>
+    <color name="fail">#FFD64545</color>
+    <color name="text_primary">#FF1F2733</color>
+    <color name="text_secondary">#FF616C7C</color>
+    <color name="text_hint">#FF98A1AE</color>
+    <color name="log_bg">#FFF4F6FB</color>
+    <color name="log_stroke">#FFDDE4EE</color>
+    <color name="btn_sec_bg">#FFEFF3FA</color>
+    <color name="btn_sec_stroke">#FFD5DEEC</color>
+    <color name="status_bar">#FFF7F8FA</color>
+    <color name="nav_bar">#FFFFFFFF</color>
+    <!-- 底部胶囊导航条 -->
+    <color name="nav_container">#FFEDF1F7</color>
+    <color name="nav_container_stroke">#FFE1E8F2</color>
+    <color name="nav_active_bg">#FF3B6FE0</color>
+    <color name="nav_active_text">#FFFFFFFF</color>
+    <color name="nav_inactive">#FF8A95A5</color>
+</resources>

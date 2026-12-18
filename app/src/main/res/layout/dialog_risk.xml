@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card"
+    android:minWidth="280dp"
+    android:padding="20dp"
+    android:layout_width="@dimen/dialog_width"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/dialogRiskTitle"
+        android:text="@string/risk_title"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/dialogRiskMessage"
+        android:text="@string/risk_message"
+        android:textSize="13sp"
+        android:textColor="@color/text_secondary"
+        android:lineSpacingExtra="4dp"
+        android:layout_marginTop="10dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_marginTop="18dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <Button
+            android:id="@+id/btnRiskCancel"
+            android:text="@string/risk_cancel"
+            android:textColor="@color/primary"
+            android:textSize="14sp"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            android:layout_weight="1"
+            android:layout_width="0dp"
+            android:layout_height="42dp" />
+
+        <Button
+            android:id="@+id/btnRiskConfirm"
+            android:textColor="@color/btn_disabled_text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:enabled="false"
+            android:background="@drawable/bg_btn_disabled"
+            app:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1.4"
+            android:layout_width="0dp"
+            android:layout_height="42dp" />
+    </LinearLayout>
+</LinearLayout>

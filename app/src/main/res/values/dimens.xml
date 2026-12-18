@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 统一弹窗宽度，避免占满屏幕 -->
+    <dimen name="dialog_width">300dp</dimen>
+</resources>

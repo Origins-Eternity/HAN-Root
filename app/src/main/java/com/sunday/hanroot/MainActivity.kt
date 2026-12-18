@@ -1,0 +1,1098 @@
+package com.sunday.hanroot
+
+import android.animation.ArgbEvaluator
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.LeadingMarginSpan
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.widget.*
+import android.app.Dialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.os.LocaleListCompat
+import rikka.shizuku.Shizuku
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.*
+import kotlin.concurrent.thread
+import kotlin.jvm.Volatile
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var pageStatus: View
+    private lateinit var pageRun: View
+    private lateinit var pageSettings: View
+
+    // 底部胶囊导航
+    private lateinit var navContainer: View
+    private lateinit var navIndicator: View
+    private lateinit var navStatus: View
+    private lateinit var navRun: View
+    private lateinit var navSettings: View
+    private lateinit var iconStatus: ImageView
+    private lateinit var iconRun: ImageView
+    private lateinit var iconSettings: ImageView
+    private lateinit var labelStatus: TextView
+    private lateinit var labelRun: TextView
+    private lateinit var labelSettings: TextView
+    private var currentPage = 0
+    private var indicatorX = 0f
+
+    // 主页进度卡片
+    private lateinit var tvPercent: TextView
+    private lateinit var tvPhaseInline: TextView
+    private lateinit var tvTips: TextView
+    private lateinit var progressHome: ProgressBar
+    private lateinit var progressWrap: View
+    private lateinit var shimmerView: View
+    private var currentPct = 0
+    private var shimmerAnim: ValueAnimator? = null
+    @Volatile private var flowFailed = false
+    @Volatile private var shizukuReady = false
+    @Volatile private var failReason: String? = null
+    @Volatile private var rootDone = false
+
+    // 主页设备信息
+    private lateinit var rowShizuku: View
+    private lateinit var valShizuku: TextView
+    private lateinit var valSystem: TextView
+    private lateinit var valKernel: TextView
+    private lateinit var valCompat: TextView
+    private lateinit var valUptime: TextView
+    private lateinit var btnPower: View
+
+    // 执行页（仅日志）
+    private lateinit var tvLog: TextView
+    private lateinit var logScroll: ScrollView
+
+    // 设置页（行式，点击弹窗）
+    private lateinit var rowTheme: View
+    private lateinit var rowLanguage: View
+    private lateinit var rowAbout: View
+    private lateinit var rowGithub: View
+    private lateinit var rowThemeValue: TextView
+    private lateinit var rowLanguageValue: TextView
+    private lateinit var chevronTheme: TextView
+    private lateinit var chevronLanguage: TextView
+    private var optionsPopup: PopupWindow? = null
+
+    private lateinit var btnStart: Button
+    private lateinit var btnCopyLog: Button
+    private lateinit var btnShareLog: Button
+
+    private var busy = false
+    private val logBuf = StringBuilder()
+    private val logLock = Any()
+    private lateinit var logFile: File
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
+    private val tips: Array<String> by lazy {
+        arrayOf(
+            getString(R.string.tip_idle), getString(R.string.tip_1), getString(R.string.tip_2),
+            getString(R.string.tip_3), getString(R.string.tip_4), getString(R.string.tip_5),
+            getString(R.string.tip_6)
+        )
+    }
+
+    // Tips 自动轮播
+    private val tipHandler = Handler(Looper.getMainLooper())
+    private var tipIndex = 0
+    private val tipRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && !flowFailed && !rootDone) {
+                tipIndex = (tipIndex + 1) % tips.size
+                tvTips.animate().alpha(0f).setDuration(260).withEndAction {
+                    tvTips.text = tips[tipIndex]
+                    tvTips.animate().alpha(1f).setDuration(320).start()
+                }.start()
+            }
+            tipHandler.postDelayed(this, 5000)
+        }
+    }
+
+    // 开机时间基准：只在进入 App 时取一次，之后本地计时
+    private var uptimeBaseSec = 0L
+    private var uptimeBaseElapsed = 0L
+
+    /** 内置计时器：每秒刷新开机时长，不再重复读取设备信息 */
+    private val uptimeRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed) updateUptimeOnly()
+            tipHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private val reqShizuku = 1001
+    private val prefs by lazy { getSharedPreferences("uaroot", Context.MODE_PRIVATE) }
+
+    private val shizukuListener = Shizuku.OnRequestPermissionResultListener { req, grant ->
+        if (req == reqShizuku) {
+            if (grant == PackageManager.PERMISSION_GRANTED) {
+                appendLog(getString(R.string.shizuku_ok))
+                refresh()
+            } else {
+                appendLog("Shizuku denied")
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        pageStatus = findViewById(R.id.pageStatus)
+        pageRun = findViewById(R.id.pageRun)
+        pageSettings = findViewById(R.id.pageSettings)
+
+        navContainer = findViewById(R.id.navContainer)
+        navIndicator = findViewById(R.id.navIndicator)
+        navStatus = findViewById(R.id.navStatus)
+        navRun = findViewById(R.id.navRun)
+        navSettings = findViewById(R.id.navSettings)
+        iconStatus = findViewById(R.id.iconStatus)
+        iconRun = findViewById(R.id.iconRun)
+        iconSettings = findViewById(R.id.iconSettings)
+        labelStatus = findViewById(R.id.labelStatus)
+        labelRun = findViewById(R.id.labelRun)
+        labelSettings = findViewById(R.id.labelSettings)
+
+        tvPercent = findViewById(R.id.tvPercent)
+        tvPhaseInline = findViewById(R.id.tvPhaseInline)
+        tvTips = findViewById(R.id.tvTips)
+        progressHome = findViewById(R.id.progressHome)
+        progressWrap = findViewById(R.id.progressWrap)
+        shimmerView = findViewById(R.id.shimmerView)
+
+        rowShizuku = findViewById(R.id.rowShizuku)
+        valShizuku = findViewById(R.id.valShizuku)
+        valSystem = findViewById(R.id.valSystem)
+        valKernel = findViewById(R.id.valKernel)
+        valCompat = findViewById(R.id.valCompat)
+        valUptime = findViewById(R.id.valUptime)
+        btnPower = findViewById(R.id.btnPower)
+
+        tvLog = findViewById(R.id.tvLog)
+        logScroll = findViewById(R.id.logScroll)
+
+        rowTheme = findViewById(R.id.rowTheme)
+        rowLanguage = findViewById(R.id.rowLanguage)
+        rowAbout = findViewById(R.id.rowAbout)
+        rowGithub = findViewById(R.id.rowGithub)
+        rowThemeValue = findViewById(R.id.rowThemeValue)
+        rowLanguageValue = findViewById(R.id.rowLanguageValue)
+        chevronTheme = findViewById(R.id.chevronTheme)
+        chevronLanguage = findViewById(R.id.chevronLanguage)
+
+        btnStart = findViewById(R.id.btnStart)
+        btnCopyLog = findViewById(R.id.btnCopyLog)
+        btnShareLog = findViewById(R.id.btnShareLog)
+
+        newLogFile()
+        Shizuku.addRequestPermissionResultListener(shizukuListener)
+
+        // 导航点击（带动画）
+        navStatus.setOnClickListener { switchPage(0) }
+        navRun.setOnClickListener { switchPage(1) }
+        navSettings.setOnClickListener { switchPage(2) }
+        rowShizuku.setOnClickListener { showShizukuDialog() }
+        btnPower.setOnClickListener { showPowerPopup(it) }
+
+        // 主操作
+        btnStart.setOnClickListener {
+            if (busy) return@setOnClickListener
+            // 点击即弹风险提示，3 秒倒计时后手动确认才继续
+            showRiskDialog { checkAndStartFlow() }
+        }
+        btnCopyLog.setOnClickListener { copyLog() }
+        btnShareLog.setOnClickListener { shareLog() }
+
+        // 设置页：外观行点击弹出浮层，不影响下方行位置
+        rowTheme.setOnClickListener {
+            if (busy) { Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            showOptionsPopup(rowTheme, true)
+        }
+        rowLanguage.setOnClickListener {
+            if (busy) { Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            showOptionsPopup(rowLanguage, false)
+        }
+
+        // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库
+        rowAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
+        rowGithub.setOnClickListener { openGithub() }
+
+        updateSettingRows()
+        initUptimeBase()
+        checkRootState()
+        refresh()
+        setPhase(-1)
+        tvTips.text = tips[0]
+        tipHandler.postDelayed(tipRunnable, 5000)
+        startUptimeTicker()
+
+        // 恢复上次页面（无动画）
+        val savedPage = prefs.getInt("page", 0)
+        currentPage = savedPage
+        showPagesOnly(savedPage)
+        navContainer.post {
+            moveIndicator(savedPage, animate = false)
+            applyNavState(savedPage, animate = false)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pauseAnimations()
+        tipHandler.removeCallbacks(uptimeRunnable)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeAnimations()
+        updateUptimeOnly()
+        checkRootState()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 执行中切语言/主题不重建 Activity，只刷新设置行文字
+        updateSettingRows()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        tipHandler.removeCallbacks(tipRunnable)
+        tipHandler.removeCallbacks(uptimeRunnable)
+        Shizuku.removeRequestPermissionResultListener(shizukuListener)
+    }
+
+    private fun newLogFile() {
+        val dir = File(getExternalFilesDir(null), "logs")
+        dir.mkdirs()
+        val ts = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
+        logFile = File(dir, "root-$ts.txt")
+    }
+
+    private fun openOrRequestShizuku(forceOpenApp: Boolean = false) {
+        val candidates = arrayOf("moe.shizuku.privileged.api", "moe.shizuku.manager")
+        val installed = candidates.firstOrNull { pkg ->
+            try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
+        }
+        if (installed == null) {
+            appendLog("Shizuku not installed, opening site")
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")))
+            } catch (e: Exception) {
+                appendLog("Cannot open browser")
+            }
+            return
+        }
+        if (!Shizuku.pingBinder()) {
+            appendLog("Shizuku service not running, launching app")
+            launchShizukuApp(installed)
+            return
+        }
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            appendLog(getString(R.string.shizuku_ok))
+            refresh()
+            if (forceOpenApp) launchShizukuApp(installed)
+            return
+        }
+        appendLog("Requesting Shizuku permission…")
+        try {
+            if (Shizuku.shouldShowRequestPermissionRationale()) {
+                appendLog("Permission denied before, allow it in Shizuku app")
+                launchShizukuApp(installed)
+            } else {
+                Shizuku.requestPermission(reqShizuku)
+            }
+        } catch (e: Throwable) {
+            appendLog("Permission error: ${e.message}")
+        }
+    }
+
+    private fun launchShizukuApp(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) startActivity(intent)
+        else appendLog("Cannot launch Shizuku app")
+    }
+
+    /** 读取当前电量百分比；无法读取返回 -1 */
+    private fun batteryLevel(): Int {
+        val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        return if (level >= 0 && scale > 0) level * 100 / scale else -1
+    }
+
+    private fun refresh() {
+        thread {
+            val available = RootEngine.shizukuAvailable()
+            val info = RootEngine.deviceInfo()
+            shizukuReady = available
+            runOnUiThread {
+                // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
+                valShizuku.text = getString(if (available) R.string.shizuku_ok else R.string.shizuku_no)
+                applyRootButtonState()
+                valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
+                valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
+                valCompat.text = getString(if (info.supportedKernel) R.string.compat_ok else R.string.compat_bad)
+                valUptime.text = formatUptime(currentUptimeSec())
+            }
+        }
+    }
+
+    /** 只切页面内容（供 onCreate 恢复用，无动画） */
+    private fun showPagesOnly(index: Int) {
+        pageStatus.visibility = if (index == 0) View.VISIBLE else View.GONE
+        pageRun.visibility = if (index == 1) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
+    }
+
+    /** 切换页面 + 导航动画（药丸滑动 + 图标渐变 + 文字淡入 + 页面淡入） */
+    private fun switchPage(index: Int) {
+        if (index == currentPage && pageStatus.visibility == View.VISIBLE) return
+        currentPage = index
+        prefs.edit().putInt("page", index).apply()
+
+        // 页面淡入
+        val pages = arrayOf(pageStatus, pageRun, pageSettings)
+        for (i in pages.indices) {
+            if (i == index) {
+                pages[i].visibility = View.VISIBLE
+                pages[i].alpha = 0f
+                pages[i].animate().alpha(1f).setDuration(220).start()
+            } else {
+                pages[i].visibility = View.GONE
+            }
+        }
+
+        // 药丸 indicator 滑动到目标 tab
+        moveIndicator(index, animate = true)
+
+        applyNavState(index, animate = true)
+        findViewById<ScrollView>(R.id.rootScroll).scrollTo(0, 0)
+    }
+
+    /** 导航图标着色 + 文字显隐（选中项显示文字，未选中仅图标） */
+    private fun applyNavState(index: Int, animate: Boolean) {
+        val icons = arrayOf(iconStatus, iconRun, iconSettings)
+        val labels = arrayOf(labelStatus, labelRun, labelSettings)
+        val activeColor = ContextCompat.getColor(this, R.color.nav_active_text)
+        val inactiveColor = ContextCompat.getColor(this, R.color.nav_inactive)
+        for (i in icons.indices) {
+            val on = i == index
+            val targetColor = if (on) activeColor else inactiveColor
+            if (animate) animateColor(icons[i], targetColor)
+            else { icons[i].setColorFilter(targetColor); icons[i].tag = targetColor }
+            if (on) {
+                labels[i].visibility = View.VISIBLE
+                if (animate) {
+                    labels[i].alpha = 0f
+                    labels[i].animate().alpha(1f).setDuration(240).start()
+                } else {
+                    labels[i].alpha = 1f
+                }
+            } else {
+                labels[i].visibility = View.GONE
+            }
+        }
+    }
+
+    /** indicator 平移到目标 tab：中英文统一宽度，选中时一样饱满 */
+    private fun moveIndicator(index: Int, animate: Boolean) {
+        val tabs = arrayOf(navStatus, navRun, navSettings)
+        if (index !in tabs.indices) return
+        navContainer.post {
+            val tab = tabs[index]
+            val d = resources.displayMetrics.density
+
+            // 中英文统一药丸宽度 = tab 宽 - 左右各 7dp，保证选中时一样饱满；
+            // 字号已缩到 12sp，英文 Settings 也能完整放进药丸。
+            val targetW = tab.width - (14 * d).toInt()
+            val targetX = tab.left + (tab.width - targetW) / 2f
+
+            if (animate) {
+                val wAnim = ValueAnimator.ofInt(navIndicator.width, targetW).apply {
+                    addUpdateListener {
+                        navIndicator.layoutParams.width = it.animatedValue as Int
+                        navIndicator.requestLayout()
+                    }
+                }
+                val xAnim = ObjectAnimator.ofFloat(navIndicator, "translationX", indicatorX, targetX).apply {
+                    interpolator = DecelerateInterpolator(1.2f)
+                }
+                android.animation.AnimatorSet().apply {
+                    duration = 320
+                    playTogether(wAnim, xAnim)
+                    start()
+                }
+            } else {
+                navIndicator.layoutParams.width = targetW
+                navIndicator.requestLayout()
+                navIndicator.translationX = targetX
+            }
+            indicatorX = targetX
+        }
+    }
+
+    /** 图标 tint 颜色渐变 */
+    private fun animateColor(iv: ImageView, target: Int) {
+        // 从当前渲染色推断：用 tag 记录，首次直接 setColorFilter
+        val from = iv.tag as? Int ?: target
+        if (from == target && iv.tag != null) return
+        val anim = ValueAnimator.ofObject(ArgbEvaluator(), from, target)
+        anim.duration = 240
+        anim.addUpdateListener { iv.setColorFilter(it.animatedValue as Int) }
+        anim.start()
+        iv.tag = target
+    }
+
+    /** 外观选项：锚定在设置行下方的浮层，覆盖在页面上，不影响下方行位置 */
+    private fun showOptionsPopup(anchor: View, theme: Boolean) {
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_options, null, false)
+        val labels = if (theme) {
+            arrayOf(getString(R.string.theme_follow), getString(R.string.theme_light), getString(R.string.theme_dark))
+        } else {
+            arrayOf(getString(R.string.lang_follow), getString(R.string.lang_zh), getString(R.string.lang_en))
+        }
+        val mode = AppCompatDelegate.getDefaultNightMode()
+        val tag = AppCompatDelegate.getApplicationLocales().get(0)?.language ?: ""
+        val selected = if (theme) {
+            when (mode) {
+                AppCompatDelegate.MODE_NIGHT_NO -> 1
+                AppCompatDelegate.MODE_NIGHT_YES -> 2
+                else -> 0
+            }
+        } else {
+            when {
+                tag.isEmpty() -> 0
+                tag.startsWith("zh") -> 1
+                else -> 2
+            }
+        }
+        val opts = arrayOf(
+            view.findViewById<TextView>(R.id.opt0),
+            view.findViewById<TextView>(R.id.opt1),
+            view.findViewById<TextView>(R.id.opt2)
+        )
+        for (i in opts.indices) {
+            opts[i].text = labels[i]
+            opts[i].setOnClickListener {
+                if (theme) {
+                    val values = intArrayOf(
+                        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+                        AppCompatDelegate.MODE_NIGHT_NO,
+                        AppCompatDelegate.MODE_NIGHT_YES
+                    )
+                    chooseTheme(values[i])
+                } else {
+                    chooseLang(arrayOf("", "zh-CN", "en")[i])
+                }
+            }
+        }
+        styleOptions(opts, selected)
+
+        val d = resources.displayMetrics.density
+        val w = (168 * d).toInt()
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.setOnDismissListener {
+            chevronTheme.animate().rotation(0f).setDuration(160).start()
+            chevronLanguage.animate().rotation(0f).setDuration(160).start()
+        }
+        popup.showAsDropDown(anchor, anchor.width - w - (6 * d).toInt(), (4 * d).toInt())
+        optionsPopup = popup
+        if (theme) chevronTheme.animate().rotation(90f).setDuration(160).start()
+        else chevronLanguage.animate().rotation(90f).setDuration(160).start()
+    }
+
+    private fun chooseTheme(mode: Int) {
+        AppCompatDelegate.setDefaultNightMode(mode)
+        optionsPopup?.dismiss()
+        updateSettingRows()
+    }
+
+    private fun chooseLang(tag: String) {
+        setLang(tag)
+        optionsPopup?.dismiss()
+        updateSettingRows()
+    }
+
+    private fun setLang(tag: String) {
+        val locales = if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList()
+                      else LocaleListCompat.forLanguageTags(tag)
+        AppCompatDelegate.setApplicationLocales(locales)
+    }
+
+    /** 弹窗正文首行缩进两个字符 */
+    private fun setDialogText(tv: TextView, text: String) {
+        val indent = (12 * resources.displayMetrics.density).toInt()
+        val sb = SpannableStringBuilder(text)
+        sb.setSpan(
+            LeadingMarginSpan.Standard(indent * 2, 0),
+            0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        tv.text = sb
+    }
+
+    /** 说明弹窗：使用与页面一致的卡片/胶囊样式，避免系统弹窗割裂 */
+    private fun showInfoDialog(title: String, content: String) {
+        val view = layoutInflater.inflate(R.layout.dialog_info, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.65f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogTitle).text = title
+        setDialogText(view.findViewById(R.id.dialogMessage), content)
+        view.findViewById<Button>(R.id.dialogOk).setOnClickListener { dialog.dismiss() }
+        // 内容较长时限制卡片高度，避免弹窗顶到屏幕边缘
+        val scroll = view.findViewById<ScrollView>(R.id.dialogScroll)
+        scroll.post {
+            val maxH = (360f * resources.displayMetrics.density).toInt()
+            if (scroll.height > maxH) {
+                scroll.layoutParams.height = maxH
+                scroll.requestLayout()
+            }
+        }
+        dialog.show()
+    }
+
+    /** 进入页面时检测实际 root 状态，软重启后据此恢复完成态 */
+    private fun checkRootState() {
+        thread {
+            val flagged = prefs.getBoolean("root_done", false)
+            val storedElapsed = prefs.getLong("root_done_elapsed", -1L)
+            val storedUptime = prefs.getLong("root_done_uptime", -1L)
+            val sameBoot = flagged && storedElapsed >= 0L &&
+                    SystemClock.elapsedRealtime() >= storedElapsed &&
+                    currentUptimeSec() >= storedUptime - 5L
+            val rooted = sameBoot || RootEngine.isRooted()
+            rootDone = rooted
+            if (rooted) {
+                markRootDone()
+                runOnUiThread {
+                    if (!busy) showRootedState()
+                }
+            } else {
+                prefs.edit().putBoolean("root_done", false).apply()
+                runOnUiThread { applyRootButtonState() }
+            }
+        }
+    }
+
+    private fun markRootDone() {
+        rootDone = true
+        prefs.edit()
+            .putBoolean("root_done", true)
+            .putLong("root_done_uptime", currentUptimeSec())
+            .putLong("root_done_elapsed", SystemClock.elapsedRealtime())
+            .apply()
+    }
+
+    private fun showRootedState() {
+        flowFailed = false
+        failReason = null
+        tipHandler.removeCallbacks(tipRunnable)
+        setPhase(6)
+        tvPhaseInline.text = getString(R.string.phase_rooted)
+        tvTips.text = getString(R.string.tip_rooted)
+        applyRootButtonState()
+    }
+
+    /** 二次确认弹窗 */
+    private fun showConfirmDialog(title: String, message: String, onConfirm: () -> Unit) {
+        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogConfirmTitle).text = title
+        setDialogText(view.findViewById(R.id.dialogConfirmMessage), message)
+        view.findViewById<Button>(R.id.btnConfirmCancel).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.btnConfirmOk).setOnClickListener {
+            dialog.dismiss()
+            onConfirm()
+        }
+        dialog.show()
+    }
+
+    /** 右上角电源菜单：关机 / 重启 */
+    private fun showPowerPopup(anchor: View) {
+        if (busy) {
+            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
+            return
+        }
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_power, null, false)
+        val d = resources.displayMetrics.density
+        val w = (150 * d).toInt()
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        view.findViewById<TextView>(R.id.optPowerOff).setOnClickListener {
+            popup.dismiss()
+            showConfirmDialog(
+                getString(R.string.power_off_confirm_title),
+                getString(R.string.power_off_confirm_message)
+            ) { performPower(getString(R.string.powering_off)) { RootEngine.powerOff() } }
+        }
+        view.findViewById<TextView>(R.id.optRestart).setOnClickListener {
+            popup.dismiss()
+            showConfirmDialog(
+                getString(R.string.restart_confirm_title),
+                getString(R.string.restart_confirm_message)
+            ) { performPower(getString(R.string.restarting)) { RootEngine.restart() } }
+        }
+        popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
+        optionsPopup = popup
+    }
+
+    private fun performPower(message: String, action: () -> Result<Unit>) {
+        if (busy) {
+            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        thread { action() }
+    }
+
+    /** 点击 Shizuku 行：先弹说明，再跳转授权 */
+    private fun showShizukuDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_shizuku, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        setDialogText(
+            view.findViewById(R.id.dialogShizukuMessage),
+            getString(R.string.shizuku_dialog_message)
+        )
+        view.findViewById<Button>(R.id.btnShizukuCancel).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.btnShizukuOpen).setOnClickListener {
+            dialog.dismiss()
+            openOrRequestShizuku(forceOpenApp = true)
+        }
+        dialog.show()
+    }
+
+    /** 风险提示弹窗：3 秒倒计时后才允许手动确认 */
+    private fun showRiskDialog(onConfirm: () -> Unit) {
+        val view = layoutInflater.inflate(R.layout.dialog_risk, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(false)
+        setDialogText(view.findViewById(R.id.dialogRiskMessage), getString(R.string.risk_message))
+
+        val btnConfirm = view.findViewById<Button>(R.id.btnRiskConfirm)
+        btnConfirm.isEnabled = false
+        btnConfirm.setBackgroundResource(R.drawable.bg_btn_disabled)
+        btnConfirm.setTextColor(ContextCompat.getColor(this, R.color.btn_disabled_text))
+
+        var left = 3
+        btnConfirm.text = getString(R.string.risk_countdown, left)
+
+        val handler = Handler(Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                if (left > 0) {
+                    btnConfirm.text = getString(R.string.risk_countdown, left)
+                    left--
+                    handler.postDelayed(this, 1000)
+                } else {
+                    btnConfirm.isEnabled = true
+                    btnConfirm.text = getString(R.string.risk_confirm)
+                    btnConfirm.setBackgroundResource(R.drawable.bg_btn_primary)
+                    btnConfirm.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                }
+            }
+        }
+
+        view.findViewById<Button>(R.id.btnRiskCancel).setOnClickListener { dialog.dismiss() }
+        btnConfirm.setOnClickListener {
+            dialog.dismiss()
+            onConfirm()
+        }
+        dialog.show()
+        handler.post(tick)
+    }
+
+    private fun openGithub() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_url))))
+        } catch (e: Exception) {
+            Toast.makeText(this, getString(R.string.browser_not_found), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 设置行右侧当前值 + 内嵌选项选中态 */
+    private fun updateSettingRows() {
+        val mode = AppCompatDelegate.getDefaultNightMode()
+        val themeIdx = when (mode) {
+            AppCompatDelegate.MODE_NIGHT_NO -> 1
+            AppCompatDelegate.MODE_NIGHT_YES -> 2
+            else -> 0
+        }
+        val themeLabel = when (themeIdx) {
+            1 -> getString(R.string.theme_light)
+            2 -> getString(R.string.theme_dark)
+            else -> getString(R.string.theme_follow)
+        }
+        rowThemeValue.text = getString(R.string.row_theme_value_current, themeLabel)
+
+        val tag = AppCompatDelegate.getApplicationLocales().get(0)?.language ?: ""
+        val langIdx = when {
+            tag.isEmpty() -> 0
+            tag.startsWith("zh") -> 1
+            else -> 2
+        }
+        val langLabel = when (langIdx) {
+            1 -> getString(R.string.lang_zh)
+            2 -> getString(R.string.lang_en)
+            else -> getString(R.string.lang_follow)
+        }
+        rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
+    }
+
+    private fun styleOptions(opts: Array<TextView>, selected: Int) {
+        val active = ContextCompat.getColor(this, R.color.nav_active_text)
+        val inactive = ContextCompat.getColor(this, R.color.text_primary)
+        for (i in opts.indices) {
+            val on = i == selected
+            opts[i].setBackgroundResource(if (on) R.drawable.bg_nav_active else 0)
+            opts[i].setTextColor(if (on) active else inactive)
+            opts[i].typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        }
+    }
+
+    /** 主页进度卡片：进度 n/7 + 当前阶段 + Tips */
+    private fun setPhase(index: Int) {
+        runOnUiThread {
+            val step = if (index < 0) 0 else index + 1
+            val pct = step * 100 / phases.size
+            tvPercent.text = getString(R.string.progress_format, step, phases.size)
+            tvPercent.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary))
+            progressHome.progressDrawable =
+                ContextCompat.getDrawable(this@MainActivity, R.drawable.progress_bar_rounded)
+            tvPhaseInline.text = if (index < 0) getString(R.string.phase_idle_short) else phases[index]
+
+            // 主进度平滑推进，不再一跳一跳
+            ValueAnimator.ofInt(progressHome.progress, pct).apply {
+                duration = 620
+                interpolator = DecelerateInterpolator(1.4f)
+                addUpdateListener { progressHome.progress = it.animatedValue as Int }
+            }.start()
+
+            // 进度数字轻微弹一下，强化“在动”的反馈
+            tvPercent.animate().scaleX(1.1f).scaleY(1.1f).setDuration(130).withEndAction {
+                tvPercent.animate().scaleX(1f).scaleY(1f).setDuration(190).start()
+            }.start()
+
+            currentPct = pct
+        }
+    }
+
+    /** 暂停/恢复轻量动画：执行 Root 时停掉，降低 CPU 干扰 */
+    private fun pauseAnimations() {
+        stopShimmer()
+        tipHandler.removeCallbacks(tipRunnable)
+    }
+
+    private fun resumeAnimations() {
+        tipHandler.removeCallbacks(tipRunnable)
+        if (!busy && !flowFailed && !rootDone) tipHandler.postDelayed(tipRunnable, 5000)
+        startUptimeTicker()
+    }
+
+    /** 进入 App 时只取一次开机时长，之后用本地计时器递增 */
+    private fun initUptimeBase() {
+        uptimeBaseSec = RootEngine.deviceInfo().uptimeSec
+        uptimeBaseElapsed = SystemClock.elapsedRealtime()
+    }
+
+    private fun currentUptimeSec(): Long =
+        uptimeBaseSec + (SystemClock.elapsedRealtime() - uptimeBaseElapsed) / 1000L
+
+    private fun startUptimeTicker() {
+        tipHandler.removeCallbacks(uptimeRunnable)
+        tipHandler.post(uptimeRunnable)
+    }
+
+    private fun updateUptimeOnly() {
+        valUptime.text = formatUptime(currentUptimeSec())
+    }
+
+    private fun formatUptime(sec: Long): String = when {
+        sec >= 3600 -> getString(R.string.uptime_hm, sec / 3600, (sec % 3600) / 60, sec % 60)
+        sec >= 60 -> getString(R.string.uptime_m, sec / 60, sec % 60)
+        else -> getString(R.string.uptime_lt1, sec)
+    }
+
+    /** 流光扫过进度条，让等待阶段也一直有可见的动感 */
+    private fun startShimmer() {
+        stopShimmer()
+        val barW = progressWrap.width
+        val shineW = shimmerView.width.takeIf { it > 0 }
+            ?: (120 * resources.displayMetrics.density).toInt()
+        if (barW <= 0) {
+            progressWrap.post { startShimmer() }
+            return
+        }
+        shimmerView.visibility = View.VISIBLE
+        shimmerAnim = ValueAnimator.ofFloat(-shineW.toFloat(), barW.toFloat()).apply {
+            repeatCount = ValueAnimator.INFINITE
+            duration = 1500
+            interpolator = LinearInterpolator()
+            addUpdateListener { shimmerView.translationX = it.animatedValue as Float }
+        }
+        shimmerAnim?.start()
+    }
+
+    private fun stopShimmer() {
+        shimmerAnim?.cancel()
+        shimmerAnim = null
+        shimmerView.visibility = View.INVISIBLE
+        shimmerView.translationX = 0f
+    }
+
+    /** 根据 busy / 失败态 / Shizuku 授权状态统一设置主按钮 */
+    private fun applyRootButtonState() {
+        if (rootDone) {
+            btnStart.apply {
+                isEnabled = false
+                text = getString(R.string.btn_rooted)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+            }
+            return
+        }
+        if (busy) {
+            btnStart.apply {
+                isEnabled = false
+                text = getString(R.string.btn_running)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+            }
+            return
+        }
+        if (flowFailed) {
+            setButtonFailed()
+            return
+        }
+        if (!shizukuReady) {
+            btnStart.apply {
+                isEnabled = false
+                text = getString(R.string.btn_shizuku_required)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+            }
+            return
+        }
+        setButtonNormal()
+    }
+
+    /** 把主按钮恢复为可点击的正常态 */
+    private fun setButtonNormal() {
+        btnStart.apply {
+            isEnabled = true
+            text = getString(R.string.btn_root)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+        }
+    }
+
+    /** 执行失败后：按钮置灰、不可再点，提示重启后再试 */
+    private fun setButtonFailed() {
+        btnStart.apply {
+            isEnabled = false
+            text = getString(R.string.btn_retry_reboot)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+        }
+    }
+
+    /** 执行失败后：进度卡片明确显示失败状态 */
+    private fun setFlowFailed() {
+        tvPercent.text = getString(R.string.progress_failed)
+        tvPercent.setTextColor(ContextCompat.getColor(this, R.color.fail))
+        progressHome.progressDrawable =
+            ContextCompat.getDrawable(this, R.drawable.progress_bar_failed)
+        tvPhaseInline.text = getString(R.string.phase_failed)
+        tvTips.text = failReason ?: getString(R.string.tip_failed)
+    }
+
+    /** 风险确认通过后的前置检查 */
+    private fun checkAndStartFlow() {
+        // 电量门槛：大于 20% 才允许执行
+        val battery = batteryLevel()
+        if (battery in 0..20) {
+            val msg = getString(R.string.low_battery, battery)
+            appendLog("BLOCKED $msg")
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (battery < 0) appendLog("Battery level unknown, continue anyway")
+
+        // 内核强绑定：非目标构建直接拦截，避免错误偏移导致内核崩溃
+        val info = RootEngine.deviceInfo()
+        if (!info.supportedKernel) {
+            appendLog("BLOCKED kernel mismatch: ${info.kernel}")
+            Toast.makeText(this, getString(R.string.kernel_blocked), Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!RootEngine.shizukuAvailable()) {
+            appendLog("Shizuku not ready")
+            openOrRequestShizuku()
+            return
+        }
+        startFlow()
+    }
+
+    private fun startFlow() {
+        val info = RootEngine.deviceInfo()
+        if (!info.supportedKernel) {
+            appendLog("BLOCKED kernel mismatch, offsets would be invalid")
+            return
+        }
+        busy = true
+        flowFailed = false
+        failReason = null
+        rootDone = false
+        pauseAnimations()
+        runOnUiThread { applyRootButtonState() }
+        newLogFile()
+        synchronized(logLock) { logBuf.clear() }
+        runOnUiThread { tvLog.text = "" }
+        appendLog("START")
+        appendLog("Kernel: ${info.kernel}")
+        appendLog("Uptime: ${info.uptimeSec}s | Battery: ${batteryLevel()}%")
+
+        var step = 0
+        thread {
+            try {
+                step = 1
+                setPhase(0)
+                appendLog("[1/7] 释放内置文件")
+                RootEngine.releaseAssets(this@MainActivity).getOrThrow()
+                appendLog("[1/7] OK")
+
+                step = 2
+                setPhase(1)
+                appendLog("[2/7] 等待开机稳定（uptime>=180s，idle>=550 连续 3 次）")
+                RootEngine.waitForIdle { appendLog(it) }
+                appendLog("[2/7] OK")
+
+                step = 3
+                setPhase(2)
+                appendLog("[3/7] 竞态提权 pwn_stage")
+                RootEngine.runExploit { appendLog(it) }.getOrThrow()
+                appendLog("[3/7] OK PWN_SUCCESS")
+
+                step = 4
+                setPhase(3)
+                appendLog("[4/7] 导出本次开机 kallsyms")
+                val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
+                appendLog("[4/7] OK ${firstNonBlank(symbols)}")
+
+                step = 5
+                setPhase(4)
+                appendLog("[5/7] 修补 ko 符号与 vermagic")
+                val patched = RootEngine.patchKo().getOrThrow().trim()
+                appendLog("[5/7] OK ${firstNonBlank(patched)}")
+
+                step = 6
+                setPhase(5)
+                appendLog("[6/7] 加载 KernelSU 模块")
+                val loaded = RootEngine.loadKo().getOrThrow().trim()
+                appendLog("[6/7] OK ${firstNonBlank(loaded)}")
+
+                step = 7
+                setPhase(6)
+                markRootDone()
+                appendLog("[7/7] 完成，请到 SukiSU Nova 授权 Shell")
+                appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
+                appendLog("DONE")
+            } catch (e: Throwable) {
+                flowFailed = true
+                failReason = e.message
+                appendLog("FAILED at step $step/7: ${e.message}")
+                appendLog("竞态失败属正常，重启后再试。")
+            } finally {
+                busy = false
+                runOnUiThread {
+                    if (flowFailed) setFlowFailed()
+                    else if (rootDone) showRootedState()
+                    applyRootButtonState()
+                    resumeAnimations()
+                }
+                refresh()
+            }
+        }
+    }
+
+    private fun firstNonBlank(text: String): String =
+        text.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+
+    private fun appendLog(msg: String) {
+        val line = "[${timeFmt.format(Date())}] $msg"
+        synchronized(logLock) {
+            logBuf.appendLine(line)
+            try { logFile.appendText(line + "\n") } catch (_: Exception) {}
+        }
+        runOnUiThread {
+            tvLog.text = logBuf.toString()
+            logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        }
+    }
+
+    private fun copyLog() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("uaroot-log", logBuf.toString()))
+        Toast.makeText(this, getString(R.string.toast_log_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareLog() {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", logFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject) + " " + logFile.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, getString(R.string.btn_share)))
+        } catch (e: Exception) {
+            appendLog(getString(R.string.log_share_fail))
+        }
+    }
+}

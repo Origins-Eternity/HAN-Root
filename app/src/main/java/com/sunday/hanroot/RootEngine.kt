@@ -1,0 +1,287 @@
+package com.sunday.hanroot
+
+import android.content.Context
+import android.util.Log
+import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+/**
+ * RootEngine — 通过 Shizuku (adb shell, uid 2000) 执行 native 工具，完成整套提权+加载流程。
+ *
+ * 关键事实（来自本项目实测）：
+ *  - 提权 exploit 必须在 adb shell / Shizuku 的 uid 2000 上下文运行：
+ *    App 沙箱内 io_uring_setup 被 seccomp 拦截，且读不到 /proc/slabinfo。
+ *  - ko 的加载/符号重定位都在拿到 root 之后进行。
+ *  - 流程：等待负载回落 -> pwn_stage 提权 -> dump kallsyms -> ko_patch -> insmod -> 授权。
+ */
+object RootEngine {
+
+    private const val TAG = "RootEngine"
+    private const val DEV = "/data/local/tmp"
+
+    // assets/bin 下的二进制会被 releaseAssets() 放到 /data/local/tmp 并 chmod 755
+    private const val PWN = "$DEV/pwn_stage"
+    private const val PAYLOAD = "$DEV/root_payload"
+    private const val KO_PATCH = "$DEV/ko_patch"
+    private const val KSU_KO = "$DEV/ksu-magic5-35257-uapi6.ko"
+    private const val KSU_FINAL = "$DEV/ksu_final.ko"
+    private const val KS = "$DEV/ks_live.txt"
+
+    /** 设备是否满足 Shizuku 执行条件 */
+    fun shizukuAvailable(): Boolean = try {
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (e: Throwable) {
+        Log.w(TAG, "shizuku not available", e)
+        false
+    }
+
+    /** 检查当前是否已取得 root（软重启后据此恢复完成态） */
+    fun isRooted(): Boolean = runCatching {
+        val r = exec("su -c id", timeoutMs = 8_000)
+        r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
+    }.getOrDefault(false)
+
+    /** 通过 Shizuku shell 关机 */
+    fun powerOff(): Result<Unit> = runCatching {
+        exec("reboot -p", timeoutMs = 10_000)
+        Unit
+    }
+
+    /** 通过 Shizuku shell 重启 */
+    fun restart(): Result<Unit> = runCatching {
+        exec("reboot", timeoutMs = 10_000)
+        Unit
+    }
+
+    /**
+     * 读取设备信息，用于兼容性校验（机型/内核/开机时长/KSU 状态）。
+     * 这些属性在 App 沙箱内即可直接读取，不依赖 Shizuku 授权——
+     * getprop=Build.MODEL、uname=System.getProperty("os.version")、/proc/uptime、/proc/modules 均普通可读。
+     */
+    fun deviceInfo(): DeviceInfo {
+        val model = try { android.os.Build.MODEL } catch (e: Throwable) { "" }
+        val uname = try { System.getProperty("os.version")?.trim() ?: "" } catch (e: Throwable) { "" }
+        // ro.build.display.id 在普通 App 沙箱内可读，荣耀 MagicOS 上就是完整系统版本串
+        val systemRaw = try {
+            android.os.Build.DISPLAY?.trim()?.ifEmpty { android.os.Build.VERSION.RELEASE } ?: android.os.Build.VERSION.RELEASE
+        } catch (e: Throwable) { android.os.Build.VERSION.RELEASE }
+        // MagicOS 展示：去掉前缀里的机型串（MAG-AN00），只留版本号
+        val system = if (model.isNotEmpty() && systemRaw.startsWith(model, ignoreCase = true))
+            systemRaw.substring(model.length).trim().ifEmpty { systemRaw }
+        else systemRaw
+        // /proc/uptime 在部分 App 沙箱下不可读，改用系统 API（含深度睡眠，等价于开机至今）
+        val uptime = try { android.os.SystemClock.elapsedRealtime() / 1000L } catch (e: Throwable) { 0L }
+        val ksuLoaded = try {
+            java.io.File("/proc/modules").readText().contains("kernelsu", ignoreCase = true)
+        } catch (e: Throwable) { false }
+        return DeviceInfo(model, system, uname, uptime, ksuLoaded)
+    }
+
+    data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
+                          val uptimeSec: Long, val ksuLoaded: Boolean) {
+        /** 内核必须是 5.15.194 且构建串匹配，否则偏移不对不能用 */
+        val supportedKernel: Boolean
+            get() = kernel.startsWith("5.15.194-android13-8-gd1cdcc28f0f7")
+    }
+
+    /**
+     * 把 assets/bin 里的二进制和 ko 释放到公共目录 /sdcard/Download/onekeyroot/，
+     * 再由 Shizuku shell 拷贝到 /data/local/tmp 并 chmod 755。
+     * App 私有目录 uid 2000 读不到，公共 Download 目录双方都可访问。
+     */
+    fun releaseAssets(context: Context): Result<Unit> = runCatching {
+        // app 专属外部目录：app 可写，Shizuku(shell) 可读，无需 MANAGE_EXTERNAL_STORAGE
+        val extDir = context.getExternalFilesDir(null)
+            ?: throw IllegalStateException("外部存储不可用")
+        // 先清掉上一轮残留进程，避免 cp 到正在执行的二进制时报 Text file busy
+        exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; sleep 0.2")
+        val list = context.assets.list("bin") ?: emptyArray()
+        for (name in list) {
+            val publicFile = java.io.File(extDir, name)
+            context.assets.open("bin/$name").use { input ->
+                publicFile.outputStream().use { out -> input.copyTo(out) }
+            }
+            // 路径去空格处理：sh -c 里用引号包裹
+            val src = publicFile.absolutePath
+            val res = exec("rm -f $DEV/$name; cp '$src' $DEV/$name && chmod 755 $DEV/$name", timeoutMs = 30_000)
+            if (res.exitCode != 0) throw IllegalStateException("release $name failed: ${res.stderr}")
+        }
+    }
+
+    /**
+     * 严格还原 uarbuild/auto_run.sh 的"开机满 3 分钟 + 连续 3 次稳定"机制：
+     *   sys.boot_completed == 1 && uptime >= 180 && idle >= 550
+     * 三个条件同时满足才记 1 次稳定；任意一次不满足立刻清零重来；
+     * 连续 stableRounds(3) 次满足才返回；每轮固定 sleep 8s；最多 maxRounds(90) 轮。
+     * idle 取自真实命令 `top -b -n 1 -m 1 2>/dev/null | sed -n '4p'` 中的 `NNN%idle`，
+     * 而不是 /proc/loadavg 近似值（原脚本实测 18:26 出现 idle 9->579 波动，单次高会误判）。
+     */
+    fun waitForIdle(
+        minUptimeSec: Long = 180,
+        minIdle: Int = 550,
+        stableRounds: Int = 3,
+        maxRounds: Int = 90,
+        onProgress: (String) -> Unit
+    ) {
+        // 兼容 "93%idle" / "93% idle" / "93.0%idle" 等 toybox top 输出格式
+        val idleRe = Regex("""(\d+(?:\.\d+)?)%?\s*idle""", RegexOption.IGNORE_CASE)
+        var stable = 0
+        var firstEligibleRound = 0
+        for (round in 1..maxRounds) {
+            val boot = execSafe("getprop sys.boot_completed").trim()
+            val uptime = execSafe("cat /proc/uptime").trim().split(" ")
+                .firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0L
+            val topLine = execSafe("top -b -n 1 -m 1 2>/dev/null | sed -n '4p'")
+            val idle = idleRe.find(topLine)?.groupValues?.get(1)?.toDoubleOrNull()?.toInt() ?: 0
+
+            if (boot == "1" && uptime >= minUptimeSec && firstEligibleRound == 0) {
+                firstEligibleRound = round
+            }
+            // 开机已满足但 idle 长时间不达标：直接终止，避免一直空等
+            if (firstEligibleRound > 0 && round - firstEligibleRound >= 20 && stable < stableRounds) {
+                throw IllegalStateException(
+                    "CPU 负载持续偏高（idle<$minIdle%），请关闭高占用应用后稍后再试"
+                )
+            }
+
+            val ok = boot == "1" && uptime >= minUptimeSec && idle >= minIdle
+            stable = if (ok) stable + 1 else 0
+
+            onProgress("等待稳定 [$round/$maxRounds] boot=$boot uptime=${uptime}s " +
+                       "idle=${idle}% 门槛=$minIdle% stable=$stable/$stableRounds")
+
+            if (stable >= stableRounds) return
+            Thread.sleep(8000)
+        }
+        throw IllegalStateException(
+            "等待稳定超时：${maxRounds} 轮内未达成 " +
+            "boot=1 && uptime>=${minUptimeSec}s && idle>=${minIdle}% 连续 ${stableRounds} 次"
+        )
+    }
+
+    /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果 */
+    fun runExploit(onProgress: (String) -> Unit): Result<Unit> = runCatching {
+        onProgress("启动 pwn_stage（竞态提权，可能需数分钟）…")
+        exec("cd $DEV && rm -f pwn_auto.log && (setsid ./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
+        val deadline = System.currentTimeMillis() + 8 * 60 * 1000
+        var lastSize = -1L
+        var lastChange = System.currentTimeMillis()
+        fun killPwn() {
+            exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null")
+        }
+        while (System.currentTimeMillis() < deadline) {
+            val terminal = execSafe(
+                "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
+            ).trim()
+            if (terminal.contains("PWN_SUCCESS")) {
+                onProgress("提权成功 PWN_SUCCESS")
+                return@runCatching
+            }
+            if (terminal.isNotEmpty()) {
+                killPwn()
+                onProgress("本轮终止：$terminal")
+                throw IllegalStateException(terminal)
+            }
+
+            val latest = execSafe(
+                "grep -aE 'STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
+            ).trim()
+            val size = execSafe("stat -c %s $DEV/pwn_auto.log 2>/dev/null").trim().toLongOrNull() ?: 0L
+            if (size != lastSize) {
+                lastSize = size
+                lastChange = System.currentTimeMillis()
+            }
+            if (System.currentTimeMillis() - lastChange > 90_000) {
+                killPwn()
+                throw IllegalStateException("提权无进展超过 90 秒，已终止")
+            }
+            onProgress(latest.ifEmpty { "提权进行中…" })
+            Thread.sleep(3000)
+        }
+        killPwn()
+        throw IllegalStateException("提权超时，建议重启后重试")
+    }
+
+    /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
+    fun dumpKallsyms(): Result<String> = runCatching {
+        val rc = rootExec("echo 0 > /proc/sys/kernel/kptr_restrict; cat /proc/kallsyms > $KS; chmod 666 $KS")
+        if (rc.exitCode != 0) throw IllegalStateException("dump kallsyms failed")
+        execSafe("wc -l $KS")
+    }
+
+    /** 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件） */
+    fun patchKo(): Result<String> = runCatching {
+        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS"
+        val r = rootExec(cmd)
+        if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${r.stderr}")
+        r.stdout
+    }
+
+    /** 加载 ko：关 panic、后台 insmod */
+    fun loadKo(): Result<String> = runCatching {
+        val cmd = """
+            echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null
+            echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null
+            echo 0 > /sys/module/module/parameters/sig_enforce 2>/dev/null
+            dmesg -c >/dev/null 2>&1
+            (setsid insmod $KSU_FINAL > $DEV/insmod.out 2>&1 &)
+        """.trimIndent()
+        val r = rootExec(cmd)
+        Thread.sleep(4000)
+        val mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
+        if (!mod.contains("kernelsu")) throw IllegalStateException("insmod 失败: ${r.stderr}")
+        mod
+    }
+
+    /** 通过 14444 root shell 执行（提权成功后监听） */
+    private fun rootExec(cmd: String, timeoutMs: Int = 60_000): ExecResult {
+        val script = "printf '%s\\n' '${cmd.replace("'", "'\\''")}' | nc 127.0.0.1 14444"
+        return exec(script, timeoutMs)
+    }
+
+    /**
+     * Shizuku 13.x 把 newProcess 改为 private（16KB 页面安全加固），用反射调用。
+     * 该方法在 Shizuku 进程内 fork shell（uid 2000），正是本提权链需要的上下文。
+     */
+    private fun shizukuNewProcess(cmd: Array<String>): Process {
+        val m = Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java, Array<String>::class.java, String::class.java
+        )
+        m.isAccessible = true
+        return m.invoke(null, cmd, null, null) as Process
+    }
+
+    /** 通过 Shizuku 执行命令（uid 2000），带超时 */
+    private fun exec(cmd: String, timeoutMs: Int = 30_000): ExecResult {
+        val p: Process = shizukuNewProcess(arrayOf("sh", "-c", cmd))
+        val stdout = StringBuilder(); val stderr = StringBuilder()
+        val t1 = Thread { BufferedReader(InputStreamReader(p.inputStream)).forEachLine { stdout.appendLine(it) } }
+        val t2 = Thread { BufferedReader(InputStreamReader(p.errorStream)).forEachLine { stderr.appendLine(it) } }
+        t1.start(); t2.start()
+        // Shizuku 的远程 Process 不支持 waitFor(timeout, unit)，会抛 "process hasn't exited"。
+        // 用标准 waitFor() + 守护线程做超时兜底。
+        val killer = Thread {
+            try {
+                Thread.sleep(timeoutMs.toLong())
+                try { p.destroy() } catch (_: Throwable) {}
+            } catch (_: InterruptedException) {
+            }
+        }
+        killer.isDaemon = true
+        killer.start()
+        val code = try {
+            p.waitFor()
+            p.exitValue()
+        } finally {
+            killer.interrupt()
+        }
+        t1.join(2000); t2.join(2000)
+        return ExecResult(code, stdout.toString(), stderr.toString())
+    }
+
+    private fun execSafe(cmd: String): String = try { exec(cmd).stdout } catch (e: Throwable) { "" }
+
+    data class ExecResult(val exitCode: Int, val stdout: String, val stderr: String)
+}

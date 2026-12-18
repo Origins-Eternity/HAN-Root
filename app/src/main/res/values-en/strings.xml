@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HAN Root</string>
+    <string name="subtitle">MAG-AN00 · 5.15.194 kernel · KernelSU one-tap</string>
+
+    <string name="nav_status">Status</string>
+    <string name="nav_run">Log</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="device_status">Device status</string>
+    <string name="label_shizuku">Shizuku</string>
+    <string name="label_model">Model</string>
+    <string name="label_kernel">Kernel</string>
+    <string name="label_compat">Kernel compat</string>
+    <string name="label_ksu">KSU module</string>
+    <string name="label_uptime">Uptime</string>
+    <string name="uptime_hm">%1$dh %2$dm %3$ds</string>
+    <string name="uptime_m">%1$dm %2$ds</string>
+    <string name="uptime_lt1">%1$ds</string>
+    <string name="shizuku_ok">Authorized</string>
+    <string name="shizuku_no">Not ready (tap Shizuku)</string>
+    <string name="shizuku_dialog_title">Shizuku authorization</string>
+    <string name="shizuku_dialog_message">HAN Root needs Shizuku to run the exploit as shell. Open Shizuku, authorize HAN Root, then come back and retry.</string>
+    <string name="shizuku_open">Open Shizuku</string>
+    <string name="model_hidden">— (after authorization)</string>
+    <string name="dash">—</string>
+    <string name="compat_pending">Pending</string>
+    <string name="compat_ok">5.15.194 target kernel</string>
+    <string name="compat_bad">Wrong kernel, offsets may mismatch</string>
+    <string name="ksu_loaded">Loaded</string>
+    <string name="ksu_not_loaded">Not loaded</string>
+    <string name="label_system">MagicOS</string>
+    <string name="btn_root">One-tap Root</string>
+    <string name="btn_shizuku_required">Authorize Shizuku first</string>
+    <string name="btn_running">Running…</string>
+    <string name="btn_rooted">Rooted</string>
+    <string name="phase_rooted">Rooted</string>
+    <string name="tip_rooted">Temporary root is lost on reboot</string>
+    <string name="busy_no_switch">Do not switch theme or language during execution</string>
+    <string name="power_off">Power off</string>
+    <string name="restart">Restart</string>
+    <string name="power_busy">Cannot power off or restart during execution</string>
+    <string name="powering_off">Powering off…</string>
+    <string name="restarting">Restarting…</string>
+    <string name="power_off_confirm_title">Confirm power off</string>
+    <string name="power_off_confirm_message">The device will power off immediately. Continue?</string>
+    <string name="restart_confirm_title">Confirm restart</string>
+    <string name="restart_confirm_message">The device will restart immediately and temporary root will be lost. Continue?</string>
+    <string name="btn_retry_reboot">Reboot &amp; retry</string>
+    <string name="risk_title">Risk notice</string>
+    <string name="risk_message">This temporarily loads KernelSU and may cause instability or data loss. Back up your data and use it only on your own device.</string>
+    <string name="risk_countdown">%1$d s</string>
+    <string name="risk_confirm">Confirm</string>
+    <string name="risk_cancel">Cancel</string>
+    <string name="low_battery">Battery must be above 20%% (now %1$d%%). Root cannot start.</string>
+    <string name="kernel_blocked">Kernel mismatch, execution blocked. Only 5.15.194-android13-8-gd1cdcc28f0f7 is supported</string>
+    <string name="btn_shizuku">Shizuku</string>
+    <string name="btn_refresh">Refresh</string>
+    <string name="theme_to_light">Light</string>
+    <string name="theme_to_dark">Dark</string>
+
+    <string name="card_progress">Progress</string>
+    <string name="phase_idle">Phase: idle</string>
+    <string name="phase_idle_short">Idle</string>
+    <string name="phase_format">Phase %1$d/%2$d · %3$s</string>
+    <string name="progress_placeholder">Step 0/7</string>
+    <string name="progress_format">Step %1$d/%2$d</string>
+    <string name="progress_failed">Failed</string>
+    <string name="phase_failed">Interrupted</string>
+    <string name="tip_failed">Race failures are normal. Reboot and retry</string>
+    <string name="tip_placeholder">Tips · Enable battery saver and keep the screen on to improve race success.</string>
+    <string name="tip_format">Tips · %1$s</string>
+    <string name="tip_idle">Enable battery saver to reduce CPU load</string>
+    <string name="tip_1">Keep the screen on and avoid deep sleep</string>
+    <string name="tip_2">Close heavy background apps to reduce interference</string>
+    <string name="tip_3">Let the device cool down to avoid thermal throttling</string>
+    <string name="tip_4">Do not touch the phone or switch apps during the run</string>
+    <string name="tip_5">Avoid running while charging for steadier temperature</string>
+    <string name="tip_6">Race failures are normal. Reboot and retry</string>
+
+    <string name="card_log">Log</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_share">Share</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_about">About</string>
+    <string name="theme_follow">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="lang_follow">System</string>
+    <string name="lang_zh">简体中文</string>
+    <string name="lang_en">English</string>
+    <string name="credits_title">Credits &amp; references</string>
+    <string name="credits_text">UAR / CVE-2026-143204 — upstream privilege escalation primitive
+
+GhostLock (YuKongA/ghostlock-app, Apache-2.0) — methodology reference, exploit not used
+
+Sakuramoe233/magic5-one-click-root — decisive: ko, BTF alignment and notes
+
+BakaSU / ReSukiSU (github.com/Baka-SU/BakaSU) — ko source baseline
+
+KernelSU (tiann/KernelSU, GPL-3.0) — root solution origin
+
+SukiSU-Ultra → SukiSU Nova — final manager (uapi6)
+
+HOneClick — symbol relocation algorithm reference
+
+ko is a GPL-2.0 derivative; binaries are not distributed here. For research only.</string>
+    <string name="disclaimer">For technical research only. May void warranty, trigger risk control or cause damage. Race failures are normal — reboot and retry.</string>
+
+    <string-array name="phases">
+        <item>Release binaries to /data/local/tmp</item>
+        <item>Wait 3 min + idle stable x3</item>
+        <item>Race exploit pwn_stage</item>
+        <item>Dump live kallsyms</item>
+        <item>Patch ko symbols &amp; vermagic</item>
+        <item>insmod KernelSU module</item>
+        <item>Done · authorize Shell in SukiSU Nova</item>
+    </string-array>
+
+    <string name="row_theme_value_current">%1$s</string>
+    <string name="row_github">GitHub repo</string>
+    <string name="row_github_summary">Origins-Eternity/HAN-Root · tap to view source</string>
+    <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
+    <string name="row_thanks">Credits</string>
+    <string name="row_thanks_summary">Thanks to all open-source projects</string>
+    <string name="about_title">About HAN Root</string>
+    <string name="about_version_format">Version %1$s</string>
+    <string name="about_section_intro">Introduction</string>
+    <string name="about_section_credits">Credits &amp; references</string>
+    <string name="about_section_license">License</string>
+    <string name="about_section_disclaimer">Disclaimer</string>
+    <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
+    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor 90 GT (MAG-AN00) / 5.15.194 kernel. It runs the exploit via Shizuku, relocates and loads a KernelSU module, then authorizes Shell in SukiSU Nova.\n\nTemporary, lost on reboot. Kernel offsets are build-specific.</string>
+    <string name="thanks_title">Credits</string>
+    <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
+    <string name="browser_not_found">No browser found to open the link</string>
+
+    <string name="toast_log_copied">Log copied</string>
+    <string name="log_share_subject">HAN Root log</string>
+    <string name="log_share_fail">Share failed, use copy instead</string>
+</resources>
