@@ -219,7 +219,9 @@ object RootEngine {
         val extDir = context.getExternalFilesDir(null)
             ?: throw IllegalStateException("外部存储不可用")
         // 先清掉上一轮残留进程，避免 cp 到正在执行的二进制时报 Text file busy
-        exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; sleep 0.2")
+        // 同时删除陈旧的 KASLR/标记文件：重启后 KASLR 重新随机化，旧 slide 会导致
+        // pwn_stage stage2 写错内核地址触发 panic，必须每次从干净状态开始
+        exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; rm -f $DEV/SLIDE_FLAG $DEV/ROOTED_FLAG $DEV/pwn_auto.log; sleep 0.2")
         val list = context.assets.list("bin") ?: emptyArray()
         for (name in list) {
             val publicFile = java.io.File(extDir, name)
