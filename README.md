@@ -43,7 +43,7 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
 
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
-`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.2`。
+`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.3`。
 
 ## Release 签名
 

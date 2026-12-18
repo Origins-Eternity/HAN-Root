@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private var optionsPopup: PopupWindow? = null
 
     private lateinit var btnStart: Button
+    private lateinit var btnFixLsposed: Button
     private lateinit var btnCopyLog: Button
     private lateinit var btnShareLog: Button
 
@@ -205,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         chevronLanguage = findViewById(R.id.chevronLanguage)
 
         btnStart = findViewById(R.id.btnStart)
+        btnFixLsposed = findViewById(R.id.btnFixLsposed)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
 
@@ -223,6 +225,30 @@ class MainActivity : AppCompatActivity() {
             if (busy) return@setOnClickListener
             // 点击即弹风险提示，3 秒倒计时后手动确认才继续
             showRiskDialog { checkAndStartFlow() }
+        }
+        btnFixLsposed.setOnClickListener {
+            if (busy) return@setOnClickListener
+            btnFixLsposed.isEnabled = false
+            thread {
+                if (!RootEngine.isRooted()) {
+                    runOnUiThread {
+                        btnFixLsposed.isEnabled = true
+                        Toast.makeText(this, getString(R.string.lsposed_need_root), Toast.LENGTH_SHORT).show()
+                    }
+                    return@thread
+                }
+                runOnUiThread {
+                    Toast.makeText(this, getString(R.string.lsposed_fixing), Toast.LENGTH_SHORT).show()
+                }
+                val result = RootEngine.fixLsposed()
+                runOnUiThread {
+                    btnFixLsposed.isEnabled = true
+                    if (result.isFailure) {
+                        val msg = result.exceptionOrNull()?.message ?: ""
+                        Toast.makeText(this, getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         }
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }

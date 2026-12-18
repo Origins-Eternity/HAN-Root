@@ -35,6 +35,10 @@
     <string name="btn_shizuku_required">Authorize Shizuku first</string>
     <string name="btn_running">Running…</string>
     <string name="btn_rooted">Rooted</string>
+    <string name="btn_fix_lsposed">Fix LSPosed</string>
+    <string name="lsposed_need_root">Acquire temporary root first</string>
+    <string name="lsposed_fixing">Starting LSPosed and restarting system UI…</string>
+    <string name="lsposed_fix_failed">LSPosed fix failed: %1$s</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Do not switch theme or language during execution</string>

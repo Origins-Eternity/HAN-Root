@@ -55,6 +55,39 @@ object RootEngine {
     }
 
     /**
+     * 修复软重启后 LSPosed 未生效：先拉起 lspd，再重启 zygote 让 system_server 重新注入。
+     * 需要当前已有临时 Root。
+     */
+    fun fixLsposed(): Result<String> = runCatching {
+        val start = exec(
+            """
+            su -c '
+              if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; exit 0; fi
+              cd /data/adb/modules/zygisk_lsposed 2>/dev/null || { echo NO_LSPOSED_MODULE; exit 3; }
+              (setsid ./daemon --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &)
+              i=0
+              while [ ${'$'}i -lt 12 ]; do
+                ps -A | grep -q "[l]spd" && { echo LSPD_RUNNING; exit 0; }
+                i=${'$'}((i+1)); sleep 0.5
+              done
+              echo LSPD_START_FAILED; exit 4
+            '
+            """.trimIndent(),
+            timeoutMs = 30_000
+        )
+        val out = (start.stdout + start.stderr).trim()
+        if (start.exitCode != 0 || !out.contains("LSPD_RUNNING")) {
+            throw IllegalStateException(out.ifEmpty { "lspd 启动失败" })
+        }
+        // zygote 重启后当前连接会断开，忽略命令返回
+        try {
+            exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000)
+        } catch (_: Throwable) {
+        }
+        "LSPD_RUNNING"
+    }
+
+    /**
      * 读取设备信息，用于兼容性校验（机型/内核/开机时长/KSU 状态）。
      * 这些属性在 App 沙箱内即可直接读取，不依赖 Shizuku 授权——
      * getprop=Build.MODEL、uname=System.getProperty("os.version")、/proc/uptime、/proc/modules 均普通可读。

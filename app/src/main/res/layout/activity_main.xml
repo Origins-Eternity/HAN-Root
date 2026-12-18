@@ -224,6 +224,18 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp" />
 
+                <Button
+                    android:id="@+id/btnFixLsposed"
+                    android:text="@string/btn_fix_lsposed"
+                    android:textColor="@color/primary"
+                    android:textSize="14sp"
+                    android:background="@drawable/bg_btn_secondary"
+                    app:backgroundTint="@null"
+                    android:stateListAnimator="@null"
+                    android:layout_marginTop="10dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp" />
+
             </LinearLayout>
 
             <!-- ============ 页面2：执行（仅日志） ============ -->
