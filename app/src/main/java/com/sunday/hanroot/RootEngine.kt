@@ -67,7 +67,15 @@ object RootEngine {
 
     /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入） */
     fun lsposedActive(): Boolean = runCatching {
-        val r = execRoot("lspctl status 2>/dev/null", timeoutMs = 8_000)
+        val cmd = """
+            LSPCTL=""
+            for p in /data/adb/ksu/bin/lspctl /data/adb/modules/zygisk_lsposed/bin/lspctl; do
+              [ -x "${'$'}p" ] && LSPCTL="${'$'}p" && break
+            done
+            [ -z "${'$'}LSPCTL" ] && LSPCTL="lspctl"
+            "${'$'}LSPCTL" status 2>/dev/null
+        """.trimIndent()
+        val r = execRoot(cmd, timeoutMs = 8_000)
         val out = r.stdout + r.stderr
         out.contains("System server: connected", ignoreCase = true)
     }.getOrDefault(false)

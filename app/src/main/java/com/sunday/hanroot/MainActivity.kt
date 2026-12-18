@@ -93,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowGithub: View
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
+    private lateinit var switchAutoUpdate: androidx.appcompat.widget.SwitchCompat
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -205,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         rowGithub = findViewById(R.id.rowGithub)
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
+        switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -255,8 +257,8 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     btnFixLsposed.isEnabled = true
                     if (result.isSuccess) {
-                        // 修复成功即视为已就绪，禁用按钮防止重复点击
-                        lsposedActive = true
+                        // 修复成功即持久化已就绪态，禁用按钮防止重复点击
+                        markLspDone()
                         applyLsposedButtonState()
                         Toast.makeText(this, getString(R.string.lsposed_fix_ok), Toast.LENGTH_SHORT).show()
                     } else {
@@ -284,6 +286,10 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}"
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
+        switchAutoUpdate.isChecked = prefs.getBoolean("auto_update", false)
+        switchAutoUpdate.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("auto_update", checked).apply()
+        }
 
         updateSettingRows()
         initUptimeBase()
@@ -293,8 +299,8 @@ class MainActivity : AppCompatActivity() {
         tvTips.text = tips[0]
         tipHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()
-        // 启动时自动检查更新（静默：仅发现新版本才弹卡片）
-        checkForUpdate(silent = true)
+        // 启动时自动检查更新（受开关控制，静默：仅发现新版本才弹卡片）
+        if (prefs.getBoolean("auto_update", false)) checkForUpdate(silent = true)
 
         // 恢复上次页面（无动画）
         val savedPage = prefs.getInt("page", 0)
@@ -417,9 +423,11 @@ class MainActivity : AppCompatActivity() {
         thread {
             val available = RootEngine.shizukuAvailable()
             val info = RootEngine.deviceInfo()
-            // 仅在已 Root 的设备上检测，避免无 root 时反复尝试 su 造成卡顿
-            val lspActive = rootDone || RootEngine.isRooted()
-            if (lspActive) lsposedActive = RootEngine.lsposedActive()
+            // 同一开机周期内已修复过则直接视为就绪，否则实时检测
+            if (!lsposedActive && (rootDone || RootEngine.isRooted())) {
+                lsposedActive = RootEngine.lsposedActive()
+                if (lsposedActive) markLspDone()
+            }
             shizukuReady = available
             runOnUiThread {
                 // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
@@ -662,9 +670,33 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** LSPosed 修复态是否仍处于同一开机周期 */
+    private fun lspDoneThisBoot(): Boolean {
+        val flagged = prefs.getBoolean("lsp_done", false)
+        val elapsed = prefs.getLong("lsp_done_elapsed", -1L)
+        val uptime = prefs.getLong("lsp_done_uptime", -1L)
+        return flagged && elapsed >= 0L &&
+                SystemClock.elapsedRealtime() >= elapsed &&
+                currentUptimeSec() >= uptime - 5L
+    }
+
+    private fun markLspDone() {
+        lsposedActive = true
+        prefs.edit()
+            .putBoolean("lsp_done", true)
+            .putLong("lsp_done_uptime", currentUptimeSec())
+            .putLong("lsp_done_elapsed", SystemClock.elapsedRealtime())
+            .apply()
+    }
+
     /** 进入页面时检测实际 root 状态，软重启后据此恢复完成态 */
     private fun checkRootState() {
         thread {
+            // 恢复本开机周期内已修复的 LSPosed 状态
+            if (lspDoneThisBoot()) {
+                lsposedActive = true
+                runOnUiThread { applyLsposedButtonState() }
+            }
             val flagged = prefs.getBoolean("root_done", false)
             val storedElapsed = prefs.getLong("root_done_elapsed", -1L)
             val storedUptime = prefs.getLong("root_done_uptime", -1L)
@@ -679,8 +711,9 @@ class MainActivity : AppCompatActivity() {
                     if (!busy) showRootedState()
                 }
             } else {
-                prefs.edit().putBoolean("root_done", false).apply()
-                runOnUiThread { applyRootButtonState() }
+                prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
+                lsposedActive = false
+                runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
             }
         }
     }
