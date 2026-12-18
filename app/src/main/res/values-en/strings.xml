@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HAN Root</string>
-    <string name="subtitle">5.15.194 kernel · KernelSU one-tap</string>
+    <string name="subtitle">5.15.194 / 5.10 kernel · KernelSU one-tap</string>
 
     <string name="nav_status">Status</string>
     <string name="nav_run">Log</string>
@@ -26,7 +26,8 @@
     <string name="dash">—</string>
     <string name="compat_pending">Pending</string>
     <string name="compat_ok">5.15.194 target kernel</string>
-    <string name="compat_bad">Wrong kernel, offsets may mismatch</string>
+    <string name="compat_ok_510">5.10 kernel · ksud load</string>
+    <string name="compat_bad">Incompatible kernel, blocked</string>
     <string name="ksu_loaded">Loaded</string>
     <string name="ksu_not_loaded">Not loaded</string>
     <string name="label_system">MagicOS</string>
@@ -53,7 +54,7 @@
     <string name="risk_confirm">Confirm</string>
     <string name="risk_cancel">Cancel</string>
     <string name="low_battery">Battery must be above 20%% (now %1$d%%). Root cannot start.</string>
-    <string name="kernel_blocked">Kernel mismatch, execution blocked. Only 5.15.194-android13-8-gd1cdcc28f0f7 is supported</string>
+    <string name="kernel_blocked">Kernel mismatch, execution blocked. Supports 5.15.194-android13-8-gd1cdcc28f0f7 or 5.10.* via ksud late-load</string>
     <string name="btn_shizuku">Shizuku</string>
     <string name="btn_refresh">Refresh</string>
     <string name="theme_to_light">Light</string>
@@ -115,9 +116,9 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
         <item>Release binaries to /data/local/tmp</item>
         <item>Wait 3 min + idle stable x3</item>
         <item>Race exploit pwn_stage</item>
-        <item>Dump live kallsyms</item>
-        <item>Patch ko symbols &amp; vermagic</item>
-        <item>insmod KernelSU module</item>
+        <item>Prepare kernel / module info</item>
+        <item>Prepare KernelSU module</item>
+        <item>Load KernelSU module</item>
         <item>Done · authorize Shell in SukiSU Nova</item>
     </string-array>
 
@@ -134,7 +135,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_section_license">License</string>
     <string name="about_section_disclaimer">Disclaimer</string>
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
-    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices on the 5.15.194 kernel. Verified on MAG-AN00, same-kernel Magic5 series and Magic VS3. It runs the exploit via Shizuku, relocates and loads a KernelSU module, then authorizes Shell in SukiSU Nova.\n\nTemporary, lost on reboot. Other kernels or builds are not supported.</string>
+    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices. On 5.15.194 it is verified on MAG-AN00, same-kernel Magic5 series and Magic VS3 using the bundled relocated ko; 5.10.* uses the experimental manager ksud late-load path (Magic4 5.10.66 target pending device verification).\n\nTemporary, lost on reboot. Other kernels or builds are not supported.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found to open the link</string>

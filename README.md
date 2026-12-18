@@ -14,9 +14,11 @@
 
 ## 兼容范围
 
-- 已验证：MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3
+- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3
 - 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`
-- 其他内核或构建（例如 Magic4 / LGE-AN00 的 `5.10.66`）暂不支持
+- 5.10.*：实验性支持，走管理器 `ksud late-load --kmi android12-5.10`，需要设备已安装 KernelSU/SukiSU 管理器
+- Magic4 / LGE-AN00 的 `5.10.66` 已纳入 5.10 适配目标，待实机验证
+- 其他内核或构建暂不支持
 
 ## 使用
 

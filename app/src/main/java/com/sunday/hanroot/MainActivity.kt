@@ -356,7 +356,13 @@ class MainActivity : AppCompatActivity() {
                 applyRootButtonState()
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
-                valCompat.text = getString(if (info.supportedKernel) R.string.compat_ok else R.string.compat_bad)
+                valCompat.text = getString(
+                    when (info.kernelMode) {
+                        RootEngine.KernelMode.TARGET_515194 -> R.string.compat_ok
+                        RootEngine.KernelMode.KSU_510 -> R.string.compat_ok_510
+                        else -> R.string.compat_bad
+                    }
+                )
                 valUptime.text = formatUptime(currentUptimeSec())
             }
         }
@@ -1020,23 +1026,39 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.runExploit { appendLog(it) }.getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
 
-                step = 4
-                setPhase(3)
-                appendLog("[4/7] 导出本次开机 kallsyms")
-                val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
-                appendLog("[4/7] OK ${firstNonBlank(symbols)}")
+                if (info.kernelMode == RootEngine.KernelMode.KSU_510) {
+                    step = 4
+                    setPhase(3)
+                    appendLog("[4/7] 5.10 内核：查找管理器 ksud")
+                    val loaded510 = RootEngine.loadKernelSu510 { appendLog(it) }.getOrThrow().trim()
+                    appendLog("[4/7] OK ${firstNonBlank(loaded510)}")
 
-                step = 5
-                setPhase(4)
-                appendLog("[5/7] 修补 ko 符号与 vermagic")
-                val patched = RootEngine.patchKo().getOrThrow().trim()
-                appendLog("[5/7] OK ${firstNonBlank(patched)}")
+                    step = 5
+                    setPhase(4)
+                    appendLog("[5/7] late-load --kmi android12-5.10 完成")
 
-                step = 6
-                setPhase(5)
-                appendLog("[6/7] 加载 KernelSU 模块")
-                val loaded = RootEngine.loadKo().getOrThrow().trim()
-                appendLog("[6/7] OK ${firstNonBlank(loaded)}")
+                    step = 6
+                    setPhase(5)
+                    appendLog("[6/7] KernelSU 模块已加载")
+                } else {
+                    step = 4
+                    setPhase(3)
+                    appendLog("[4/7] 导出本次开机 kallsyms")
+                    val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
+                    appendLog("[4/7] OK ${firstNonBlank(symbols)}")
+
+                    step = 5
+                    setPhase(4)
+                    appendLog("[5/7] 修补 ko 符号与 vermagic")
+                    val patched = RootEngine.patchKo().getOrThrow().trim()
+                    appendLog("[5/7] OK ${firstNonBlank(patched)}")
+
+                    step = 6
+                    setPhase(5)
+                    appendLog("[6/7] 加载 KernelSU 模块")
+                    val loaded = RootEngine.loadKo().getOrThrow().trim()
+                    appendLog("[6/7] OK ${firstNonBlank(loaded)}")
+                }
 
                 step = 7
                 setPhase(6)
