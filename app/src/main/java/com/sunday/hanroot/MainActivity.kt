@@ -534,6 +534,8 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(mode)
         optionsPopup?.dismiss()
         updateSettingRows()
+        // Activity 声明了 uiMode configChanges，系统不会自动重建，需手动刷新深浅色资源
+        recreate()
     }
 
     private fun chooseLang(tag: String) {

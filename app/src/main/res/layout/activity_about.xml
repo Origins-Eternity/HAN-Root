@@ -65,12 +65,10 @@
                     android:padding="8dp"
                     android:layout_width="68dp"
                     android:layout_height="68dp">
-                    <TextView
-                        android:text="U"
-                        android:textSize="34sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/primary"
-                        android:gravity="center"
+                    <ImageView
+                        android:src="@mipmap/ic_launcher"
+                        android:contentDescription="@string/app_name"
+                        android:scaleType="fitCenter"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent" />
                 </FrameLayout>
