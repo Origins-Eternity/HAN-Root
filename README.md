@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 MAG-AN00（荣耀 90 GT / 5.15.194 内核）上取得临时 Root 并加载 KernelSU 的 Android 工具。
+一键在 5.15.194 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列与 Magic VS3 上验证可用。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -11,6 +11,12 @@
 - 现场重定位并加载 KernelSU 模块
 - 显示执行进度，失败时停止并说明原因
 - Root 状态可验证，重启后自动失效
+
+## 兼容范围
+
+- 已验证：MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3
+- 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`
+- 其他内核或构建（例如 Magic4 / LGE-AN00 的 `5.10.66`）暂不支持
 
 ## 使用
 
@@ -35,7 +41,7 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
 
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
-`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.0`。
+`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.1`。
 
 ## Release 签名
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HAN Root</string>
-    <string name="subtitle">MAG-AN00 · 5.15.194 内核 · KernelSU 一键加载</string>
+    <string name="subtitle">5.15.194 内核 · KernelSU 一键加载</string>
 
     <!-- 导航 -->
     <string name="nav_status">状态</string>
@@ -141,7 +141,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="about_section_license">开源协议</string>
     <string name="about_section_disclaimer">风险提示</string>
     <string name="license_content">本项目遵循 Apache License 2.0（AP2.0）。可自由使用、修改与分发，但需保留版权和许可证声明，并遵守协议全部条款。\n\n内置 KernelSU ko 为 GPL-2.0 衍生作品，按 GPL-2.0 分发。</string>
-    <string name="about_content">HAN Root 是荣耀 90 GT（MAG-AN00）/ 5.15.194 内核的一键临时 Root 工具。通过 Shizuku 运行提权程序，现场重定位并加载 KernelSU 模块，再到 SukiSU Nova 授权 Shell。\n\n重启即失效；内核偏移与特定构建绑定，其他内核不可用。</string>
+    <string name="about_content">HAN Root 是 5.15.194 内核荣耀设备的一键临时 Root 工具。已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列与 Magic VS3。通过 Shizuku 运行提权程序，现场重定位并加载 KernelSU 模块，再到 SukiSU Nova 授权 Shell。\n\n重启即失效；其他内核或构建暂不可用。</string>
     <string name="thanks_title">感谢</string>
     <string name="thanks_content">UAR / CVE-2026-143204 上游研究者\nGhostLock 方法论参考\nSakuramoe233/magic5-one-click-root 提供 ko 与 BTF 对齐\nBakaSU / ReSukiSU 提供 ko 基线\nKernelSU 提供 root 方案\nSukiSU Nova 提供管理器\nHOneClick 提供符号重定位参考</string>
     <string name="browser_not_found">未找到浏览器，无法打开链接</string>

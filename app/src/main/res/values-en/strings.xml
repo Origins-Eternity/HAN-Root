@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HAN Root</string>
-    <string name="subtitle">MAG-AN00 · 5.15.194 kernel · KernelSU one-tap</string>
+    <string name="subtitle">5.15.194 kernel · KernelSU one-tap</string>
 
     <string name="nav_status">Status</string>
     <string name="nav_run">Log</string>
@@ -134,7 +134,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_section_license">License</string>
     <string name="about_section_disclaimer">Disclaimer</string>
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
-    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor 90 GT (MAG-AN00) / 5.15.194 kernel. It runs the exploit via Shizuku, relocates and loads a KernelSU module, then authorizes Shell in SukiSU Nova.\n\nTemporary, lost on reboot. Kernel offsets are build-specific.</string>
+    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices on the 5.15.194 kernel. Verified on MAG-AN00, same-kernel Magic5 series and Magic VS3. It runs the exploit via Shizuku, relocates and loads a KernelSU module, then authorizes Shell in SukiSU Nova.\n\nTemporary, lost on reboot. Other kernels or builds are not supported.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found to open the link</string>
