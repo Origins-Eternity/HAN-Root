@@ -679,39 +679,41 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** LSPosed 修复态是否仍处于同一开机周期 */
-    private fun lspDoneThisBoot(): Boolean {
-        val flagged = prefs.getBoolean("lsp_done", false)
-        val elapsed = prefs.getLong("lsp_done_elapsed", -1L)
-        val uptime = prefs.getLong("lsp_done_uptime", -1L)
-        return flagged && elapsed >= 0L &&
-                SystemClock.elapsedRealtime() >= elapsed &&
-                currentUptimeSec() >= uptime - 5L
+    /**
+     * LSPosed 修复态是否仍处于同一开机周期。
+     * 用 boot_id 判定：完整重启会变，软重启不变。
+     * 旧的 uptime/elapsed 比较在完整重启后经过相同时间会再次满足阈值，会误判。
+     */
+    private fun lspDoneThisBoot(bootId: String?): Boolean {
+        if (bootId == null) return false
+        return prefs.getBoolean("lsp_done", false) && bootId == prefs.getString("lsp_done_boot", null)
     }
 
     private fun markLspDone() {
         lsposedActive = true
         prefs.edit()
             .putBoolean("lsp_done", true)
-            .putLong("lsp_done_uptime", currentUptimeSec())
-            .putLong("lsp_done_elapsed", SystemClock.elapsedRealtime())
+            .putString("lsp_done_boot", RootEngine.bootId())
             .apply()
     }
 
     /** 进入页面时检测实际 root 状态，软重启后据此恢复完成态 */
     private fun checkRootState() {
         thread {
+            val bootId = RootEngine.bootId()
+            val flagged = prefs.getBoolean("root_done", false)
+            val storedBoot = prefs.getString("root_done_boot", null)
+            // boot_id 一致才说明仍是同一次开机；完整重启后必然为 false
+            val sameBoot = bootId != null && flagged && bootId == storedBoot
+
             // 恢复本开机周期内已修复的 LSPosed 状态
-            if (lspDoneThisBoot()) {
+            if (sameBoot && lspDoneThisBoot(bootId)) {
                 lsposedActive = true
                 runOnUiThread { applyLsposedButtonState() }
             }
-            val flagged = prefs.getBoolean("root_done", false)
-            val storedElapsed = prefs.getLong("root_done_elapsed", -1L)
-            val storedUptime = prefs.getLong("root_done_uptime", -1L)
-            val sameBoot = flagged && storedElapsed >= 0L &&
-                    SystemClock.elapsedRealtime() >= storedElapsed &&
-                    currentUptimeSec() >= storedUptime - 5L
+
+            // sameBoot 只覆盖软重启瞬间 root shell 尚未恢复的窗口；
+            // 完整重启后 boot_id 变化，实际检测失败就回到未 Root，不再假报已 Root。
             val rooted = sameBoot || RootEngine.isRooted()
             rootDone = rooted
             if (rooted) {
@@ -731,8 +733,7 @@ class MainActivity : AppCompatActivity() {
         rootDone = true
         prefs.edit()
             .putBoolean("root_done", true)
-            .putLong("root_done_uptime", currentUptimeSec())
-            .putLong("root_done_elapsed", SystemClock.elapsedRealtime())
+            .putString("root_done_boot", RootEngine.bootId())
             .apply()
     }
 

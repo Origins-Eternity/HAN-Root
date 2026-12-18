@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 
 /**
@@ -35,6 +36,15 @@ object RootEngine {
         Log.w(TAG, "shizuku not available", e)
         false
     }
+
+    /**
+     * 本次开机的唯一标识。完整重启会变化，软重启（userspace reboot）保持不变。
+     * 用它判断 root/LSPosed 完成态是否仍属于同一次开机，避免仅靠 uptime/elapsedRealtime
+     * 在完整重启后再次满足阈值而误报“已 Root”。
+     */
+    fun bootId(): String? = runCatching {
+        File("/proc/sys/kernel/random/boot_id").readText().trim().ifEmpty { null }
+    }.getOrDefault(null)
 
     /** 检查当前是否已取得 root；优先 14444 root shell，其次 Shizuku，最后 App 直接 su */
     fun isRooted(): Boolean {
