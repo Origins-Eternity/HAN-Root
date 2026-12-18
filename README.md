@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 5.15.194 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列与 Magic VS3 上验证可用。
+一键在 5.15.194 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3 与荣耀 100 系列上验证可用。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -14,7 +14,7 @@
 
 ## 兼容范围
 
-- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3
+- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列
 - 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`
 - 5.10.*：实验性支持，走管理器 `ksud late-load --kmi android12-5.10`，需要设备已安装 KernelSU/SukiSU 管理器
 - Magic4 / LGE-AN00 的 `5.10.66` 已纳入 5.10 适配目标，待实机验证
