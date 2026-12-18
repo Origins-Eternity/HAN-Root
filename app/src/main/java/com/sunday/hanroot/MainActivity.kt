@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
 
-        newLogFile()
+        loadLastLog()
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 
         // 导航点击（带动画）
@@ -286,11 +286,33 @@ class MainActivity : AppCompatActivity() {
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
     }
 
+    private fun logDir(): File {
+        val base = getExternalFilesDir(null) ?: filesDir
+        return File(base, "logs").apply { mkdirs() }
+    }
+
     private fun newLogFile() {
-        val dir = File(getExternalFilesDir(null), "logs")
-        dir.mkdirs()
         val ts = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
-        logFile = File(dir, "root-$ts.txt")
+        logFile = File(logDir(), "root-$ts.txt")
+    }
+
+    /** 启动时加载最后一次日志；日志文件在应用外部目录，重启后仍保留。 */
+    private fun loadLastLog() {
+        val latest = logDir().listFiles { f ->
+            f.isFile && f.name.startsWith("root-") && f.name.endsWith(".txt")
+        }?.maxByOrNull { it.lastModified() }
+        if (latest == null) {
+            newLogFile()
+            return
+        }
+        logFile = latest
+        val text = try { latest.readText() } catch (_: Exception) { "" }
+        synchronized(logLock) {
+            logBuf.clear()
+            logBuf.append(text)
+        }
+        tvLog.text = text
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun openOrRequestShizuku(forceOpenApp: Boolean = false) {
