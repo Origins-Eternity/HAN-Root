@@ -141,36 +141,22 @@ object RootEngine {
         }
         if (!zygiskActive) throw IllegalStateException("内置 Zygisk 激活失败")
 
-        // 2) 等 companion 自动拉起 LSPosed daemon（以 lspctl status 可连为准；绝不手动起 lspd）
-        var daemonOnline = false
-        for (i in 0 until 20) {
-            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
-            val s = st.stdout + st.stderr
-            if (s.contains("LSPosed", ignoreCase = true) && !s.contains("cannot connect", ignoreCase = true)) {
-                daemonOnline = true
-                break
-            }
-            Thread.sleep(500)
-        }
-        if (!daemonOnline) {
-            // companion 未能拉起 daemon：模块或注入链异常，App 内无解
-            return@runCatching "NEED_REBOOT"
-        }
-
-        // 3) 若 system_server 已连接，无需重启直接成功
+        // 2) 若 daemon 已在线且 system_server 已连接，无需重启直接成功
         val before = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
 
-        // 4) 软重启 zygote，让 system_server 重新走内置 Zygisk 注入（不丢 ko，绝不用 ksud soft-reboot）
+        // 3) 软重启 zygote，让 zygote fork 时重新走内置 Zygisk 注入链并拉起 daemon。
+        //    注意：即使此刻 daemon 未在线也不能提前判定失败——zygote 重启正是让 companion
+        //    重新注入、daemon 随之起来的一步；也绝不手动起 lspd（会触发完整内核重启丢 ko）。
         try {
             execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
         } catch (_: Throwable) {
         }
 
-        // 5) 等待 system_server 重新起来后复检注入（zygote 重启期间连接会断，需容错）
-        for (i in 0 until 40) {
+        // 4) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
+        for (i in 0 until 60) {
             Thread.sleep(1000)
             val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
             val s = st.stdout + st.stderr
