@@ -34,6 +34,8 @@ cd HAN-Root
 
 Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
+需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
+
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
 `applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.0`。
 
@@ -70,13 +72,14 @@ HAN-Root/
 │   ├── res/                    # 布局、主题、图标
 │   └── assets/bin/             # arm64 原生程序与 KernelSU ko
 ├── art/ic_launcher_1024.png    # 启动图标高清源图
+├── NOTICE.md                   # 第三方组件与许可证说明
 └── keystore.properties.example # Release 签名配置模板
 ```
 
 ## 许可证
 
 Apache License 2.0，见 [LICENSE](LICENSE)。
-内置的 KernelSU ko 按 GPL-2.0 使用，见各二进制对应说明。
+内置的 KernelSU ko 按 GPL-2.0 使用，第三方组件说明见 [NOTICE.md](NOTICE.md)。
 
 ## 致谢
 

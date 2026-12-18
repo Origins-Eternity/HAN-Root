@@ -86,9 +86,9 @@ object RootEngine {
     }
 
     /**
-     * 把 assets/bin 里的二进制和 ko 释放到公共目录 /sdcard/Download/onekeyroot/，
+     * 把 assets/bin 里的二进制和 ko 释放到 App 外部专属目录，
      * 再由 Shizuku shell 拷贝到 /data/local/tmp 并 chmod 755。
-     * App 私有目录 uid 2000 读不到，公共 Download 目录双方都可访问。
+     * 该目录 App 可写、shell 可读，无需 MANAGE_EXTERNAL_STORAGE。
      */
     fun releaseAssets(context: Context): Result<Unit> = runCatching {
         // app 专属外部目录：app 可写，Shizuku(shell) 可读，无需 MANAGE_EXTERNAL_STORAGE
