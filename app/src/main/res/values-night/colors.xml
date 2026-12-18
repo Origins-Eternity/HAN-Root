@@ -29,4 +29,5 @@
     <color name="nav_active_bg">#FF6FA0FF</color>
     <color name="nav_active_text">#FF0E1420</color>
     <color name="nav_inactive">#FF7A8798</color>
+    <color name="switch_track_off">#FF46536A</color>
 </resources>
