@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowGithub: View
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
-    private lateinit var switchAutoUpdate: androidx.appcompat.widget.SwitchCompat
+    private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -294,16 +294,22 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}"
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
-        switchAutoUpdate.isChecked = prefs.getBoolean("auto_update", false)
-        switchAutoUpdate.setOnCheckedChangeListener { _, checked ->
+        switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", false))
+        switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
         }
 
         updateSettingRows()
         initUptimeBase()
+        // 若本开机周期已 Root（prefs 缓存命中），不要重置进度：
+        // checkRootState() 会在异步线程里恢复 7/7；否则先显示空闲态。
+        // 旧代码无条件 setPhase(-1)，会覆盖异步恢复的完成态，导致退出再进入进度归零。
+        val bootNow = RootEngine.bootId()
+        val hasRootCache = bootNow != null && prefs.getBoolean("root_done", false) &&
+                bootNow == prefs.getString("root_done_boot", null)
+        if (!hasRootCache) setPhase(-1)
         checkRootState()
         refresh()
-        setPhase(-1)
         tvTips.text = tips[0]
         tipHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()

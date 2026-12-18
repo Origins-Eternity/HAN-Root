@@ -414,12 +414,10 @@
                         <ImageView android:src="@drawable/ic_settings_update" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
                         <TextView android:text="@string/row_check_update" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
                         <TextView android:id="@+id/rowUpdateValue" android:text="@string/dash" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="10dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-                        <androidx.appcompat.widget.SwitchCompat
+                        <com.sunday.hanroot.CapsuleSwitch
                             android:id="@+id/switchAutoUpdate"
-                            android:thumb="@drawable/switch_thumb"
-                            app:track="@drawable/switch_track"
                             android:contentDescription="@string/row_auto_update"
-                            android:switchMinWidth="48dp"
+                            android:paddingVertical="4dp"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
                     </LinearLayout>
