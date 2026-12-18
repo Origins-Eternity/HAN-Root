@@ -39,8 +39,10 @@
     <string name="btn_rooted">已 Root</string>
     <string name="btn_fix_lsposed">修复 LSPosed</string>
     <string name="lsposed_need_root">请先获取临时 Root</string>
-    <string name="lsposed_fixing">正在启动 LSPosed 并重启系统界面…</string>
-    <string name="lsposed_fix_failed">LSPosed 修复失败：%1$s</string>
+    <string name="lsposed_fixing">正在修复…</string>
+    <string name="lsposed_fix_ok">已修复，正在重启界面</string>
+    <string name="lsposed_fix_failed">修复失败：%1$s</string>
+    <string name="lsposed_ready">LSPosed 已就绪</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
     <string name="busy_no_switch">执行中，请勿切换主题或语言</string>
@@ -140,7 +142,8 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_latest_message">当前版本 v%1$s 已是最新。</string>
     <string name="update_found_title">发现新版本 %1$s</string>
     <string name="update_found_message">当前版本：v%1$s\n\n%2$s</string>
-    <string name="update_open">前往下载</string>
+    <string name="update_open">前往发布页</string>
+    <string name="update_later">暂不更新</string>
     <string name="update_ok">确定</string>
     <string name="update_check_failed">检查更新失败：%1$s</string>
     <string name="row_github">GitHub 仓库</string>

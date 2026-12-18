@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var shizukuReady = false
     @Volatile private var failReason: String? = null
     @Volatile private var rootDone = false
+    @Volatile private var lsposedActive = false
 
     // 主页设备信息
     private lateinit var rowShizuku: View
@@ -232,12 +233,18 @@ class MainActivity : AppCompatActivity() {
         }
         btnFixLsposed.setOnClickListener {
             if (busy) return@setOnClickListener
+            // 修复按钮走 Shizuku 的 su 通道；授权失效时弹窗引导重新授权
+            if (!RootEngine.shizukuAvailable()) {
+                showShizukuDialog()
+                return@setOnClickListener
+            }
             btnFixLsposed.isEnabled = false
             thread {
-                if (!RootEngine.isRooted()) {
+                if (!RootEngine.isRootedViaSu()) {
                     runOnUiThread {
                         btnFixLsposed.isEnabled = true
-                        Toast.makeText(this, getString(R.string.lsposed_need_root), Toast.LENGTH_SHORT).show()
+                        // Shell 的 su 授权被撤销：弹窗引导重新授权 Shizuku
+                        showShizukuDialog()
                     }
                     return@thread
                 }
@@ -247,9 +254,14 @@ class MainActivity : AppCompatActivity() {
                 val result = RootEngine.fixLsposed()
                 runOnUiThread {
                     btnFixLsposed.isEnabled = true
-                    if (result.isFailure) {
+                    if (result.isSuccess) {
+                        // 修复成功即视为已就绪，禁用按钮防止重复点击
+                        lsposedActive = true
+                        applyLsposedButtonState()
+                        Toast.makeText(this, getString(R.string.lsposed_fix_ok), Toast.LENGTH_SHORT).show()
+                    } else {
                         val msg = result.exceptionOrNull()?.message ?: ""
-                        Toast.makeText(this, getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -281,6 +293,8 @@ class MainActivity : AppCompatActivity() {
         tvTips.text = tips[0]
         tipHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()
+        // 启动时自动检查更新（静默：仅发现新版本才弹卡片）
+        checkForUpdate(silent = true)
 
         // 恢复上次页面（无动画）
         val savedPage = prefs.getInt("page", 0)
@@ -403,11 +417,15 @@ class MainActivity : AppCompatActivity() {
         thread {
             val available = RootEngine.shizukuAvailable()
             val info = RootEngine.deviceInfo()
+            // 仅在已 Root 的设备上检测，避免无 root 时反复尝试 su 造成卡顿
+            val lspActive = rootDone || RootEngine.isRooted()
+            if (lspActive) lsposedActive = RootEngine.lsposedActive()
             shizukuReady = available
             runOnUiThread {
                 // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
                 valShizuku.text = getString(if (available) R.string.shizuku_ok else R.string.shizuku_no)
                 applyRootButtonState()
+                applyLsposedButtonState()
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
                 valCompat.text = getString(
@@ -823,24 +841,31 @@ class MainActivity : AppCompatActivity() {
         ""
     }
 
-    private fun checkForUpdate() {
-        Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+    /**
+     * 检查更新。silent=true 用于启动时自动检查：仅在发现新版本时弹卡片，
+     * 无更新或失败均静默，避免每次启动打扰。
+     */
+    private fun checkForUpdate(silent: Boolean = false) {
+        if (!silent) Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
         thread {
             val result = UpdateChecker.fetchLatest()
             runOnUiThread {
                 result.onSuccess { info ->
                     val current = appVersionName()
-                    if (UpdateChecker.isNewer(info.tag, current)) {
+                    if (info != null && UpdateChecker.isNewer(info.tag, current)) {
                         showUpdateDialog(info, current)
-                    } else {
+                    } else if (!silent) {
+                        // info 为 null 表示尚未发布更新，同样视为已是最新版本
                         showLatestDialog(current)
                     }
                 }.onFailure { e ->
-                    Toast.makeText(
-                        this,
-                        getString(R.string.update_check_failed, e.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    if (!silent) {
+                        Toast.makeText(
+                            this,
+                            getString(R.string.update_check_failed, e.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
@@ -861,7 +886,7 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<Button>(R.id.btnUpdateCancel).setOnClickListener { dialog.dismiss() }
         view.findViewById<Button>(R.id.btnUpdateOpen).setOnClickListener {
             dialog.dismiss()
-            val url = info.apkUrl.ifEmpty { info.htmlUrl }
+            val url = info.htmlUrl.ifEmpty { info.apkUrl }
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (e: Exception) {
@@ -1018,6 +1043,26 @@ class MainActivity : AppCompatActivity() {
         shimmerAnim = null
         shimmerView.visibility = View.INVISIBLE
         shimmerView.translationX = 0f
+    }
+
+    /** LSPosed 已就绪时禁用修复按钮，避免重复点击 */
+    private fun applyLsposedButtonState() {
+        if (lsposedActive) {
+            btnFixLsposed.apply {
+                isEnabled = false
+                text = getString(R.string.lsposed_ready)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+            }
+        } else {
+            // 与主 Root 按钮正常态完全一致：蓝色实心 + primary_text
+            btnFixLsposed.apply {
+                isEnabled = true
+                text = getString(R.string.btn_fix_lsposed)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+            }
+        }
     }
 
     /** 根据 busy / 失败态 / Shizuku 授权状态统一设置主按钮 */

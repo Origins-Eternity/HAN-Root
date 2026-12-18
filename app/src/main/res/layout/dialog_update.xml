@@ -32,7 +32,7 @@
 
         <Button
             android:id="@+id/btnUpdateCancel"
-            android:text="@string/risk_cancel"
+            android:text="@string/update_later"
             android:textColor="@color/primary"
             android:textSize="14sp"
             android:background="@drawable/bg_btn_secondary"

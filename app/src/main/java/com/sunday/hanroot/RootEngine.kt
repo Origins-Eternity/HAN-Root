@@ -65,35 +65,52 @@ object RootEngine {
         Unit
     }
 
+    /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入） */
+    fun lsposedActive(): Boolean = runCatching {
+        val r = execRoot("lspctl status 2>/dev/null", timeoutMs = 8_000)
+        val out = r.stdout + r.stderr
+        out.contains("System server: connected", ignoreCase = true)
+    }.getOrDefault(false)
+
+    /** 修复 LSPosed 专用：仅通过 Shizuku 的 su 判定是否已获 KernelSU 授权 */
+    fun isRootedViaSu(): Boolean = runCatching {
+        val r = exec("su -c id", timeoutMs = 8_000)
+        r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
+    }.getOrDefault(false)
+
     /**
      * 修复软重启后 LSPosed 未生效：先拉起 lspd，再重启 zygote 让 system_server 重新注入。
-     * 需要当前已有临时 Root。
+     * 全部命令经 Shizuku 的 su 执行（不依赖 14444 root shell），以便 Shell 授权被撤销时
+     * 由调用方引导用户重新授权 Shizuku。
      */
     fun fixLsposed(): Result<String> = runCatching {
-        val start = execRoot(
-            """
-            if ps -A | grep -q "[l]spd"; then
-              echo LSPD_RUNNING
-            elif cd /data/adb/modules/zygisk_lsposed 2>/dev/null; then
-              (setsid ./daemon --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &)
-              i=0
-              while [ ${'$'}i -lt 12 ]; do
-                if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; break; fi
-                i=${'$'}((i+1)); sleep 0.5
-              done
-            else
-              echo NO_LSPOSED_MODULE
-            fi
-            """.trimIndent(),
+        val quoted = { s: String -> s.replace("'", "'\\''") }
+        val start = exec(
+            "su -c '" + quoted(
+                """
+                if ps -A | grep -q "[l]spd"; then
+                  echo LSPD_RUNNING
+                elif cd /data/adb/modules/zygisk_lsposed 2>/dev/null; then
+                  (setsid ./daemon --force > /data/local/tmp/lspd_start.log 2>&1 < /dev/null &)
+                  i=0
+                  while [ ${'$'}i -lt 12 ]; do
+                    if ps -A | grep -q "[l]spd"; then echo LSPD_RUNNING; break; fi
+                    i=${'$'}((i+1)); sleep 0.5
+                  done
+                else
+                  echo NO_LSPOSED_MODULE
+                fi
+                """.trimIndent()
+            ) + "'",
             timeoutMs = 30_000
         )
         val out = (start.stdout + start.stderr).trim()
         if (!out.contains("LSPD_RUNNING")) {
             throw IllegalStateException(out.ifEmpty { "lspd 启动失败" })
         }
-        // zygote 重启后当前连接会断开，忽略命令返回
+        // zygote 重启后连接会断开，忽略命令返回
         try {
-            execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
+            exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000)
         } catch (_: Throwable) {
         }
         "LSPD_RUNNING"
