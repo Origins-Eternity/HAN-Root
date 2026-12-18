@@ -419,7 +419,7 @@
                             android:thumb="@drawable/switch_thumb"
                             app:track="@drawable/switch_track"
                             android:contentDescription="@string/row_auto_update"
-                            android:switchMinWidth="44dp"
+                            android:switchMinWidth="48dp"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
                     </LinearLayout>
