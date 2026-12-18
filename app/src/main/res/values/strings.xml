@@ -43,7 +43,7 @@
     <string name="lsposed_fix_ok">已修复，正在重启界面</string>
     <string name="lsposed_fix_failed">修复失败：%1$s</string>
     <string name="lsposed_ready">LSPosed 已就绪</string>
-    <string name="lsposed_need_reboot">Zygisk 注入已断开，App 内无法修复。请完整重启设备（会丢失临时 Root，重启后需重新一键 Root）</string>
+    <string name="lsposed_need_reboot">LSPosed 注入暂未恢复，请稍候重试；若仍失败，请重新一键 Root 后再点修复</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
     <string name="busy_no_switch">执行中，请勿切换主题或语言</string>
