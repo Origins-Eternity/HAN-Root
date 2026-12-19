@@ -59,12 +59,6 @@
     <string name="power_off_confirm_message">The device will power off immediately. Continue?</string>
     <string name="restart_confirm_title">Confirm restart</string>
     <string name="restart_confirm_message">The device will restart immediately and temporary root will be lost. Continue?</string>
-    <string name="row_fix_wifi">Fix WiFi</string>
-    <string name="fix_wifi_confirm_title">Confirm WiFi fix</string>
-    <string name="fix_wifi_confirm_message">This stops wpa_supplicant and reinitializes WiFi, briefly toggling airplane mode if needed and then restoring it. Mobile data will not be reset. Use when the WiFi toggle is stuck or keeps reverting after a soft reboot. Continue?</string>
-    <string name="fixing_wifi">Fixing WiFi…</string>
-    <string name="fix_wifi_ok">WiFi reset and confirmed enabled</string>
-    <string name="fix_wifi_failed">Failed to fix WiFi. Check root authorization</string>
     <string name="soft_restart">Soft reboot</string>
     <string name="soft_restart_confirm_title">Confirm soft reboot</string>
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
@@ -154,6 +148,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_found_message">Current version: v%1$s\n\n%2$s</string>
     <string name="update_open">View release</string>
     <string name="update_later">Later</string>
+    <string name="update_notes_omitted">… (some details omitted; see the release page for the full notes)</string>
     <string name="row_auto_update">Check for updates on startup</string>
     <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
     <string name="update_ok">OK</string>

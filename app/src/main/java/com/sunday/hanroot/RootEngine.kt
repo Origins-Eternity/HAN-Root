@@ -393,12 +393,6 @@ object RootEngine {
         }
     }
 
-    /** 手动入口：只修 WiFi，不动移动数据；深度重置并校验最终开关状态 */
-    fun resetWifiStack(): Result<Unit> = resetNetworkStack(
-        includeMobileData = false,
-        deepWifi = true
-    )
-
     /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
     private fun execRoot(cmd: String, timeoutMs: Int = 30_000): ExecResult {
         val viaSocket = runCatching { execRootSocket(cmd, timeoutMs) }.getOrNull()

@@ -15,14 +15,22 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <TextView
-        android:id="@+id/dialogUpdateMessage"
-        android:textSize="13sp"
-        android:textColor="@color/text_secondary"
-        android:lineSpacingExtra="4dp"
-        android:layout_marginTop="10dp"
+    <!-- 固定高度 + 滚动：Release Notes 再长也不会把底部按钮挤出屏幕 -->
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
+        android:layout_height="170dp"
+        android:layout_marginTop="10dp"
+        android:fillViewport="false"
+        android:scrollbars="vertical">
+
+        <TextView
+            android:id="@+id/dialogUpdateMessage"
+            android:textSize="13sp"
+            android:textColor="@color/text_secondary"
+            android:lineSpacingExtra="4dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </ScrollView>
 
     <LinearLayout
         android:orientation="horizontal"

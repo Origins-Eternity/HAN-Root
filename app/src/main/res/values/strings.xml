@@ -61,12 +61,6 @@
     <string name="power_off_confirm_message">设备将立即关机，确定继续吗？</string>
     <string name="restart_confirm_title">确认重启</string>
     <string name="restart_confirm_message">设备将立即重启，临时 Root 会失效。确定继续吗？</string>
-    <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="fix_wifi_confirm_title">确认修复 WiFi</string>
-    <string name="fix_wifi_confirm_message">将停掉 wpa_supplicant 并重新初始化 WiFi，必要时短暂切换飞行模式后恢复；移动数据不会被重置。用于软重启后 WiFi 开关点了没反应、自动弹回的情况。确定继续吗？</string>
-    <string name="fixing_wifi">正在修复 WiFi…</string>
-    <string name="fix_wifi_ok">WiFi 已重置并确认开启</string>
-    <string name="fix_wifi_failed">修复 WiFi 失败，请检查 Root 授权</string>
     <string name="soft_restart">软重启</string>
     <string name="soft_restart_confirm_title">确认软重启</string>
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
@@ -161,6 +155,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_found_message">当前版本：v%1$s\n\n%2$s</string>
     <string name="update_open">前往发布页</string>
     <string name="update_later">暂不更新</string>
+    <string name="update_notes_omitted">…（已省略部分内容，完整说明请前往发布页查看）</string>
     <string name="row_auto_update">启动时自动检查更新</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
     <string name="update_ok">确定</string>

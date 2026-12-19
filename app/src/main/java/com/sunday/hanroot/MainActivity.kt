@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressHome: ProgressBar
     private lateinit var progressWrap: View
     private lateinit var shimmerView: View
+
     private var currentPct = 0
     // 低帧率流光：执行阶段保持进度条有动感，但避免 60fps 动画抢 CPU 影响竞态
     private val shimmerHandler = Handler(Looper.getMainLooper())
@@ -103,7 +104,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var switchCpuScan: CapsuleSwitch
     private lateinit var rowCpuScan: View
-    private lateinit var rowFixWifi: View
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -241,7 +241,6 @@ class MainActivity : AppCompatActivity() {
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         switchCpuScan = findViewById(R.id.switchCpuScan)
         rowCpuScan = findViewById(R.id.rowCpuScan)
-        rowFixWifi = findViewById(R.id.rowFixWifi)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -357,9 +356,6 @@ class MainActivity : AppCompatActivity() {
             switchCpuScan.isChecked = next
             switchCpuScan.onCheckedChangeListener?.onCheckedChanged(next)
         }
-        // 修复 WiFi：软重启后 WiFi 开关失效时，走 su 重置 WiFi 栈
-        rowFixWifi.setOnClickListener { confirmFixWifi() }
-
         updateSettingRows()
         initUptimeBase()
         // 若本开机周期已 Root（prefs 缓存命中），不要重置进度：
@@ -953,39 +949,6 @@ class MainActivity : AppCompatActivity() {
         optionsPopup = popup
     }
 
-    /** 修复 WiFi：确认后走 su 重置 WiFi 栈（软重启后 WiFi 开关失效的补救入口） */
-    private fun confirmFixWifi() {
-        if (busy) {
-            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
-            return
-        }
-        showConfirmDialog(
-            getString(R.string.fix_wifi_confirm_title),
-            getString(R.string.fix_wifi_confirm_message)
-        ) {
-            // 不预检 Shizuku：没 WiFi 时无线调试/Shizuku 起不来，若要求先授权会形成死锁。
-            // resetWifiStack 只重置 WiFi，不动移动数据；内部依次走 14444 socket / 本地 su / Shizuku。
-            Toast.makeText(this, getString(R.string.fixing_wifi), Toast.LENGTH_SHORT).show()
-            acquireWakeLock()
-            thread {
-                val result = runCatching { RootEngine.resetWifiStack() }
-                    .getOrElse { Result.failure(it) }
-                releaseWakeLock()
-                runOnUiThread {
-                    if (result.isSuccess) {
-                        appendLog("WiFi 已深度重置，并确认开关已开启")
-                        Toast.makeText(this, getString(R.string.fix_wifi_ok), Toast.LENGTH_SHORT).show()
-                    } else {
-                        val detail = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                            ?: getString(R.string.fix_wifi_failed)
-                        appendLog("修复 WiFi 失败: $detail")
-                        Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
-    }
-
     /** 执行电源操作：必须在后台线程运行，并把失败结果回主线程提示，避免"点了没反应" */
     private fun performPower(message: String, action: () -> Result<Unit>) {
         if (busy) {
@@ -1135,7 +1098,15 @@ class MainActivity : AppCompatActivity() {
         dialog.setCanceledOnTouchOutside(true)
         view.findViewById<TextView>(R.id.dialogUpdateTitle).text =
             getString(R.string.update_found_title, info.tag)
-        val notes = info.body.ifEmpty { info.name }
+        // Release Notes 可能很长：只展示前 10 行 / 600 字符，完整内容引导到发布页
+        val rawNotes = info.body.ifEmpty { info.name }
+        val tenLines = rawNotes.lineSequence().take(10).joinToString("\n")
+        val trimmed = if (tenLines.length > 600) tenLines.take(600) + "…" else tenLines
+        val notes = if (trimmed.length < rawNotes.length) {
+            trimmed + "\n" + getString(R.string.update_notes_omitted)
+        } else {
+            trimmed
+        }
         view.findViewById<TextView>(R.id.dialogUpdateMessage).text =
             getString(R.string.update_found_message, current, notes)
         view.findViewById<Button>(R.id.btnUpdateCancel).setOnClickListener { dialog.dismiss() }
