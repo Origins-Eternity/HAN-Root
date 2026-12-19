@@ -21,6 +21,21 @@ object RootEngine {
     private const val TAG = "RootEngine"
     private const val DEV = "/data/local/tmp"
 
+    /**
+     * 日志汇聚：由 MainActivity 注入 appendLog，把所有底层命令执行细节写进日志页，
+     * 方便测试新功能时一键抓取完整信息。为 null 时不记录。
+     */
+    var logSink: ((String) -> Unit)? = null
+    private fun logExec(cmd: String, r: ExecResult, channel: String = "shizuku") {
+        if (logSink == null) return
+        val out = (r.stdout + if (r.stderr.isNotBlank()) "\n[stderr] " + r.stderr else "").trim()
+        val clipped = if (out.length > 800) out.take(800) + " …(已截断 ${out.length} 字符)" else out
+        runCatching {
+            logSink?.invoke("CMD[$channel] exit=${r.exitCode} $cmd" +
+                if (clipped.isNotEmpty()) "  → $clipped" else "")
+        }
+    }
+
     // assets/bin 下的二进制会被 releaseAssets() 放到 /data/local/tmp 并 chmod 755
     private const val PWN = "$DEV/pwn_stage"
     private const val PAYLOAD = "$DEV/root_payload"
@@ -329,7 +344,9 @@ object RootEngine {
             writer.flush()
             socket.shutdownOutput()
             val out = socket.getInputStream().bufferedReader().use { it.readText() }
-            return ExecResult(0, out, "")
+            val result = ExecResult(0, out, "")
+            logExec(cmd, result, "socket:14444")
+            return result
         } finally {
             runCatching { socket.close() }
         }
@@ -350,7 +367,9 @@ object RootEngine {
             throw IllegalStateException("root 命令超时")
         }
         reader.join(1000)
-        return ExecResult(p.exitValue(), out.toString(), "")
+        val result = ExecResult(p.exitValue(), out.toString(), "")
+        logExec(cmd, result, "su:local")
+        return result
     }
 
     /**
@@ -623,7 +642,7 @@ object RootEngine {
     }
 
     /** 通过 Shizuku 执行命令（uid 2000），带超时 */
-    private fun exec(cmd: String, timeoutMs: Int = 30_000): ExecResult {
+    private fun exec(cmd: String, timeoutMs: Int = 30_000, log: Boolean = true): ExecResult {
         val p: Process = shizukuNewProcess(arrayOf("sh", "-c", cmd))
         val stdout = StringBuilder(); val stderr = StringBuilder()
         val t1 = Thread { BufferedReader(InputStreamReader(p.inputStream)).forEachLine { stdout.appendLine(it) } }
@@ -647,10 +666,13 @@ object RootEngine {
             killer.interrupt()
         }
         t1.join(2000); t2.join(2000)
-        return ExecResult(code, stdout.toString(), stderr.toString())
+        val result = ExecResult(code, stdout.toString(), stderr.toString())
+        if (log) logExec(cmd, result, "shizuku")
+        return result
     }
 
-    private fun execSafe(cmd: String): String = try { exec(cmd).stdout } catch (e: Throwable) { "" }
+    /** 高频轮询专用：不写命令日志，避免 waitForIdle/runExploit 刷屏 */
+    private fun execSafe(cmd: String): String = try { exec(cmd, log = false).stdout } catch (e: Throwable) { "" }
 
     data class ExecResult(val exitCode: Int, val stdout: String, val stderr: String)
 }

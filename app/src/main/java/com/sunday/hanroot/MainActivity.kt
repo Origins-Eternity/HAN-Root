@@ -234,6 +234,8 @@ class MainActivity : AppCompatActivity() {
         btnShareLog = findViewById(R.id.btnShareLog)
 
         loadLastLog()
+        // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
+        RootEngine.logSink = { msg -> appendLog(msg) }
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 
         // 导航点击（带动画）
@@ -290,16 +292,16 @@ class MainActivity : AppCompatActivity() {
                         val state = result.getOrNull()
                         if (state == "NEED_REBOOT") {
                             // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
-                            Toast.makeText(this, getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG).show()
+                            toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
                         } else {
                             // 真实检测到 System server: connected 才算修复成功
                             markLspDone()
                             applyLsposedButtonState()
-                            Toast.makeText(this, getString(R.string.lsposed_fix_ok), Toast.LENGTH_SHORT).show()
+                            toastAndLog(getString(R.string.lsposed_fix_ok))
                         }
                     } else {
                         val msg = result.exceptionOrNull()?.message ?: ""
-                        Toast.makeText(this, getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_SHORT).show()
+                        toastAndLog(getString(R.string.lsposed_fix_failed, msg))
                     }
                 }
             }
@@ -393,6 +395,7 @@ class MainActivity : AppCompatActivity() {
         tipHandler.removeCallbacks(uptimeRunnable)
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
         releaseWakeLock()
+        RootEngine.logSink = null
     }
 
     /** 运行时点亮并锁住屏幕，最长 30 分钟兜底，防止流程中熄屏 */
@@ -958,6 +961,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
             return
         }
+        appendLog("电源操作：$message")
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         thread {
             val result = runCatching { action() }.getOrElse { Result.failure(it) }
@@ -1037,18 +1041,25 @@ class MainActivity : AppCompatActivity() {
      */
     private fun checkForUpdate(silent: Boolean = false) {
         if (!silent) Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+        appendLog("检查更新开始（silent=$silent，当前 v${appVersionName()}）")
         thread {
             val result = UpdateChecker.fetchLatest()
             runOnUiThread {
                 result.onSuccess { info ->
                     val current = appVersionName()
-                    if (info != null && UpdateChecker.isNewer(info.tag, current)) {
-                        showUpdateDialog(info, current)
-                    } else if (!silent) {
+                    if (info == null) {
+                        appendLog("检查更新：无已发布版本")
+                    } else {
+                        val newer = UpdateChecker.isNewer(info.tag, current)
+                        appendLog("检查更新：最新=${info.tag} 当前=v$current 有新版本=$newer")
+                        if (newer) showUpdateDialog(info, current)
+                    }
+                    if (!silent && (info == null || !UpdateChecker.isNewer(info.tag, current))) {
                         // info 为 null 表示尚未发布更新，同样视为已是最新版本
                         showLatestDialog(current)
                     }
                 }.onFailure { e ->
+                    appendLog("检查更新失败：${e.message}")
                     if (!silent) {
                         Toast.makeText(
                             this,
@@ -1489,6 +1500,12 @@ class MainActivity : AppCompatActivity() {
             tvLog.text = logBuf.toString()
             logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
         }
+    }
+
+    /** 关键操作提示：既弹 Toast 又写日志页，方便测试时抓取 */
+    private fun toastAndLog(msg: String, duration: Int = Toast.LENGTH_SHORT) {
+        appendLog(msg)
+        Toast.makeText(this, msg, duration).show()
     }
 
     private fun copyLog() {
