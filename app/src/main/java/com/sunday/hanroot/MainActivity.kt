@@ -607,12 +607,15 @@ class MainActivity : AppCompatActivity() {
                 valShizuku.text = getString(
                     when {
                         !apiReady -> R.string.shizuku_no
-                        rootDone && !shellReady -> R.string.shizuku_shell_lost
+                        !shellReady -> R.string.shizuku_shell_lost
                         else -> R.string.shizuku_ok
                     }
                 )
-                // 已完全授权（应用权限 + Shell su）时隐藏箭头，不再引导重复授权
+                // 已完全授权（应用权限 + Shell su）时隐藏箭头并禁用整行点击；
+                // 只有未授权或 su 不可用时才允许点击处理。
                 chevronShizuku.visibility = if (fullyReady) View.GONE else View.VISIBLE
+                rowShizuku.isClickable = !fullyReady
+                rowShizuku.isFocusable = !fullyReady
                 applyRootButtonState()
                 applyLsposedButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
