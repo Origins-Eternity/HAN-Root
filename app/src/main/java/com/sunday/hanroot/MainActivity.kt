@@ -405,12 +405,12 @@ class MainActivity : AppCompatActivity() {
         dialog.setCanceledOnTouchOutside(false)
         // 首行缩进，与页面其他弹窗文案风格一致
         setDialogText(view.findViewById(R.id.freeDialogMessage), getString(R.string.free_notice_content))
-        val dismiss: () -> Unit = {
+        // 「知道了」只关闭本次，下次仍会弹；「不再提示」写入标记，以后不再弹。
+        view.findViewById<Button>(R.id.freeBtnOk).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.freeBtnNoMore).setOnClickListener {
             prefs.edit().putBoolean("free_notice_shown", true).apply()
             dialog.dismiss()
         }
-        view.findViewById<Button>(R.id.freeBtnOk).setOnClickListener { dismiss() }
-        view.findViewById<Button>(R.id.freeBtnNoMore).setOnClickListener { dismiss() }
         dialog.show()
     }
 
