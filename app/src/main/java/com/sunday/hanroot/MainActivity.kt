@@ -387,15 +387,29 @@ class MainActivity : AppCompatActivity() {
             applyNavState(savedPage, animate = false)
         }
         // 首次启动弹一次免费/反倒卖声明，避免买家从倒卖渠道获取后不知情。
-        // 延后到页面稳定后再弹，且只弹一次（写入 prefs 标记）。
+        // 延后到页面稳定后再弹，用户确认后写入 prefs 标记，不再重复打扰。
         if (!prefs.getBoolean("free_notice_shown", false)) {
             navContainer.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    showInfoDialog(getString(R.string.free_notice_title), getString(R.string.free_notice_content))
-                    prefs.edit().putBoolean("free_notice_shown", true).apply()
-                }
+                if (!isFinishing && !isDestroyed) showFreeNoticeDialog()
             }, 600)
         }
+    }
+
+    /** 免费/反倒卖声明弹窗：两个按钮都确认并写入标记，避免重复打扰。 */
+    private fun showFreeNoticeDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_free_notice, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.65f)
+        dialog.setCanceledOnTouchOutside(false)
+        val dismiss: () -> Unit = {
+            prefs.edit().putBoolean("free_notice_shown", true).apply()
+            dialog.dismiss()
+        }
+        view.findViewById<Button>(R.id.freeBtnOk).setOnClickListener { dismiss() }
+        view.findViewById<Button>(R.id.freeBtnNoMore).setOnClickListener { dismiss() }
+        dialog.show()
     }
 
     override fun onPause() {

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card"
+    android:minWidth="240dp"
+    android:padding="16dp"
+    android:layout_width="@dimen/dialog_width"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/freeDialogTitle"
+        android:text="@string/free_notice_title"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:textColor="@color/primary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:id="@+id/freeDialogScroll"
+        android:layout_marginTop="10dp"
+        android:scrollbars="none"
+        android:overScrollMode="never"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:id="@+id/freeDialogMessage"
+            android:text="@string/free_notice_content"
+            android:textSize="12.5sp"
+            android:textColor="@color/text_secondary"
+            android:lineSpacingExtra="4dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </ScrollView>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_marginTop="18dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <Button
+            android:id="@+id/freeBtnNoMore"
+            android:text="@string/free_notice_no_more"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            android:layout_weight="1"
+            android:layout_width="0dp"
+            android:layout_height="42dp" />
+
+        <Button
+            android:id="@+id/freeBtnOk"
+            android:text="@string/free_notice_ok"
+            android:textColor="@color/primary_text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:background="@drawable/bg_btn_primary"
+            app:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:layout_width="0dp"
+            android:layout_height="42dp" />
+    </LinearLayout>
+
+</LinearLayout>

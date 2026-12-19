@@ -186,8 +186,10 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
 
     <!-- 免费/反倒卖声明 -->
     <string name="about_section_free">免费声明</string>
-    <string name="free_notice_title">关于收费与倒卖</string>
-    <string name="free_notice_content">HAN Root 是完全免费、开源的软件，从未授权任何个人或商家收费、售卖或打包分发。\n\n若你为下载或更新本软件付过费，请立即退款并举报卖家——那不是官方渠道。\n\n唯一官方渠道：GitHub 搜索 Origins-Eternity/HAN-Root，或应用内「设置 → GitHub」。本软件无任何授权码、会员或付费解锁。</string>
+    <string name="free_notice_title">免费声明</string>
+    <string name="free_notice_content">HAN Root 完全免费开源，从未授权任何收费或倒卖。\n\n本软件仅在酷安和 GitHub（Origins-Eternity/HAN-Root）发布，无任何授权码或付费解锁。若你付费下载，请退款并举报卖家。</string>
+    <string name="free_notice_ok">知道了</string>
+    <string name="free_notice_no_more">不再提示</string>
 
     <!-- 提示 -->
     <string name="toast_log_copied">日志已复制</string>
