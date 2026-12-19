@@ -386,6 +386,16 @@ class MainActivity : AppCompatActivity() {
             moveIndicator(savedPage, animate = false)
             applyNavState(savedPage, animate = false)
         }
+        // 首次启动弹一次免费/反倒卖声明，避免买家从倒卖渠道获取后不知情。
+        // 延后到页面稳定后再弹，且只弹一次（写入 prefs 标记）。
+        if (!prefs.getBoolean("free_notice_shown", false)) {
+            navContainer.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    showInfoDialog(getString(R.string.free_notice_title), getString(R.string.free_notice_content))
+                    prefs.edit().putBoolean("free_notice_shown", true).apply()
+                }
+            }, 600)
+        }
     }
 
     override fun onPause() {

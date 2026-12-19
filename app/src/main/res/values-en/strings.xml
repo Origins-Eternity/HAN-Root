@@ -177,6 +177,11 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found to open the link</string>
 
+    <!-- Free / anti-resale notice -->
+    <string name="about_section_free">Free software notice</string>
+    <string name="free_notice_title">On fees and resale</string>
+    <string name="free_notice_content">HAN Root is free and open-source software. No individual or seller has ever been authorized to charge for, sell, or repackage it.\n\nIf you paid to download or update this app, request a refund and report the seller — that was not an official channel.\n\nThe only official channel is GitHub: search for Origins-Eternity/HAN-Root, or use Settings → GitHub in the app. There are no license keys, memberships, or paid unlocks.</string>
+
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>
     <string name="log_share_fail">Share failed, use copy instead</string>

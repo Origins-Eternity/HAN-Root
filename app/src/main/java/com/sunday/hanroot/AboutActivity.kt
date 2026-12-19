@@ -37,6 +37,7 @@ class AboutActivity : AppCompatActivity() {
         setIndented(findViewById(R.id.aboutIntro), intro)
         setIndented(findViewById(R.id.aboutCredits), getString(R.string.thanks_content), linkify = true)
         setIndented(findViewById(R.id.aboutLicense), getString(R.string.license_content))
+        setIndented(findViewById(R.id.aboutFreeNotice), getString(R.string.free_notice_content))
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
     }
