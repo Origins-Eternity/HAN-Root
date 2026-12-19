@@ -90,36 +90,46 @@ object RootEngine {
     /** 完整重启，会丢失临时 Root */
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
-    /** 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径 */
+    /**
+     * 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径。
+     * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
+     * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
+     */
     fun softReboot(): Result<Unit> = runCatching {
-        val r = exec("su -c '/data/adb/ksu/bin/ksud soft-reboot'", timeoutMs = 20_000)
+        val r = execRoot("/data/adb/ksu/bin/ksud soft-reboot", timeoutMs = 20_000)
         val text = (r.stdout + r.stderr).trim()
-        if (text.contains("No such file", ignoreCase = true) ||
+        if (execDenied(r) || text.contains("No such file", ignoreCase = true) ||
             text.contains("not found", ignoreCase = true)) {
-            throw IllegalStateException("未找到 ksud，无法软重启")
+            throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
         }
         Unit
     }
 
     private fun issuePower(flag: String, powerctl: String) {
         val rebootCmd = "reboot$flag".trim()
-        val candidates = listOf(
-            "su -c 'setprop sys.powerctl $powerctl'",
-            "su -c '$rebootCmd'",
+        var lastError = ""
+
+        // 先走 root 通道：14444 socket → 本地 su → Shizuku su（关闭 Shell 授权时 socket 仍可用）
+        val rootCandidates = listOf(
+            "/system/bin/setprop sys.powerctl $powerctl",
+            "/system/bin/$rebootCmd"
+        )
+        for (cmd in rootCandidates) {
+            val r = runCatching { execRoot(cmd, 10_000) }.getOrNull() ?: continue
+            val text = (r.stdout + r.stderr).trim()
+            if (!execDenied(r)) return
+            lastError = text
+        }
+
+        // 最后用普通 shell 兜底
+        val shellCandidates = listOf(
             "setprop sys.powerctl $powerctl",
             rebootCmd
         )
-        var lastError = ""
-        for (cmd in candidates) {
+        for (cmd in shellCandidates) {
             val r = runCatching { exec(cmd, 10_000) }.getOrNull() ?: continue
             val text = (r.stdout + r.stderr).trim()
-            val denied = text.contains("denied", ignoreCase = true) ||
-                    text.contains("not permitted", ignoreCase = true) ||
-                    text.contains("not found", ignoreCase = true) ||
-                    text.contains("rejected", ignoreCase = true) ||
-                    text.contains("not allowed", ignoreCase = true) ||
-                    text.contains("read-only", ignoreCase = true)
-            if (!denied) return
+            if (!execDenied(r)) return
             lastError = text
         }
         throw IllegalStateException(lastError.ifBlank { "所有重启方式均失败" })
@@ -157,10 +167,17 @@ object RootEngine {
 
     enum class SuState { OK, NO_ROOT, DENIED, UNKNOWN }
 
+    /** 不依赖 root 判断临时 KernelSU 模块是否仍加载（关闭 Shell 授权后 su 会隐藏，但模块还在） */
+    fun isKernelRootLoaded(): Boolean = runCatching {
+        val modules = File("/proc/modules").let { if (it.canRead()) it.readText() else "" }
+        modules.contains("kernelsu", ignoreCase = true) ||
+            File("/sys/module/kernelsu").exists()
+    }.getOrDefault(false)
+
     /**
      * 区分 Shizuku 的 su 失败原因：
-     * - NO_ROOT：su 不存在/不可访问，通常是重启或内核 panic 后临时 Root 已丢失；
-     * - DENIED：su 存在但 KernelSU/SukiSU 拒绝了 Shell；
+     * - NO_ROOT：su 不可用，且内核里确实没有临时 Root 模块；
+     * - DENIED：su 不可用，但 KernelSU 模块仍在（Shell 授权被关闭时 su 会报 inaccessible/not found）；
      * - UNKNOWN：其他错误。
      */
     fun shellSuState(): SuState {
@@ -170,10 +187,11 @@ object RootEngine {
         val lower = out.lowercase()
         return when {
             lower.contains("inaccessible") || lower.contains("not found") ||
-                lower.contains("no such file") -> SuState.NO_ROOT
+                lower.contains("no such file") ->
+                if (isKernelRootLoaded()) SuState.DENIED else SuState.NO_ROOT
             lower.contains("denied") || lower.contains("not allowed") ||
                 lower.contains("rejected") || lower.contains("permission") -> SuState.DENIED
-            else -> SuState.UNKNOWN
+            else -> if (isKernelRootLoaded()) SuState.DENIED else SuState.UNKNOWN
         }
     }
 
@@ -412,14 +430,33 @@ object RootEngine {
         }
     }
 
-    /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
+    private fun execDenied(r: ExecResult): Boolean {
+        val text = r.stdout + r.stderr
+        return r.exitCode == 126 || r.exitCode == 127 ||
+            text.contains("inaccessible", ignoreCase = true) ||
+            text.contains("not found", ignoreCase = true) ||
+            text.contains("denied", ignoreCase = true) ||
+            text.contains("not permitted", ignoreCase = true) ||
+            text.contains("rejected", ignoreCase = true) ||
+            text.contains("not allowed", ignoreCase = true) ||
+            text.contains("read-only", ignoreCase = true)
+    }
+
+    /** 以 root 执行命令：14444 root socket → 本地 su → Shizuku su（不把 Shell 授权当唯一通道） */
     private fun execRoot(cmd: String, timeoutMs: Int = 30_000): ExecResult {
-        val viaSocket = runCatching { execRootSocket(cmd, timeoutMs) }.getOrNull()
-        if (viaSocket != null) return viaSocket
         val quoted = cmd.replace("'", "'\\''")
-        val viaShizuku = runCatching { exec("su -c '$quoted'", timeoutMs) }.getOrNull()
-        if (viaShizuku != null && viaShizuku.exitCode == 0) return viaShizuku
-        return execLocalRoot(cmd, timeoutMs)
+        val attempts = listOf(
+            { execRootSocket(cmd, timeoutMs) },
+            { execLocalRoot(cmd, timeoutMs) },
+            { exec("su -c '$quoted'", timeoutMs) }
+        )
+        var last: ExecResult? = null
+        for (run in attempts) {
+            val r = runCatching { run() }.getOrNull() ?: continue
+            last = r
+            if (!execDenied(r)) return r
+        }
+        return last ?: throw IllegalStateException("无可用 Root 通道")
     }
 
     /** 直接连接 root_payload 暴露的 127.0.0.1:14444 root shell */
