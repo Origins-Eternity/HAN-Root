@@ -67,7 +67,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressWrap: View
     private lateinit var shimmerView: View
     private var currentPct = 0
-    private var shimmerAnim: ValueAnimator? = null
+    // 低帧率流光：执行阶段保持进度条有动感，但避免 60fps 动画抢 CPU 影响竞态
+    private val shimmerHandler = Handler(Looper.getMainLooper())
+    private var shimmerX = 0f
     @Volatile private var flowFailed = false
     @Volatile private var shizukuReady = false
     // Shizuku 应用授权 + Shell 的 su 授权都可用，才算 LSP 修复链路就绪。
@@ -143,6 +145,23 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
             tipHandler.postDelayed(this, 5000)
+        }
+    }
+
+    /** 低帧率流光（约 11fps）：只在有进度卡片显示时跑，执行 Root 期间也保留 */
+    private val shimmerRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            val barW = progressWrap.width
+            val shineW = shimmerView.width.takeIf { it > 0 }
+                ?: (120 * resources.displayMetrics.density).toInt()
+            if (barW > 0) {
+                val span = barW + shineW
+                shimmerX += span / 18f
+                if (shimmerX > barW.toFloat()) shimmerX = -shineW.toFloat()
+                shimmerView.translationX = shimmerX
+            }
+            shimmerHandler.postDelayed(this, 90)
         }
     }
 
@@ -393,6 +412,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         tipHandler.removeCallbacks(tipRunnable)
         tipHandler.removeCallbacks(uptimeRunnable)
+        stopShimmer()
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
         releaseWakeLock()
         RootEngine.logSink = null
@@ -1217,15 +1237,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 暂停/恢复轻量动画：执行 Root 时停掉，降低 CPU 干扰 */
+    /** App 退到后台时暂停所有轻量动画；执行 Root 期间不再调用这里 */
     private fun pauseAnimations() {
         stopShimmer()
         tipHandler.removeCallbacks(tipRunnable)
     }
 
+    /** 回到前台/流程结束时恢复：执行中也要轮播 Tips + 流光，避免看起来卡死 */
     private fun resumeAnimations() {
         tipHandler.removeCallbacks(tipRunnable)
-        if (!busy && !flowFailed && !rootDone) tipHandler.postDelayed(tipRunnable, 5000)
+        if (!flowFailed && !rootDone) {
+            tipHandler.postDelayed(tipRunnable, 5000)
+            if (busy) startShimmer() else stopShimmer()
+        } else {
+            stopShimmer()
+        }
         startUptimeTicker()
     }
 
@@ -1253,31 +1279,27 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** 流光扫过进度条，让等待阶段也一直有可见的动感 */
+    /** 低帧率流光扫过进度条，让等待阶段一直有可见动感，又不会明显抢竞态所需 CPU */
     private fun startShimmer() {
         stopShimmer()
-        val barW = progressWrap.width
-        val shineW = shimmerView.width.takeIf { it > 0 }
-            ?: (120 * resources.displayMetrics.density).toInt()
-        if (barW <= 0) {
-            progressWrap.post { startShimmer() }
+        if (progressWrap.width <= 0) {
+            progressWrap.post { if (busy) startShimmer() }
             return
         }
+        val shineW = shimmerView.width.takeIf { it > 0 }
+            ?: (120 * resources.displayMetrics.density).toInt()
+        shimmerX = -shineW.toFloat()
+        shimmerView.translationX = shimmerX
         shimmerView.visibility = View.VISIBLE
-        shimmerAnim = ValueAnimator.ofFloat(-shineW.toFloat(), barW.toFloat()).apply {
-            repeatCount = ValueAnimator.INFINITE
-            duration = 1500
-            interpolator = LinearInterpolator()
-            addUpdateListener { shimmerView.translationX = it.animatedValue as Float }
-        }
-        shimmerAnim?.start()
+        shimmerHandler.removeCallbacks(shimmerRunnable)
+        shimmerHandler.post(shimmerRunnable)
     }
 
     private fun stopShimmer() {
-        shimmerAnim?.cancel()
-        shimmerAnim = null
+        shimmerHandler.removeCallbacks(shimmerRunnable)
         shimmerView.visibility = View.INVISIBLE
         shimmerView.translationX = 0f
+        shimmerX = 0f
     }
 
     /** LSPosed 按钮状态：Shizuku/Shell 授权 > 就绪 > 未 Root > 可修复 */
@@ -1431,8 +1453,13 @@ class MainActivity : AppCompatActivity() {
         flowFailed = false
         failReason = null
         rootDone = false
-        pauseAnimations()
-        runOnUiThread { applyRootButtonState() }
+        // 执行期间保留 Tips 轮播 + 低帧率流光，避免长时间等待时看起来卡死
+        runOnUiThread {
+            applyRootButtonState()
+            tipHandler.removeCallbacks(tipRunnable)
+            tipHandler.postDelayed(tipRunnable, 1500)
+            startShimmer()
+        }
         newLogFile()
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
