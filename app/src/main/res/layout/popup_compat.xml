@@ -7,22 +7,6 @@
     android:layout_height="wrap_content">
 
     <TextView
-        android:id="@+id/compatMenuTitle"
-        android:text="@string/compat_menu_title"
-        android:textSize="12sp"
-        android:textColor="@color/text_hint"
-        android:paddingStart="12dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="10dp"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/card_stroke" />
-
-    <TextView
         android:id="@+id/optCompat194"
         android:text="@string/compat_ok"
         android:textSize="13sp"

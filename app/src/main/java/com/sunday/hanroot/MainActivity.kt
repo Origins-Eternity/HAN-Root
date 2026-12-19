@@ -1019,16 +1019,20 @@ class MainActivity : AppCompatActivity() {
             Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510)
         )
         items.forEach { (tv, mode, labelRes) ->
-            // 所有内核一律正常展示，不加对勾、不限制选择；当前内核仅用主色区分。
+            // 当前内核可点（主色）；其他内核灰色且不可点，点击不响应。
             val isCurrent = mode == current
             tv.text = getString(labelRes)
             tv.setTextColor(ContextCompat.getColor(this, if (isCurrent) R.color.text_primary else R.color.text_hint))
-            tv.isEnabled = true
-            tv.isClickable = true
-            tv.isFocusable = true
-            tv.setOnClickListener {
-                popup.dismiss()
-                Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
+            tv.isEnabled = isCurrent
+            tv.isClickable = isCurrent
+            tv.isFocusable = isCurrent
+            if (isCurrent) {
+                tv.setOnClickListener {
+                    popup.dismiss()
+                    Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                tv.setOnClickListener(null)
             }
         }
         optionsPopup = popup
