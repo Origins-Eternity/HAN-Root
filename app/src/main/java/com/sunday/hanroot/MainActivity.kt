@@ -104,6 +104,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
+    private lateinit var rowRaceModeValue: TextView
+    private lateinit var switchRaceMode: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -241,6 +243,8 @@ class MainActivity : AppCompatActivity() {
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
+        rowRaceModeValue = findViewById(R.id.rowRaceModeValue)
+        switchRaceMode = findViewById(R.id.switchRaceMode)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -343,9 +347,14 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
-        switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", false))
+        switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
+        }
+        switchRaceMode.setCheckedSilently(prefs.getBoolean("race_fast_mode", true))
+        switchRaceMode.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
+            prefs.edit().putBoolean("race_fast_mode", checked).apply()
+            updateSettingRows()
         }
         updateSettingRows()
         initUptimeBase()
@@ -362,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         tipHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()
         // 启动时自动检查更新（受开关控制，静默：仅发现新版本才弹卡片）
-        if (prefs.getBoolean("auto_update", false)) checkForUpdate(silent = true)
+        if (prefs.getBoolean("auto_update", true)) checkForUpdate(silent = true)
 
         // 恢复上次页面（无动画）
         val savedPage = prefs.getInt("page", 0)
@@ -1283,6 +1292,9 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.lang_follow)
         }
         rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
+
+        val fastMode = prefs.getBoolean("race_fast_mode", true)
+        rowRaceModeValue.text = getString(if (fastMode) R.string.race_mode_fast else R.string.race_mode_full)
     }
 
     private fun styleOptions(opts: Array<TextView>, selected: Int) {
@@ -1579,8 +1591,10 @@ class MainActivity : AppCompatActivity() {
                 step = 3
                 setPhase(2)
                 appendLog("[3/7] 竞态提权 pwn_stage")
-                // 始终开启 CPU 组合 + 时序扫描：跨机型兼容，命中即停，已验证组合排在最前。
-                RootEngine.runExploit({ appendLog(it) }, cpuScan = true).getOrThrow()
+                // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
+                val raceMode = if (prefs.getBoolean("race_fast_mode", true))
+                    RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
+                RootEngine.runExploit({ appendLog(it) }, mode = raceMode).getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
 
                 if (info.kernelMode == RootEngine.KernelMode.KSU_510) {

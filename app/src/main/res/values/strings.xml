@@ -165,6 +165,9 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_notes_omitted">…（已省略部分内容，完整说明请前往发布页查看）</string>
     <string name="row_auto_update">启动时自动检查更新</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
+    <string name="row_race_mode">竞速模式</string>
+    <string name="race_mode_fast">快速</string>
+    <string name="race_mode_full">全量</string>
     <string name="update_ok">确定</string>
     <string name="update_check_failed">检查更新失败：%1$s</string>
     <string name="row_github">GitHub 仓库</string>

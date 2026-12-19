@@ -403,6 +403,25 @@
                     android:layout_height="wrap_content">
 
                     <LinearLayout
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_power" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/row_race_mode" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/rowRaceModeValue" android:text="@string/race_mode_fast" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="10dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <com.sunday.hanroot.CapsuleSwitch
+                            android:id="@+id/switchRaceMode"
+                            android:contentDescription="@string/row_race_mode"
+                            android:paddingVertical="4dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+
+                    <LinearLayout
                         android:id="@+id/rowCheckUpdate"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"

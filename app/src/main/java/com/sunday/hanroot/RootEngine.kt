@@ -728,100 +728,129 @@ object RootEngine {
         )
     }
 
-    /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果
-     *  cpuScan=true 时通过环境变量开启 CPU 组合自动扫描（无需写配置文件），
-     *  适用于 CPU 簇布局不同的机型（如骁龙7 Gen3）。 */
-    fun runExploit(onProgress: (String) -> Unit, cpuScan: Boolean = false): Result<Unit> = runCatching {
-        onProgress(if (cpuScan) "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…"
-                   else "启动 pwn_stage（竞态提权，可能需数分钟）…")
+    /** 竞态模式：快速模式只轮转已验证成功组合的全部时序；全量模式扫描所有组合。 */
+    enum class RaceMode { FAST, FULL_SCAN }
+
+    /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果。
+     *  FAST：先对两个已验证成功组合各跑 8 组时序（覆盖 lead/qlag 全部档位），
+     *        未命中再退回全量扫描；避免"成功组合跑过但时序错过"后长期漂在后面组合。
+     *  FULL_SCAN：原有自动扫描模式，遍历所有 CPU 组合 + 时序。 */
+    fun runExploit(onProgress: (String) -> Unit, mode: RaceMode = RaceMode.FULL_SCAN): Result<Unit> = runCatching {
         fun killPwn() {
             exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null")
         }
-        // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
-        // 会让 setsid 把 "REBIRTH_SCAN=1" 当作可执行文件名，报 No such file 后什么都没跑。
-        // REBIRTH_TIMING=1：新增的 lead_ns/q_lag_ns 时序扫描，专门针对 pi=0
-        // （v 包发出时 old 线程已 done）的时序问题，让 v 包时机覆盖更多窗口。
-        val scanEnv = if (cpuScan) "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " else ""
-        exec("cd $DEV && rm -f pwn_auto.log && (setsid ${scanEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
-        // 启动后立刻确认进程真的起来了，避免像之前那样空等 180 秒才发现根本没启动
-        Thread.sleep(1500)
-        val alive = execSafe("pgrep -x pwn_stage | head -1").trim()
-        if (alive.isEmpty()) {
-            val bootLog = execSafe("cat $DEV/pwn_auto.log 2>/dev/null").trim()
-            killPwn()
-            throw IllegalStateException(
-                "pwn_stage 启动失败" + if (bootLog.isNotEmpty()) "\n$bootLog" else ""
-            )
-        }
-        // 已验证组合排到扫描表最前，成功通常在头几分钟命中；失败无需等满全程。
-        // 超时 12 分钟（原 25）、无进展 120 秒（原 180），失败反馈更快。
-        val deadline = System.currentTimeMillis() + (if (cpuScan) 12 else 8) * 60 * 1000L
-        var lastSize = -1L
-        var lastChange = System.currentTimeMillis()
-        while (System.currentTimeMillis() < deadline) {
-            val terminal = execSafe(
-                "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
-            ).trim()
-            if (terminal.contains("PWN_SUCCESS")) {
-                onProgress("提权成功 PWN_SUCCESS")
-                return@runCatching
-            }
-            if (terminal.isNotEmpty()) {
+        fun startStage(env: String) {
+            // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
+            // 会让 setsid 把 "REBIRTH_SCAN=1" 当作可执行文件名，报 No such file 后什么都没跑。
+            exec("cd $DEV && rm -f pwn_auto.log && (setsid ${env}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
+            Thread.sleep(1500)
+            val alive = execSafe("pgrep -x pwn_stage | head -1").trim()
+            if (alive.isEmpty()) {
+                val bootLog = execSafe("cat $DEV/pwn_auto.log 2>/dev/null").trim()
                 killPwn()
-                onProgress("本轮终止：$terminal")
-                if (terminal.contains("STEP_ALL_FAILED")) {
-                    // 远程机型失败时把扫描尾部与 RACEGATE 采样带进 App 日志，便于判断卡在哪个 gate
-                    val combos = execSafe(
-                        "grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6"
-                    ).trim()
-                    val gates = execSafe(
-                        "grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8"
-                    ).trim()
-                    val stages = execSafe(
-                        "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
-                    ).trim()
-                    // 关键门限统计：pi=1 / conn=1 各出现多少次，并抓一条 pi=1 的参数行。
-                    // 尾部 8 行可能错过中间短暂命中的窗口，这里从全量日志统计。
-                    val piStat = execSafe(
-                        "echo total=\$(grep -ac 'RACEGATE ' $DEV/pwn_auto.log); " +
-                        "echo pi1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'pi=1'); " +
-                        "echo conn1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'conn=1'); " +
-                        "echo ooo1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'ooo=1'); " +
-                        "grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -a 'pi=1' | head -1"
-                    ).trim()
-                    if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
-                    if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
-                    if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
-                    if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
-                }
-                throw IllegalStateException(terminal)
-            }
-
-            // 扫描模式打印的是 STEP SCAN combo=...，必须纳入进度匹配，否则日志只显示"提权进行中"，
-            // 看不到扫描到哪一组；同时取最后一条 SCAN 与 attempt/ROOT，便于判断当前组合。
-            val latest = execSafe(
-                "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
-            ).trim()
-            val size = execSafe("stat -c %s $DEV/pwn_auto.log 2>/dev/null").trim().toLongOrNull() ?: 0L
-            if (size != lastSize) {
-                lastSize = size
-                lastChange = System.currentTimeMillis()
-            }
-            val stallLimit = if (cpuScan) 120_000L else 90_000L
-            if (System.currentTimeMillis() - lastChange > stallLimit) {
-                killPwn()
-                // 终止前把日志尾部 dump 出来，便于定位扫描卡在哪一组/哪一步
-                val tail = execSafe("tail -n 20 $DEV/pwn_auto.log 2>/dev/null").trim()
                 throw IllegalStateException(
-                    "提权无进展超过 ${stallLimit / 1000} 秒，已终止" +
-                    if (tail.isNotEmpty()) "\n--- pwn_auto.log 尾部 ---\n$tail" else ""
+                    "pwn_stage 启动失败" + if (bootLog.isNotEmpty()) "\n$bootLog" else ""
                 )
             }
-            onProgress(latest.ifEmpty { "提权进行中…" })
-            Thread.sleep(3000)
         }
-        killPwn()
-        throw IllegalStateException("提权超时，建议重启后重试")
+        fun dumpDiagnostics(terminal: String) {
+            if (!terminal.contains("STEP_ALL_FAILED") &&
+                !terminal.contains("QUARANTINE") &&
+                !terminal.contains("STAGEA_INVALID")) return
+            val combos = execSafe("grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6").trim()
+            val gates = execSafe("grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8").trim()
+            val stageA = execSafe(
+                "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 12"
+            ).trim()
+            val stages = execSafe(
+                "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
+            ).trim()
+            // 关键门限统计：pi=1 / conn=1 各出现多少次，并抓一条 pi=1 的参数行。
+            val piStat = execSafe(
+                "echo total=\$(grep -ac 'RACEGATE ' $DEV/pwn_auto.log); " +
+                "echo pi1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'pi=1'); " +
+                "echo conn1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'conn=1'); " +
+                "echo ooo1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'ooo=1'); " +
+                "grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -a 'pi=1' | head -1"
+            ).trim()
+            if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
+            if (stageA.isNotEmpty()) onProgress("Stage A 采样:\n$stageA")
+            if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
+            if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
+            if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
+        }
+        // 返回 true=成功；false=本阶段未命中（仅快速模式继续下一阶段）；异常=启动失败/卡死/全量失败。
+        fun runStage(
+            env: String, label: String, timeoutMs: Long, stallLimitMs: Long, fatalOnMiss: Boolean
+        ): Boolean {
+            onProgress(label)
+            killPwn()
+            startStage(env)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var lastSize = -1L
+            var lastChange = System.currentTimeMillis()
+            while (System.currentTimeMillis() < deadline) {
+                val terminal = execSafe(
+                    "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
+                ).trim()
+                if (terminal.contains("PWN_SUCCESS")) {
+                    onProgress("提权成功 PWN_SUCCESS")
+                    return true
+                }
+                if (terminal.isNotEmpty()) {
+                    killPwn()
+                    onProgress("本轮终止：$terminal")
+                    dumpDiagnostics(terminal)
+                    if (fatalOnMiss) throw IllegalStateException(terminal)
+                    return false
+                }
+                val latest = execSafe(
+                    "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
+                ).trim()
+                val size = execSafe("stat -c %s $DEV/pwn_auto.log 2>/dev/null").trim().toLongOrNull() ?: 0L
+                if (size != lastSize) {
+                    lastSize = size
+                    lastChange = System.currentTimeMillis()
+                }
+                if (System.currentTimeMillis() - lastChange > stallLimitMs) {
+                    killPwn()
+                    val tail = execSafe("tail -n 20 $DEV/pwn_auto.log 2>/dev/null").trim()
+                    throw IllegalStateException(
+                        "提权无进展超过 ${stallLimitMs / 1000} 秒，已终止" +
+                        if (tail.isNotEmpty()) "\n--- pwn_auto.log 尾部 ---\n$tail" else ""
+                    )
+                }
+                onProgress(latest.ifEmpty { "提权进行中…" })
+                Thread.sleep(3000)
+            }
+            killPwn()
+            if (fatalOnMiss) throw IllegalStateException("提权超时，建议重启后重试")
+            return false
+        }
+
+        if (mode == RaceMode.FAST) {
+            // delay 取两份成功日志的实测值；REBIRTH_TIMING=1 + PASSES=8 让同一组合跑满 8 组 lead/qlag。
+            val fastProfiles = listOf(
+                "env REBIRTH_CPUS=0,5,6,4 REBIRTH_DELAYS=80 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
+                    "快速模式 1/2：{0,5,6,4} delay=80，轮转 8 组时序…",
+                "env REBIRTH_CPUS=2,3,6,4 REBIRTH_DELAYS=88 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
+                    "快速模式 2/2：{2,3,6,4} delay=88，轮转 8 组时序…"
+            )
+            for ((env, label) in fastProfiles) {
+                if (runStage(env, label, 90_000L, 60_000L, fatalOnMiss = false)) return@runCatching
+            }
+            onProgress("快速模式未命中，切换全量扫描…")
+            runStage(
+                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
+                "全量扫描：自动适配 CPU 组合…", 10 * 60 * 1000L, 120_000L, fatalOnMiss = true
+            )
+        } else {
+            runStage(
+                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
+                "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…",
+                12 * 60 * 1000L, 120_000L, fatalOnMiss = true
+            )
+        }
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
