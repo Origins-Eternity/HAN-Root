@@ -753,8 +753,9 @@ object RootEngine {
                 "pwn_stage 启动失败" + if (bootLog.isNotEmpty()) "\n$bootLog" else ""
             )
         }
-        // 扫描模式最多 16 组，需放宽超时
-        val deadline = System.currentTimeMillis() + (if (cpuScan) 25 else 8) * 60 * 1000L
+        // 已验证组合排到扫描表最前，成功通常在头几分钟命中；失败无需等满全程。
+        // 超时 12 分钟（原 25）、无进展 120 秒（原 180），失败反馈更快。
+        val deadline = System.currentTimeMillis() + (if (cpuScan) 12 else 8) * 60 * 1000L
         var lastSize = -1L
         var lastChange = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline) {
@@ -806,7 +807,7 @@ object RootEngine {
                 lastSize = size
                 lastChange = System.currentTimeMillis()
             }
-            val stallLimit = if (cpuScan) 180_000L else 90_000L
+            val stallLimit = if (cpuScan) 120_000L else 90_000L
             if (System.currentTimeMillis() - lastChange > stallLimit) {
                 killPwn()
                 // 终止前把日志尾部 dump 出来，便于定位扫描卡在哪一组/哪一步
