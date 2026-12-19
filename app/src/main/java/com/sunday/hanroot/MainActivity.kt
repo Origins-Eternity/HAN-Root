@@ -942,7 +942,7 @@ class MainActivity : AppCompatActivity() {
                 releaseWakeLock()
                 runOnUiThread {
                     if (result.isSuccess) {
-                        appendLog("WiFi 栈已重置")
+                        appendLog("网络栈已重置（WiFi + 移动数据）")
                         Toast.makeText(this, getString(R.string.fix_wifi_ok), Toast.LENGTH_SHORT).show()
                     } else {
                         val detail = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }

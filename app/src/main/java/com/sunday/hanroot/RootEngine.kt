@@ -299,28 +299,38 @@ object RootEngine {
     }
 
     /**
-     * 重置 WiFi 栈：软重启（ksud soft-reboot / zygote restart）只重建 framework，
-     * 不重启 wpa_supplicant / WiFi HAL，导致 WifiService 与底层状态机不同步，
-     * 表现为 WiFi 开关点了没反应或立刻弹回（移动数据走 RIL，不受影响，仍然正常）。
-     * 走 su 完整 disable → 等待 → enable 一次，让 WifiService 重新初始化。
+     * 重置网络栈（WiFi + 移动数据）：软重启（ksud soft-reboot / zygote restart）只重建
+     * framework，不重启 wpa_supplicant / WiFi HAL / Telephony 数据链路，导致 WifiService、
+     * ConnectivityService 与底层状态机不同步。表现：
+     *  - WiFi 开关点了没反应/弹回；
+     *  - 移动数据开关是开的但连不上（M5p 反馈，装完 LSP 后出现）。
+     * 走 su 对 WiFi 和数据各做一次完整 disable → 等待 → enable，让状态机重新初始化。
      * 带容错，失败不影响调用方主流程。
      */
-    fun resetWifiStack(): Result<Unit> = runCatching {
-        val script = "svc wifi disable >/dev/null 2>&1; sleep 2; svc wifi enable >/dev/null 2>&1; echo WIFI_RESET_DONE"
+    fun resetNetworkStack(): Result<Unit> = runCatching {
+        val script = "svc wifi disable >/dev/null 2>&1; " +
+                "svc data disable >/dev/null 2>&1; " +
+                "sleep 2; " +
+                "svc wifi enable >/dev/null 2>&1; " +
+                "svc data enable >/dev/null 2>&1; " +
+                "echo NETWORK_RESET_DONE"
         // 【关键】不能只走 Shizuku：WiFi 一关，无线调试(ADB over WiFi)断开，Shizuku 服务可能起不来，
-        // 而修复 WiFi 恰恰发生在没 WiFi 时 —— 形成死锁。这里优先用不依赖 Shizuku/WiFi 的本地通道，
+        // 而修复网络恰恰发生在没网时 —— 形成死锁。这里优先用不依赖 Shizuku/WiFi 的本地通道，
         // Shizuku 只作为兜底。任一通道拿到回显即算成功。
         // 通道1：14444 root shell（本地回环，root_payload 常驻时最可靠、无授权弹窗）
         val socket = runCatching { execRootSocket(script, 20_000) }.getOrNull()
-        if (socket != null && (socket.stdout + socket.stderr).contains("WIFI_RESET_DONE")) return@runCatching Unit
+        if (socket != null && (socket.stdout + socket.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
         // 通道2：App 直接 su（本地 fork，需 App 已在 KernelSU/SukiSU 授权列表）
         val local = runCatching { execLocalRoot(script, 20_000) }.getOrNull()
-        if (local != null && (local.stdout + local.stderr).contains("WIFI_RESET_DONE")) return@runCatching Unit
+        if (local != null && (local.stdout + local.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
         // 通道3：Shizuku su（服务仍在时可用，兜底）
         val viaShizuku = runCatching { execSu(script, 20_000) }.getOrNull()
-        if (viaShizuku != null && (viaShizuku.stdout + viaShizuku.stderr).contains("WIFI_RESET_DONE")) return@runCatching Unit
+        if (viaShizuku != null && (viaShizuku.stdout + viaShizuku.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
         throw IllegalStateException("无本地 Root 通道可用：请先在管理器给 HAN Root 授权 Root，或保持临时 Root 未重启")
     }
+
+    /** 兼容旧调用名 */
+    fun resetWifiStack(): Result<Unit> = resetNetworkStack()
 
     /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
     private fun execRoot(cmd: String, timeoutMs: Int = 30_000): ExecResult {
