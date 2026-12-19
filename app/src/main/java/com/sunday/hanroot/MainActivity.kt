@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity() {
         // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
         rowAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
         rowGithub.setOnClickListener { openGithub() }
-        rowUpdateValue.text = "v${appVersionName()}"
+        rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", false))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
@@ -1035,6 +1035,13 @@ class MainActivity : AppCompatActivity() {
         ""
     }
 
+    /** dev 构建：应用名带 dev 后缀。dev 版不接收更新提示，避免正式版发布后测试机被反复提醒。 */
+    private fun isDevBuild(): Boolean = try {
+        packageManager.getApplicationLabel(applicationInfo).toString().contains("dev", ignoreCase = true)
+    } catch (e: Exception) {
+        false
+    }
+
     /**
      * 检查更新。silent=true 用于启动时自动检查：仅在发现新版本时弹卡片，
      * 无更新或失败均静默，避免每次启动打扰。
@@ -1052,7 +1059,12 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val newer = UpdateChecker.isNewer(info.tag, current)
                         appendLog("检查更新：最新=${info.tag} 当前=v$current 有新版本=$newer")
-                        if (newer) showUpdateDialog(info, current)
+                        // dev 版不接收更新提示：正式版发布后测试机不应被反复提醒更新
+                        if (newer && isDevBuild()) {
+                            appendLog("dev 版：忽略更新提示（${info.tag}）")
+                        } else if (newer) {
+                            showUpdateDialog(info, current)
+                        }
                     }
                     if (!silent && (info == null || !UpdateChecker.isNewer(info.tag, current))) {
                         // info 为 null 表示尚未发布更新，同样视为已是最新版本
