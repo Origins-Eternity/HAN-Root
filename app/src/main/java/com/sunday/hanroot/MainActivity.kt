@@ -993,17 +993,16 @@ class MainActivity : AppCompatActivity() {
             Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510)
         )
         items.forEach { (tv, mode, labelRes) ->
-            val enabled = mode == current
-            tv.text = if (enabled) "✓ ${getString(labelRes)}" else getString(labelRes)
-            tv.setTextColor(ContextCompat.getColor(this, if (enabled) R.color.text_primary else R.color.text_hint))
-            tv.isEnabled = enabled
-            tv.isClickable = enabled
-            tv.isFocusable = enabled
-            if (enabled) {
-                tv.setOnClickListener {
-                    popup.dismiss()
-                    Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
-                }
+            // 所有内核一律正常展示，不加对勾、不限制选择；当前内核仅用主色区分。
+            val isCurrent = mode == current
+            tv.text = getString(labelRes)
+            tv.setTextColor(ContextCompat.getColor(this, if (isCurrent) R.color.text_primary else R.color.text_hint))
+            tv.isEnabled = true
+            tv.isClickable = true
+            tv.isFocusable = true
+            tv.setOnClickListener {
+                popup.dismiss()
+                Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
             }
         }
         optionsPopup = popup
