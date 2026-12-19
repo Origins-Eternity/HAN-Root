@@ -424,6 +424,27 @@
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
 
                     <LinearLayout
+                        android:id="@+id/rowCpuScan"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="16dp"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <ImageView android:src="@drawable/ic_settings_update" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/row_cpu_scan" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <com.sunday.hanroot.CapsuleSwitch
+                            android:id="@+id/switchCpuScan"
+                            android:contentDescription="@string/row_cpu_scan"
+                            android:paddingVertical="4dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
+
+                    <LinearLayout
                         android:id="@+id/rowAbout"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"

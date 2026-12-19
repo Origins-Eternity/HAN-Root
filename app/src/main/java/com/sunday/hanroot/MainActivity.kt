@@ -97,6 +97,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
+    private lateinit var switchCpuScan: CapsuleSwitch
+    private lateinit var rowCpuScan: View
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -212,6 +214,8 @@ class MainActivity : AppCompatActivity() {
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
+        switchCpuScan = findViewById(R.id.switchCpuScan)
+        rowCpuScan = findViewById(R.id.rowCpuScan)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -303,6 +307,16 @@ class MainActivity : AppCompatActivity() {
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", false))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
+        }
+        // CPU 自动适配：跨机型兼容，开启后 pwn_stage 自动遍历 CPU 组合
+        switchCpuScan.setCheckedSilently(prefs.getBoolean("cpu_scan", false))
+        switchCpuScan.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
+            prefs.edit().putBoolean("cpu_scan", checked).apply()
+        }
+        rowCpuScan.setOnClickListener {
+            val next = !switchCpuScan.isChecked
+            switchCpuScan.isChecked = next
+            switchCpuScan.onCheckedChangeListener?.onCheckedChanged(next)
         }
 
         updateSettingRows()
@@ -1303,7 +1317,8 @@ class MainActivity : AppCompatActivity() {
                 step = 3
                 setPhase(2)
                 appendLog("[3/7] 竞态提权 pwn_stage")
-                RootEngine.runExploit { appendLog(it) }.getOrThrow()
+                val cpuScan = prefs.getBoolean("cpu_scan", false)
+                RootEngine.runExploit({ appendLog(it) }, cpuScan).getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
 
                 if (info.kernelMode == RootEngine.KernelMode.KSU_510) {

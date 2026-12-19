@@ -144,6 +144,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_open">View release</string>
     <string name="update_later">Later</string>
     <string name="row_auto_update">Check for updates on startup</string>
+    <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Update check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>

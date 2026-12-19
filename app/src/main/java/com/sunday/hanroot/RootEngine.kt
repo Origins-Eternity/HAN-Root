@@ -399,11 +399,16 @@ object RootEngine {
         )
     }
 
-    /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果 */
-    fun runExploit(onProgress: (String) -> Unit): Result<Unit> = runCatching {
-        onProgress("启动 pwn_stage（竞态提权，可能需数分钟）…")
-        exec("cd $DEV && rm -f pwn_auto.log && (setsid ./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
-        val deadline = System.currentTimeMillis() + 8 * 60 * 1000
+    /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果
+     *  cpuScan=true 时通过环境变量开启 CPU 组合自动扫描（无需写配置文件），
+     *  适用于 CPU 簇布局不同的机型（如骁龙7 Gen3）。 */
+    fun runExploit(onProgress: (String) -> Unit, cpuScan: Boolean = false): Result<Unit> = runCatching {
+        onProgress(if (cpuScan) "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…"
+                   else "启动 pwn_stage（竞态提权，可能需数分钟）…")
+        val scanEnv = if (cpuScan) "REBIRTH_SCAN=1 " else ""
+        exec("cd $DEV && rm -f pwn_auto.log && (setsid ${scanEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
+        // 扫描模式最多 16 组，需放宽超时
+        val deadline = System.currentTimeMillis() + (if (cpuScan) 25 else 8) * 60 * 1000L
         var lastSize = -1L
         var lastChange = System.currentTimeMillis()
         fun killPwn() {
@@ -431,9 +436,10 @@ object RootEngine {
                 lastSize = size
                 lastChange = System.currentTimeMillis()
             }
-            if (System.currentTimeMillis() - lastChange > 90_000) {
+            val stallLimit = if (cpuScan) 180_000L else 90_000L
+            if (System.currentTimeMillis() - lastChange > stallLimit) {
                 killPwn()
-                throw IllegalStateException("提权无进展超过 90 秒，已终止")
+                throw IllegalStateException("提权无进展超过 ${stallLimit / 1000} 秒，已终止")
             }
             onProgress(latest.ifEmpty { "提权进行中…" })
             Thread.sleep(3000)
