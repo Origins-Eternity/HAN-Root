@@ -570,8 +570,19 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        appendLog("Root manager not found")
-        Toast.makeText(this, getString(R.string.root_manager_not_found), Toast.LENGTH_SHORT).show()
+        // Android 11+ 包可见性可能仍拦截 PackageManager；已 Root 时直接走 root 通道拉起
+        appendLog("Root manager not visible via PackageManager, trying root launch")
+        thread {
+            val ok = candidates.any { pkg ->
+                runCatching { RootEngine.launchAppAsRoot(pkg) }.getOrElse { false }
+            }
+            if (!ok) {
+                runOnUiThread {
+                    appendLog("Root manager not found")
+                    Toast.makeText(this, getString(R.string.root_manager_not_found), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun launchShizukuApp(pkg: String) {

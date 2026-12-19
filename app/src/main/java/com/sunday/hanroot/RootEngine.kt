@@ -136,6 +136,34 @@ object RootEngine {
     }
 
     /**
+     * 已 Root 时直接通过 root 通道拉起指定包名的 Launcher Activity。
+     * 用于绕过 Android 11+ 包可见性限制（getLaunchIntentForPackage 返回 null）。
+     */
+    fun launchAppAsRoot(pkg: String): Boolean {
+        val resolve = runCatching {
+            execRoot("cmd package resolve-activity --brief $pkg", timeoutMs = 8_000)
+        }.getOrNull()
+        val component = ((resolve?.stdout ?: "") + (resolve?.stderr ?: ""))
+            .lines()
+            .map { it.trim() }
+            .lastOrNull { it.contains("/") && !it.startsWith("priority=") }
+        if (!component.isNullOrBlank()) {
+            val r = runCatching {
+                execRoot("cmd activity start-activity --user 0 -n $component", timeoutMs = 10_000)
+            }.getOrNull()
+            if (r != null && !execDenied(r)) return true
+        }
+        // 兜底：monkey 直接按包名启动
+        val monkey = runCatching {
+            execRoot("monkey -p $pkg -c android.intent.category.LAUNCHER 1", timeoutMs = 10_000)
+        }.getOrNull() ?: return false
+        val out = monkey.stdout + monkey.stderr
+        return !execDenied(monkey) &&
+            !out.contains("No activities found", ignoreCase = true) &&
+            !out.contains("monkey aborted", ignoreCase = true)
+    }
+
+    /**
      * 强制走 Shizuku 的 `su -c` 执行命令。
      * 【坑】14444 root socket 的 context 是 u:r:ueventd:s0，PATH 里没有 /data/adb/ksu/bin，
      * 执行 lspctl/ksud/znctl 会 "inaccessible or not found" 或空输出；而这些 LSP 相关命令
