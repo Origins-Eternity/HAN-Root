@@ -956,7 +956,7 @@ class MainActivity : AppCompatActivity() {
         optionsPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_compat, null, false)
         val d = resources.displayMetrics.density
-        val popup = PopupWindow(view, (210 * d).toInt(), WindowManager.LayoutParams.WRAP_CONTENT, true)
+        val popup = PopupWindow(view, (180 * d).toInt(), WindowManager.LayoutParams.WRAP_CONTENT, true)
         popup.setBackgroundDrawable(null)
         popup.isOutsideTouchable = true
         popup.elevation = 8f
@@ -982,7 +982,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         optionsPopup = popup
-        popup.showAsDropDown(anchor, 0, 4)
+        popup.showAsDropDown(anchor, anchor.width - popup.width, (4 * d).toInt())
     }
 
     /** 右上角电源菜单：关机 / 重启 / 软重启 */
