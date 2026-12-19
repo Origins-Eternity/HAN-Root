@@ -63,16 +63,51 @@ object RootEngine {
         }.getOrDefault(false)
     }
 
-    /** 通过 Shizuku shell 关机 */
-    fun powerOff(): Result<Unit> = runCatching {
-        exec("reboot -p", timeoutMs = 10_000)
+    /**
+     * 关机 / 重启。
+     * 【坑】旧实现只用 Shizuku 的 uid 2000 shell 执行 `reboot`，部分机型 shell 没有
+     * CAP_SYS_BOOT 或 setprop sys.powerctl 被 SELinux 拒绝，命令失败但 Result 被吞掉，
+     * 用户看到的就是「点确认没反应」。现在优先走 root(su)，逐级回退到普通 shell。
+     * 命令一旦生效设备立刻重启/关机、进程会被断开，因此「无明确权限错误」即视为已下发。
+     */
+    fun powerOff(): Result<Unit> = runCatching { issuePower("-p", "shutdown") }
+
+    /** 完整重启，会丢失临时 Root */
+    fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
+
+    /** 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径 */
+    fun softReboot(): Result<Unit> = runCatching {
+        val r = exec("su -c '/data/adb/ksu/bin/ksud soft-reboot'", timeoutMs = 20_000)
+        val text = (r.stdout + r.stderr).trim()
+        if (text.contains("No such file", ignoreCase = true) ||
+            text.contains("not found", ignoreCase = true)) {
+            throw IllegalStateException("未找到 ksud，无法软重启")
+        }
         Unit
     }
 
-    /** 通过 Shizuku shell 重启 */
-    fun restart(): Result<Unit> = runCatching {
-        exec("reboot", timeoutMs = 10_000)
-        Unit
+    private fun issuePower(flag: String, powerctl: String) {
+        val rebootCmd = "reboot$flag".trim()
+        val candidates = listOf(
+            "su -c 'setprop sys.powerctl $powerctl'",
+            "su -c '$rebootCmd'",
+            "setprop sys.powerctl $powerctl",
+            rebootCmd
+        )
+        var lastError = ""
+        for (cmd in candidates) {
+            val r = runCatching { exec(cmd, 10_000) }.getOrNull() ?: continue
+            val text = (r.stdout + r.stderr).trim()
+            val denied = text.contains("denied", ignoreCase = true) ||
+                    text.contains("not permitted", ignoreCase = true) ||
+                    text.contains("not found", ignoreCase = true) ||
+                    text.contains("rejected", ignoreCase = true) ||
+                    text.contains("not allowed", ignoreCase = true) ||
+                    text.contains("read-only", ignoreCase = true)
+            if (!denied) return
+            lastError = text
+        }
+        throw IllegalStateException(lastError.ifBlank { "所有重启方式均失败" })
     }
 
     /**

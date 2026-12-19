@@ -176,7 +176,7 @@
                             android:layout_height="wrap_content">
                             <TextView android:text="@string/label_shizuku" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
                             <TextView android:id="@+id/valShizuku" android:text="@string/dash" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-                            <TextView android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_marginStart="6dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                            <TextView android:id="@+id/chevronShizuku" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_marginStart="6dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                         </LinearLayout>
                         <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
                     </LinearLayout>

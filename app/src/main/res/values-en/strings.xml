@@ -59,6 +59,11 @@
     <string name="power_off_confirm_message">The device will power off immediately. Continue?</string>
     <string name="restart_confirm_title">Confirm restart</string>
     <string name="restart_confirm_message">The device will restart immediately and temporary root will be lost. Continue?</string>
+    <string name="soft_restart">Soft reboot</string>
+    <string name="soft_restart_confirm_title">Confirm soft reboot</string>
+    <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
+    <string name="soft_restarting">Soft rebooting…</string>
+    <string name="power_action_failed">Power action failed. Check Shell / root authorization.</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
     <string name="risk_title">Risk notice</string>
     <string name="risk_message">This temporarily loads KernelSU and may cause instability or data loss. Back up your data and use it only on your own device.</string>

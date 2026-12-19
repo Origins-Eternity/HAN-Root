@@ -15,6 +15,7 @@ import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     // 主页设备信息
     private lateinit var rowShizuku: View
     private lateinit var valShizuku: TextView
+    private lateinit var chevronShizuku: View
     private lateinit var valModel: TextView
     private lateinit var valSystem: TextView
     private lateinit var valKernel: TextView
@@ -111,6 +113,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnShareLog: Button
 
     private var busy = false
+    // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
+    private var wakeLock: PowerManager.WakeLock? = null
     private val logBuf = StringBuilder()
     private val logLock = Any()
     private lateinit var logFile: File
@@ -197,6 +201,7 @@ class MainActivity : AppCompatActivity() {
 
         rowShizuku = findViewById(R.id.rowShizuku)
         valShizuku = findViewById(R.id.valShizuku)
+        chevronShizuku = findViewById(R.id.chevronShizuku)
         valModel = findViewById(R.id.valModel)
         valSystem = findViewById(R.id.valSystem)
         valKernel = findViewById(R.id.valKernel)
@@ -233,8 +238,12 @@ class MainActivity : AppCompatActivity() {
         navStatus.setOnClickListener { switchPage(0) }
         navRun.setOnClickListener { switchPage(1) }
         navSettings.setOnClickListener { switchPage(2) }
-        // 直接弹出 Shizuku 原生授权框（含"始终允许"），不再走自定义说明框/跳转
-        rowShizuku.setOnClickListener { openOrRequestShizuku() }
+        // Shizuku 应用权限 + Shell su 均就绪时不再响应点击（箭头也会隐藏），
+        // 只有未授权/授权失效时才弹原生授权框重新获取
+        rowShizuku.setOnClickListener {
+            if (shizukuReady && lspAuthReady) return@setOnClickListener
+            openOrRequestShizuku()
+        }
         btnPower.setOnClickListener { showPowerPopup(it) }
 
         // 主操作
@@ -252,20 +261,27 @@ class MainActivity : AppCompatActivity() {
             }
             btnFixLsposed.isEnabled = false
             thread {
-                if (!RootEngine.isRootedViaSu()) {
-                    runOnUiThread {
-                        lspAuthReady = false
-                        btnFixLsposed.isEnabled = true
-                        applyLsposedButtonState()
-                        // Shell 的 su 授权被撤销：弹确认框引导重新授权
-                        openOrRequestShizuku()
+                acquireWakeLock()
+                var fixResult: Result<String>? = null
+                try {
+                    if (!RootEngine.isRootedViaSu()) {
+                        runOnUiThread {
+                            lspAuthReady = false
+                            btnFixLsposed.isEnabled = true
+                            applyLsposedButtonState()
+                            // Shell 的 su 授权被撤销：弹确认框引导重新授权
+                            openOrRequestShizuku()
+                        }
+                        return@thread
                     }
-                    return@thread
+                    runOnUiThread {
+                        Toast.makeText(this, getString(R.string.lsposed_fixing), Toast.LENGTH_SHORT).show()
+                    }
+                    fixResult = RootEngine.fixLsposed()
+                } finally {
+                    releaseWakeLock()
                 }
-                runOnUiThread {
-                    Toast.makeText(this, getString(R.string.lsposed_fixing), Toast.LENGTH_SHORT).show()
-                }
-                val result = RootEngine.fixLsposed()
+                val result = fixResult ?: Result.failure(IllegalStateException("修复未完成"))
                 runOnUiThread {
                     btnFixLsposed.isEnabled = true
                     if (result.isSuccess) {
@@ -372,6 +388,26 @@ class MainActivity : AppCompatActivity() {
         tipHandler.removeCallbacks(tipRunnable)
         tipHandler.removeCallbacks(uptimeRunnable)
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
+        releaseWakeLock()
+    }
+
+    /** 运行时点亮并锁住屏幕，最长 30 分钟兜底，防止流程中熄屏 */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(
+                PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "HANRoot:runtime"
+            ).apply { setReferenceCounted(false); acquire(30 * 60 * 1000L) }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
+        }
     }
 
     private fun logDir(): File {
@@ -505,6 +541,7 @@ class MainActivity : AppCompatActivity() {
             lspAuthReady = shellReady
             runOnUiThread {
                 // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
+                val fullyReady = apiReady && shellReady
                 valShizuku.text = getString(
                     when {
                         !apiReady -> R.string.shizuku_no
@@ -512,6 +549,8 @@ class MainActivity : AppCompatActivity() {
                         else -> R.string.shizuku_ok
                     }
                 )
+                // 已完全授权（应用权限 + Shell su）时隐藏箭头，不再引导重复授权
+                chevronShizuku.visibility = if (fullyReady) View.GONE else View.VISIBLE
                 applyRootButtonState()
                 applyLsposedButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
@@ -837,7 +876,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** 右上角电源菜单：关机 / 重启 */
+    /** 右上角电源菜单：关机 / 重启 / 软重启 */
     private fun showPowerPopup(anchor: View) {
         if (busy) {
             Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
@@ -865,17 +904,36 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.restart_confirm_message)
             ) { performPower(getString(R.string.restarting)) { RootEngine.restart() } }
         }
+        view.findViewById<TextView>(R.id.optSoftRestart).setOnClickListener {
+            popup.dismiss()
+            showConfirmDialog(
+                getString(R.string.soft_restart_confirm_title),
+                getString(R.string.soft_restart_confirm_message)
+            ) { performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() } }
+        }
         popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
         optionsPopup = popup
     }
 
+    /** 执行电源操作：必须在后台线程运行，并把失败结果回主线程提示，避免"点了没反应" */
     private fun performPower(message: String, action: () -> Result<Unit>) {
         if (busy) {
             Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
             return
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        thread { action() }
+        thread {
+            val result = runCatching { action() }.getOrElse { Result.failure(it) }
+            val error = result.exceptionOrNull()
+            if (error != null) {
+                runOnUiThread {
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.power_action_failed)
+                    appendLog("电源操作失败: $detail")
+                    Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     /** 风险提示弹窗：3 秒倒计时后才允许手动确认 */
@@ -1287,6 +1345,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         busy = true
+        acquireWakeLock()
         flowFailed = false
         failReason = null
         rootDone = false
@@ -1368,6 +1427,7 @@ class MainActivity : AppCompatActivity() {
                 appendLog("竞态失败属正常，重启后再试。")
             } finally {
                 busy = false
+                releaseWakeLock()
                 runOnUiThread {
                     if (flowFailed) setFlowFailed()
                     else if (rootDone) showRootedState()
