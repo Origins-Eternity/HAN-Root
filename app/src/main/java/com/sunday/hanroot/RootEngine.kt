@@ -75,7 +75,23 @@ object RootEngine {
         Unit
     }
 
-    /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入） */
+    /**
+     * 强制走 Shizuku 的 `su -c` 执行命令。
+     * 【坑】14444 root socket 的 context 是 u:r:ueventd:s0，PATH 里没有 /data/adb/ksu/bin，
+     * 执行 lspctl/ksud/znctl 会 "inaccessible or not found" 或空输出；而这些 LSP 相关命令
+     * 必须在 ksu 的 su context 下才能跑。凡涉及 lspctl/ksud/znctl/daemon/zygote 都用本方法。
+     */
+    private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
+        val quoted = cmd.replace("'", "'\\''")
+        val viaShizuku = runCatching { exec("su -c '$quoted'", timeoutMs) }.getOrNull()
+        if (viaShizuku != null && (viaShizuku.stdout + viaShizuku.stderr).isNotBlank()) return viaShizuku
+        return execLocalRoot(cmd, timeoutMs)
+    }
+
+    /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入）。
+     *  必须以 lspctl 的 `System server: connected` 为准：socket 的 ueventd context 跑不了
+     *  lspctl（报 "Android runtime environment is unavailable; use su instead of tsu"），
+     *  因此这里走 su 通道；Shizuku 未授权时返回 false，由 UI 提示先授权 Shizuku。 */
     fun lsposedActive(): Boolean = runCatching {
         val cmd = """
             LSPCTL=""
@@ -85,9 +101,8 @@ object RootEngine {
             [ -z "${'$'}LSPCTL" ] && LSPCTL="lspctl"
             "${'$'}LSPCTL" status 2>/dev/null
         """.trimIndent()
-        val r = execRoot(cmd, timeoutMs = 8_000)
-        val out = r.stdout + r.stderr
-        out.contains("System server: connected", ignoreCase = true)
+        val r = execSu(cmd, timeoutMs = 8_000)
+        (r.stdout + r.stderr).contains("System server: connected", ignoreCase = true)
     }.getOrDefault(false)
 
     /** 修复 LSPosed 专用：仅通过 Shizuku 的 su 判定是否已获 KernelSU 授权 */
@@ -125,28 +140,28 @@ object RootEngine {
         val ZNCTL = "/data/adb/ksu/bin/znctl"
         val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
-        // 0) 基础校验：ksud 与 LSPosed daemon 必须在
-        val kchk = execRoot("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
+        // 0) 基础校验：ksud 与 LSPosed daemon 必须在（全部走 su，socket 的 ueventd context 跑不了这些）
+        val kchk = execSu("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
         if (!(kchk.stdout + kchk.stderr).contains("HAS_KSUD")) {
             throw IllegalStateException("未找到 ksud")
         }
-        val mchk = execRoot("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        val mchk = execSu("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
         if (!(mchk.stdout + mchk.stderr).contains("HAS_LSP")) {
             throw IllegalStateException("未找到 LSPosed 模块")
         }
 
         // 1) 若已注入直接返回成功
-        val before = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        val before = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
 
         // 2) 【关键】关闭内置 Zygisk，避免与独立 zygisksu 冲突并在 zygote 重启时 panic。
         //    仅当 status 明确 enabled:true 时执行，命令幂等。
-        val zst = execRoot("$KSUD zygisk status 2>&1", timeoutMs = 8_000)
+        val zst = execSu("$KSUD zygisk status 2>&1", timeoutMs = 8_000)
         val zstText = zst.stdout + zst.stderr
         if (zstText.contains("\"enabled\":true", ignoreCase = true)) {
-            execRoot("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
+            execSu("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
         }
 
         // 3) 确认独立 ZygiskNext 注入链已就绪（zygote 已注入 + 识别到 lsposed 模块）。
@@ -154,7 +169,7 @@ object RootEngine {
         //    或 `failed to connect to server`（daemon 没连上、状态读不到）。两种都要重建。
         //    实测（12-19 08:48）：内置 Zygisk 关闭时 `ksud soft-reboot` 不丢 ko，
         //    且能把注入链恢复成 zygote_states:2 / inject_state:1。
-        val zn = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
+        val zn = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
         val znText = zn.stdout + zn.stderr
         val chainBroken = znText.contains("inject_state:1", ignoreCase = true).not() ||
                 znText.contains("zygote_states:0", ignoreCase = true) ||
@@ -162,14 +177,14 @@ object RootEngine {
                 znText.contains("failed to connect", ignoreCase = true)
         if (chainBroken) {
             try {
-                execRoot("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
+                execSu("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
             } catch (_: Throwable) {
             }
             // 软重启会让 framework 短暂离线，等待注入链恢复（最多 90s）。
             var ready = false
             for (i in 0 until 90) {
                 Thread.sleep(1000)
-                val st = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
+                val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
                 val t = st.stdout + st.stderr
                 if (t.contains("inject_state:1", ignoreCase = true) &&
                         !t.contains("zygote_states:0", ignoreCase = true) &&
@@ -190,7 +205,7 @@ object RootEngine {
         var daemonOnline = false
         for (i in 0 until 20) {
             Thread.sleep(500)
-            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+            val st = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
             val s = st.stdout + st.stderr
             if (s.contains("LSPosed", ignoreCase = true) &&
                     !s.contains("cannot connect", ignoreCase = true)) {
@@ -202,7 +217,7 @@ object RootEngine {
 
         // 5) daemon 起来后再软重启 zygote，让 liblspd.so 注入 system_server。
         //    内置 Zygisk 已关闭，实测此步不丢 ko。
-        val afterDaemon = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        val afterDaemon = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
@@ -212,7 +227,7 @@ object RootEngine {
         // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
         for (i in 0 until 60) {
             Thread.sleep(1000)
-            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+            val st = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
             val s = st.stdout + st.stderr
             if (s.contains("System server: connected", ignoreCase = true)) {
                 return@runCatching "OK"
