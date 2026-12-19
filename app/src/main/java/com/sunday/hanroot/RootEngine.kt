@@ -99,20 +99,23 @@ object RootEngine {
     /**
      * 修复临时 Root 下 LSPosed 未生效。
      *
-     * 成功路径（2026-12-19 08:30 真机坐实，与 12-18 中午 12:02 首次成功完全一致）：
+     * 完整成功路径（2026-12-19 08:49 真机逐步坐实）：
      * - 关闭内置 Zygisk(NyaZygisk)，改由独立 ZygiskNext(zygisksu) 接管注入。
-     * - znctl status 显示 zygote_states:2 / inject_state:1 / modules64:zygisk_lsposed（zygote 已注入）。
-     * - 手动拉起 LSPosed daemon：`setsid /data/adb/modules/zygisk_lsposed/daemon --force`
-     *   （此刻 lspctl 可读但 System server: not connected）。
+     * - 若注入链坏（znctl 报 Last injection failed / failed to connect / inject_state≠1），
+     *   先 `ksud soft-reboot` 重建 → znctl 恢复 zygote_states:2 / inject_state:1。
+     * - 手动拉起 LSPosed daemon（走 Shizuku su，不能用 14444 socket）：
+     *   `setsid /data/adb/modules/zygisk_lsposed/daemon --force` → lspctl 可读但 not connected。
      * - `setprop ctl.restart zygote` 软重启 zygote → System server: connected，ko 不丢、Root 保留。
      *
-     * 致命教训（2026-12-18 全天内多次真机验证）：
-     * - 【必须】先关内置 Zygisk。内置 NyaZygisk 处于 enabled 时，手动 lspd 与 zygote 重启
+     * 致命教训（2026-12-18~19 真机验证）：
+     * - 【必须】先关内置 Zygisk。内置 NyaZygisk enabled 时，手动 lspd 与 zygote 重启
      *   都会触发完整内核 panic（sys.resettype=abnormal:AP_S_PANIC、ro.boot.init_fatal_panic=true），
-     *   临时 ko 随之丢失。关掉内置、只用独立 zygisksu 后，上述操作均不丢 Root。
+     *   临时 ko 随之丢失。关掉内置、只用独立 zygisksu 后，soft-reboot 与 zygote 重启均不丢 Root。
      * - 绝不执行 `ksud zygisk on`（那会重新打开内置 Zygisk，回到 panic 路径）。
-     * - 只用 `setprop ctl.restart zygote` 软重启 zygote；daemon 必须手动拉起，不能等 companion。
-     * - daemon 在线以 `lspctl status` 能读出版本为准；注入成功以 `System server: connected` 为准。
+     * - daemon 与 zygote 重启命令必须走 Shizuku su 通道：execRoot 的 14444 socket 在后台
+     *   setsid / framework 重启时会因输出流继承或连接断开而失败。
+     * - daemon wrapper 会 segfault 但 lspd 能起；以 `lspctl status` 能读出版本为准，
+     *   注入成功以 `System server: connected` 为准。
      *
      * 返回状态前缀：OK / NEED_REBOOT（注入未恢复）
      */
@@ -147,33 +150,45 @@ object RootEngine {
         }
 
         // 3) 确认独立 ZygiskNext 注入链已就绪（zygote 已注入 + 识别到 lsposed 模块）。
-        //    znctl 是 zygisksu 的状态工具，若不存在（老版本/未装）则跳过判断，按后续步骤尝试。
+        //    坏链有两种表现：①zygote_states:0 / inject_state≠1；②`Last injection failed!`
+        //    或 `failed to connect to server`（daemon 没连上、状态读不到）。两种都要重建。
+        //    实测（12-19 08:48）：内置 Zygisk 关闭时 `ksud soft-reboot` 不丢 ko，
+        //    且能把注入链恢复成 zygote_states:2 / inject_state:1。
         val zn = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
         val znText = zn.stdout + zn.stderr
-        if (znText.contains("zygote_states", ignoreCase = true)) {
-            val injected = znText.contains("inject_state:1", ignoreCase = true) &&
-                    !znText.contains("zygote_states:0", ignoreCase = true)
-            if (!injected) {
-                // 注入链断开（例如刚热加载 ko）：用官方软重启重建 post-fs-data + zygote 注入链。
-                // 内置 Zygisk 已关闭，实测此路径不丢 ko。
-                try {
-                    execRoot("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
-                } catch (_: Throwable) {
-                }
-                for (i in 0 until 60) {
-                    Thread.sleep(1000)
-                    val st = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
-                    val t = st.stdout + st.stderr
-                    if (t.contains("inject_state:1", ignoreCase = true) &&
-                            !t.contains("zygote_states:0", ignoreCase = true)) break
+        val chainBroken = znText.contains("inject_state:1", ignoreCase = true).not() ||
+                znText.contains("zygote_states:0", ignoreCase = true) ||
+                znText.contains("Last injection failed", ignoreCase = true) ||
+                znText.contains("failed to connect", ignoreCase = true)
+        if (chainBroken) {
+            try {
+                execRoot("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
+            } catch (_: Throwable) {
+            }
+            // 软重启会让 framework 短暂离线，等待注入链恢复（最多 90s）。
+            var ready = false
+            for (i in 0 until 90) {
+                Thread.sleep(1000)
+                val st = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
+                val t = st.stdout + st.stderr
+                if (t.contains("inject_state:1", ignoreCase = true) &&
+                        !t.contains("zygote_states:0", ignoreCase = true) &&
+                        !t.contains("Last injection failed", ignoreCase = true)) {
+                    ready = true
+                    break
                 }
             }
+            if (!ready) throw IllegalStateException("Zygisk 注入链重建失败")
         }
 
-        // 4) 手动拉起 LSPosed daemon（成功路径的关键一步，之前"不能碰 lspd"的结论只适用于内置 Zygisk 场景）
-        execRoot("setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &", timeoutMs = 8_000)
+        // 4) 手动拉起 LSPosed daemon（成功路径的关键一步）。
+        //    【坑】execRoot 走 14444 socket，后台 setsid 子进程继承 socket 流导致阻塞/失败；
+        //    必须走 Shizuku 的 `su -c` 通道。daemon wrapper 会 segfault，但只要 lspd 进程
+        //    起来、lspctl 能读出版本即视为成功（真机 08:49 验证）。
+        val quoted = "setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &".replace("'", "'\\''")
+        runCatching { exec("su -c '$quoted'", timeoutMs = 8_000) }
         var daemonOnline = false
-        for (i in 0 until 12) {
+        for (i in 0 until 20) {
             Thread.sleep(500)
             val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
             val s = st.stdout + st.stderr
@@ -191,10 +206,8 @@ object RootEngine {
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
-        try {
-            execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
-        } catch (_: Throwable) {
-        }
+        //    同样走 Shizuku su 通道；zygote 重启瞬间 socket/adb 会断，需容错。
+        runCatching { exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000) }
 
         // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
         for (i in 0 until 60) {
