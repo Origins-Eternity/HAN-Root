@@ -1,7 +1,7 @@
 {
-  "tag": "v1.0.2",
-  "name": "HAN Root v1.0.2",
-  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.2",
-  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.2/HAN-Root-v1.0.2.apk",
-  "notes": "新增 5.10.* 内核实验兼容与日志持久化。"
+  "tag": "v1.0.5",
+  "name": "HAN Root v1.0.5",
+  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.5",
+  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.5/HAN-Root-v1.0.5.apk",
+  "notes": "新增「快速模式」开关（默认开启），启动时自动检查更新默认打开；补充 MAA-AN00 与第三个成功组合，竞态失败诊断更完整。"
 }

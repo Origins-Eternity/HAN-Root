@@ -1641,7 +1641,7 @@ class MainActivity : AppCompatActivity() {
                 flowFailed = true
                 failReason = e.message
                 appendLog("FAILED at step $step/7: ${e.message}")
-                appendLog("竞态失败属正常，重启后再试。")
+                appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请开启快速模式并附日志反馈。")
             } finally {
                 busy = false
                 releaseWakeLock()
