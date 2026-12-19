@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HAN Root dev</string>
+    <string name="app_name">HAN Root</string>
     <string name="subtitle">5.15.194 / 5.10 kernel · KernelSU one-tap</string>
 
     <string name="nav_status">Status</string>
