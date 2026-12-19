@@ -408,12 +408,11 @@ class MainActivity : AppCompatActivity() {
         }
         appendLog("Requesting Shizuku permission…")
         try {
-            if (Shizuku.shouldShowRequestPermissionRationale()) {
-                appendLog("Permission denied before, allow it in Shizuku app")
-                launchShizukuApp(installed)
-            } else {
-                Shizuku.requestPermission(reqShizuku)
-            }
+            // 直接在应用内弹出 Shizuku 授权对话框（含"始终允许"选项），不再跳转 App。
+            // 之前拒绝过（shouldShowRequestPermissionRationale=true）也继续弹框，
+            // 因为 Shizuku 授权框本身已带说明；只有服务未运行（上文 pingBinder 失败）
+            // 才需要跳转 App 启动服务。
+            Shizuku.requestPermission(reqShizuku)
         } catch (e: Throwable) {
             appendLog("Permission error: ${e.message}")
         }
