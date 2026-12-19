@@ -929,10 +929,8 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.fix_wifi_confirm_title),
             getString(R.string.fix_wifi_confirm_message)
         ) {
-            if (!shizukuReady || !lspAuthReady) {
-                openOrRequestShizuku()
-                return@showConfirmDialog
-            }
+            // 不预检 Shizuku：没 WiFi 时无线调试/Shizuku 起不来，若要求先授权会形成死锁。
+            // resetWifiStack 内部会依次走 App 直接 su / 14444 root socket（均不依赖 Shizuku/WiFi）。
             Toast.makeText(this, getString(R.string.fixing_wifi), Toast.LENGTH_SHORT).show()
             acquireWakeLock()
             thread {
@@ -944,9 +942,10 @@ class MainActivity : AppCompatActivity() {
                         appendLog("WiFi 栈已重置")
                         Toast.makeText(this, getString(R.string.fix_wifi_ok), Toast.LENGTH_SHORT).show()
                     } else {
-                        val detail = result.exceptionOrNull()?.message ?: getString(R.string.fix_wifi_failed)
+                        val detail = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                            ?: getString(R.string.fix_wifi_failed)
                         appendLog("修复 WiFi 失败: $detail")
-                        Toast.makeText(this, getString(R.string.fix_wifi_failed), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
                     }
                 }
             }
