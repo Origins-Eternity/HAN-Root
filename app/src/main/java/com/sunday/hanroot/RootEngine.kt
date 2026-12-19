@@ -47,6 +47,10 @@ object RootEngine {
     private const val KSU_FINAL = "$DEV/ksu_final.ko"
     private const val KS = "$DEV/ks_live.txt"
 
+    // 电源菜单软重启会杀掉 App 进程，无法在重启后直接跑网络恢复。
+    // 软重启前用 root 埋这个标记，App 下次进入主页时消费它并恢复网络栈。
+    private const val NET_RESET_FLAG = "$DEV/han_need_netreset"
+
     /** 设备是否满足 Shizuku 执行条件 */
     fun shizukuAvailable(): Boolean = try {
         Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -99,13 +103,30 @@ object RootEngine {
      * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
      */
     fun softReboot(): Result<Unit> = runCatching {
+        // 软重启只重建 framework，wpa_supplicant / WiFi HAL / Telephony 数据链路不重启，
+        // 会导致 WiFi 掉线、部分 app 断网、VPN 失效。App 进程会被软重启杀掉，无法自己
+        // 恢复，所以先埋一个磁盘标记，下次进入主页时消费标记并重置网络栈。
+        // 用 execRoot（socket/su）而非普通 shell，确保标记能写入 /data/local/tmp。
+        runCatching { execRoot("echo 1 > $NET_RESET_FLAG", 8_000) }
         val r = execRoot("/data/adb/ksu/bin/ksud soft-reboot", timeoutMs = 20_000)
         val text = (r.stdout + r.stderr).trim()
         if (execDenied(r) || text.contains("No such file", ignoreCase = true) ||
             text.contains("not found", ignoreCase = true)) {
+            // 软重启没真正发生，清掉刚埋的标记，避免下次无谓重置
+            runCatching { execRoot("rm -f $NET_RESET_FLAG", 8_000) }
             throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
         }
         Unit
+    }
+
+    /**
+     * 消费"软重启后需重置网络"标记。返回 true 表示本次确属软重启后首次进入，
+     * 调用方应执行 resetNetworkStack()。标记读后即删，避免重复重置。
+     */
+    fun consumeNetResetFlag(): Boolean {
+        val r = runCatching { execRoot("if [ -f $NET_RESET_FLAG ]; then rm -f $NET_RESET_FLAG; echo PENDING; fi", 8_000) }
+            .getOrNull() ?: return false
+        return (r.stdout + r.stderr).contains("PENDING", ignoreCase = true)
     }
 
     private fun issuePower(flag: String, powerctl: String) {

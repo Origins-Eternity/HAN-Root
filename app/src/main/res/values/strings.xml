@@ -70,6 +70,8 @@
     <string name="soft_restart_confirm_title">确认软重启</string>
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
+    <string name="net_restored_after_soft_reboot">网络已恢复</string>
+    <string name="vpn_reconnect_hint">如使用 VPN，请手动重连</string>
     <string name="power_action_failed">电源操作失败，请检查 Shell / Root 授权</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>

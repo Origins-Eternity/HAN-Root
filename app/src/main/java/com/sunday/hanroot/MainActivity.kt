@@ -907,10 +907,38 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!busy) showRootedState()
                 }
+                // 电源菜单软重启后：App 重启时消费标记，自动恢复网络栈。
+                // 此时 framework / wpa_supplicant 可能仍在重建，延时重试保证命令生效。
+                if (RootEngine.consumeNetResetFlag()) {
+                    restoreNetworkAfterSoftReboot()
+                }
             } else {
                 prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
                 lsposedActive = false
                 runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
+            }
+        }
+    }
+
+    /**
+     * 软重启后自动恢复网络栈。framework / wpa_supplicant / Telephony 在软重启后
+     * 需要时间重建，先延时再做深度重置；失败则再等一轮重试一次。
+     * VPN 隧道由第三方 app 持有，软重启会杀掉其进程，无法代为重连，仅提示用户。
+     */
+    private fun restoreNetworkAfterSoftReboot() {
+        thread {
+            Thread.sleep(6_000)
+            var ok = RootEngine.resetNetworkStack(includeMobileData = true, deepWifi = true).isSuccess
+            if (!ok) {
+                Thread.sleep(5_000)
+                ok = RootEngine.resetNetworkStack(includeMobileData = true, deepWifi = true).isSuccess
+            }
+            runOnUiThread {
+                if (ok) {
+                    Toast.makeText(this, getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG).show()
+                }
+                // VPN 需手动重连，与网络恢复结果无关，统一提示
+                Toast.makeText(this, getString(R.string.vpn_reconnect_hint), Toast.LENGTH_LONG).show()
             }
         }
     }
