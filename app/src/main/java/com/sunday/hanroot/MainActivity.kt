@@ -492,24 +492,46 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        // Shizuku 权限已授予，但 Shell 的 su 授权可能被撤销；不能只凭 API 状态说“已授权”。
+        // Shizuku 权限已授予，但还要确认 su 可用；区分“临时 Root 未加载”和“Shell 被拒绝”。
         thread {
-            val suOk = RootEngine.isRootedViaSu()
+            val state = RootEngine.shellSuState()
             runOnUiThread {
-                lspAuthReady = suOk
-                if (suOk) {
+                lspAuthReady = state == RootEngine.SuState.OK
+                if (lspAuthReady) {
                     appendLog(getString(R.string.shizuku_ok))
                     applyLsposedButtonState()
                     refresh()
                 } else {
-                    appendLog("Shizuku granted, but shell authorization lost")
-                    showShizukuReauthDialog()
+                    appendLog("Shizuku granted, but su state=$state")
+                    when (state) {
+                        RootEngine.SuState.NO_ROOT -> showShizukuNoRootDialog()
+                        else -> showShizukuReauthDialog()
+                    }
                 }
             }
         }
     }
 
-    /** Shell 的 su 授权失效时，在应用内弹确认框，避免误报“已授权”或直接跳转。 */
+    /** 重启/panic 后临时 Root 丢失，su 不存在：不要误导成“Shell 授权失效”，直接提示先 Root */
+    private fun showShizukuNoRootDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
+            getString(R.string.shizuku_no_root_title)
+        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.shizuku_no_root_message))
+        view.findViewById<View>(R.id.btnConfirmCancel).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnConfirmOk).apply {
+            text = getString(R.string.update_ok)
+            setOnClickListener { dialog.dismiss() }
+        }
+        dialog.show()
+    }
+
+    /** KernelSU/SukiSU 拒绝了 Shell 的 su：直接引导打开管理器授权 Shell */
     private fun showShizukuReauthDialog() {
         val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
         val dialog = Dialog(this)
@@ -520,30 +542,36 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
             getString(R.string.shizuku_reauth_title)
         setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.shizuku_reauth_message))
-        view.findViewById<Button>(R.id.btnConfirmCancel).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.btnConfirmCancel).apply {
+            text = getString(R.string.update_ok)
+            setOnClickListener { dialog.dismiss() }
+        }
         view.findViewById<Button>(R.id.btnConfirmOk).apply {
             text = getString(R.string.shizuku_reauth_action)
             setOnClickListener {
                 dialog.dismiss()
-                // Shizuku 应用权限本来就在，重复 requestPermission 没用；真正要恢复的是 Shell 的 su 授权。
-                appendLog("Rechecking Shell root authorization…")
-                thread {
-                    val suOk = runCatching { RootEngine.isRootedViaSu() }.getOrElse { false }
-                    runOnUiThread {
-                        lspAuthReady = suOk
-                        if (suOk) {
-                            appendLog(getString(R.string.shizuku_ok))
-                            applyLsposedButtonState()
-                            refresh()
-                        } else {
-                            appendLog("Shell root still not granted")
-                            showShizukuReauthDialog()
-                        }
-                    }
-                }
+                openRootManager()
             }
         }
         dialog.show()
+    }
+
+    private fun openRootManager() {
+        val candidates = arrayOf(
+            "com.sukisu.nova",
+            "com.sukisu.ultra",
+            "me.weishu.kernelsu",
+            "me.weishu.kernelsu.nova"
+        )
+        for (pkg in candidates) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                startActivity(intent)
+                return
+            }
+        }
+        appendLog("Root manager not found")
+        Toast.makeText(this, getString(R.string.root_manager_not_found), Toast.LENGTH_SHORT).show()
     }
 
     private fun launchShizukuApp(pkg: String) {

@@ -21,10 +21,13 @@
     <string name="uptime_lt1">%1$d秒</string>
     <string name="shizuku_ok">已授权</string>
     <string name="shizuku_no">未就绪（点 Shizuku 授权）</string>
-    <string name="shizuku_shell_lost">已授权（Shell Root 失效，去管理器重授权）</string>
-    <string name="shizuku_reauth_title">Shell 的 Root 授权已失效</string>
-    <string name="shizuku_reauth_message">Shizuku 对 HAN Root 的授权还在，但通过 Shizuku 调用 su 时，KernelSU / SukiSU 对 Shell（com.android.shell）的 Root 授权已失效。请打开 KernelSU / SukiSU 管理器，给 Shell 授权 Root，然后回来点“已授权，重试”。</string>
-    <string name="shizuku_reauth_action">已授权，重试</string>
+    <string name="shizuku_shell_lost">已授权（su 不可用，点此处理）</string>
+    <string name="shizuku_reauth_title">Shell 没有 Root 授权</string>
+    <string name="shizuku_reauth_message">KernelSU / SukiSU 没有给 Shell（com.android.shell）授权 Root，Shizuku 无法执行 su。请打开管理器授权 Shell，然后返回重试。</string>
+    <string name="shizuku_reauth_action">打开管理器</string>
+    <string name="shizuku_no_root_title">临时 Root 未加载</string>
+    <string name="shizuku_no_root_message">当前 su 不可用，通常是重启或内核 panic 后临时 Root 已丢失。请先回主页完成一键 Root，成功后再授权 Shizuku。</string>
+    <string name="root_manager_not_found">未找到 KernelSU / SukiSU 管理器</string>
     <string name="shizuku_dialog_title">Shizuku 授权</string>
     <string name="shizuku_dialog_message">本工具需要通过 Shizuku 以 shell 权限运行提权程序。请打开 Shizuku，授权 HAN Root 后返回重试。</string>
     <string name="shizuku_open">打开 Shizuku</string>

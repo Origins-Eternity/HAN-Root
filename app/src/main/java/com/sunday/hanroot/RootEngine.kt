@@ -155,11 +155,30 @@ object RootEngine {
         (r.stdout + r.stderr).contains("System server: connected", ignoreCase = true)
     }.getOrDefault(false)
 
+    enum class SuState { OK, NO_ROOT, DENIED, UNKNOWN }
+
+    /**
+     * 区分 Shizuku 的 su 失败原因：
+     * - NO_ROOT：su 不存在/不可访问，通常是重启或内核 panic 后临时 Root 已丢失；
+     * - DENIED：su 存在但 KernelSU/SukiSU 拒绝了 Shell；
+     * - UNKNOWN：其他错误。
+     */
+    fun shellSuState(): SuState {
+        val r = runCatching { exec("su -c id", timeoutMs = 8_000) }.getOrNull() ?: return SuState.UNKNOWN
+        val out = (r.stdout + r.stderr).trim()
+        if (r.exitCode == 0 && out.contains("uid=0(root)")) return SuState.OK
+        val lower = out.lowercase()
+        return when {
+            lower.contains("inaccessible") || lower.contains("not found") ||
+                lower.contains("no such file") -> SuState.NO_ROOT
+            lower.contains("denied") || lower.contains("not allowed") ||
+                lower.contains("rejected") || lower.contains("permission") -> SuState.DENIED
+            else -> SuState.UNKNOWN
+        }
+    }
+
     /** 修复 LSPosed 专用：仅通过 Shizuku 的 su 判定是否已获 KernelSU 授权 */
-    fun isRootedViaSu(): Boolean = runCatching {
-        val r = exec("su -c id", timeoutMs = 8_000)
-        r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
-    }.getOrDefault(false)
+    fun isRootedViaSu(): Boolean = shellSuState() == SuState.OK
 
     /**
      * 修复临时 Root 下 LSPosed 未生效。
