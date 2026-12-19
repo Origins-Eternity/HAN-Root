@@ -158,9 +158,9 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_notes_omitted">… (some details omitted; see the release page for the full notes)</string>
     <string name="row_auto_update">Check for updates on startup</string>
     <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
-    <string name="row_race_mode">Race mode</string>
-    <string name="race_mode_fast">Fast</string>
-    <string name="race_mode_full">Full</string>
+    <string name="row_race_mode">Fast mode</string>
+    <string name="race_mode_fast">On</string>
+    <string name="race_mode_full">Off</string>
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Update check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>
