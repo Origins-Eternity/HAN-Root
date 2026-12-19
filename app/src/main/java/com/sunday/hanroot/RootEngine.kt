@@ -706,6 +706,17 @@ object RootEngine {
             if (terminal.isNotEmpty()) {
                 killPwn()
                 onProgress("本轮终止：$terminal")
+                if (terminal.contains("STEP_ALL_FAILED")) {
+                    // 远程机型失败时把扫描尾部与 RACEGATE 采样带进 App 日志，便于判断卡在哪个 gate
+                    val combos = execSafe(
+                        "grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6"
+                    ).trim()
+                    val gates = execSafe(
+                        "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 10"
+                    ).trim()
+                    if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
+                    if (gates.isNotEmpty()) onProgress("阶段采样:\n$gates")
+                }
                 throw IllegalStateException(terminal)
             }
 
