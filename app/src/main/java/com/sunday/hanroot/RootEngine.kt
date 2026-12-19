@@ -712,10 +712,14 @@ object RootEngine {
                         "grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6"
                     ).trim()
                     val gates = execSafe(
-                        "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 10"
+                        "grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8"
+                    ).trim()
+                    val stages = execSafe(
+                        "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
                     ).trim()
                     if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
-                    if (gates.isNotEmpty()) onProgress("阶段采样:\n$gates")
+                    if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
+                    if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
                 }
                 throw IllegalStateException(terminal)
             }
