@@ -1035,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
         ""
     }
 
-    /** dev 构建：应用名带 dev 后缀。dev 版不接收更新提示，避免正式版发布后测试机被反复提醒。 */
+    /** dev 构建：应用名带 dev 后缀。同数字版本的正式 tag 对 dev 版也算更新。 */
     private fun isDevBuild(): Boolean = try {
         packageManager.getApplicationLabel(applicationInfo).toString().contains("dev", ignoreCase = true)
     } catch (e: Exception) {
@@ -1057,19 +1057,30 @@ class MainActivity : AppCompatActivity() {
                     if (info == null) {
                         appendLog("检查更新：无已发布版本")
                     } else {
-                        val newer = UpdateChecker.isNewer(info.tag, current)
-                        appendLog("检查更新：最新=${info.tag} 当前=v$current 有新版本=$newer")
-                        // dev 版不接收更新提示：正式版发布后测试机不应被反复提醒更新
-                        if (newer && isDevBuild()) {
-                            appendLog("dev 版：忽略更新提示（${info.tag}）")
-                        } else if (newer) {
-                            showUpdateDialog(info, current)
+                        val devBuild = isDevBuild()
+                        val hasUpdate = UpdateChecker.isUpdateAvailable(info.tag, current, devBuild)
+                        val sameVersionRelease =
+                            devBuild && !UpdateChecker.isNewer(info.tag, current) &&
+                                UpdateChecker.sameNumericVersion(info.tag, current)
+                        appendLog(
+                            "检查更新：最新=${info.tag} 当前=v$current 有新版本=$hasUpdate" +
+                                if (sameVersionRelease) "（dev→同数字版本正式版）" else ""
+                        )
+                        if (hasUpdate) {
+                            // 自动检查时同一 tag 只提示一次；手动点击检查更新始终弹卡片
+                            val seenTag = prefs.getString("dev_release_update_seen", "").orEmpty()
+                            if (silent && seenTag == info.tag) {
+                                appendLog("检查更新：${info.tag} 已提示过，静默跳过")
+                            } else {
+                                prefs.edit().putString("dev_release_update_seen", info.tag).apply()
+                                showUpdateDialog(info, current)
+                            }
+                        } else if (!silent) {
+                            // info 为 null 表示尚未发布更新，同样视为已是最新版本
+                            showLatestDialog(current)
                         }
                     }
-                    if (!silent && (info == null || !UpdateChecker.isNewer(info.tag, current))) {
-                        // info 为 null 表示尚未发布更新，同样视为已是最新版本
-                        showLatestDialog(current)
-                    }
+                    if (!silent && info == null) showLatestDialog(current)
                 }.onFailure { e ->
                     appendLog("检查更新失败：${e.message}")
                     if (!silent) {

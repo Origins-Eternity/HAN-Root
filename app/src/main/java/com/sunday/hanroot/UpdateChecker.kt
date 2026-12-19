@@ -113,6 +113,23 @@ object UpdateChecker {
         return false
     }
 
+    /**
+     * dev 构建与正式版可能共用同一个数字版本（例如 dev 1.0.5 与 release v1.0.5）。
+     * 这种情况下普通 isNewer 会返回 false，测试机就收不到正式版发布提示。
+     * 因此 dev 版把“数字版本相同”的正式 tag 也视为可更新；
+     * 正式版之间仍保持原有逻辑，只有更高版本才提示。
+     */
+    fun isUpdateAvailable(latestTag: String, currentVersion: String, devBuild: Boolean): Boolean {
+        if (isNewer(latestTag, currentVersion)) return true
+        return devBuild && sameNumericVersion(latestTag, currentVersion)
+    }
+
+    fun sameNumericVersion(latestTag: String, currentVersion: String): Boolean {
+        val a = versionParts(latestTag)
+        val b = versionParts(currentVersion)
+        return a.isNotEmpty() && a == b
+    }
+
     private fun versionParts(v: String): List<Int> =
         v.trim().removePrefix("v").removePrefix("V")
             .split(Regex("[^0-9]+"))
