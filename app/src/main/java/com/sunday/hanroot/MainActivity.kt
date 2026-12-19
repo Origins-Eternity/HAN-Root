@@ -86,7 +86,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var valModel: TextView
     private lateinit var valSystem: TextView
     private lateinit var valKernel: TextView
+    private lateinit var rowCompat: View
     private lateinit var valCompat: TextView
+    private lateinit var compatChevron: View
     private lateinit var valUptime: TextView
     private lateinit var btnPower: View
 
@@ -225,7 +227,9 @@ class MainActivity : AppCompatActivity() {
         valModel = findViewById(R.id.valModel)
         valSystem = findViewById(R.id.valSystem)
         valKernel = findViewById(R.id.valKernel)
+        rowCompat = findViewById(R.id.rowCompat)
         valCompat = findViewById(R.id.valCompat)
+        compatChevron = findViewById(R.id.compatChevron)
         valUptime = findViewById(R.id.valUptime)
         btnPower = findViewById(R.id.btnPower)
 
@@ -267,6 +271,7 @@ class MainActivity : AppCompatActivity() {
             openOrRequestShizuku()
         }
         btnPower.setOnClickListener { showPowerPopup(it) }
+        rowCompat.setOnClickListener { showCompatMenu(it) }
 
         // 主操作
         btnStart.setOnClickListener {
@@ -944,6 +949,40 @@ class MainActivity : AppCompatActivity() {
             onConfirm()
         }
         dialog.show()
+    }
+
+    /** 内核兼容下拉：列出所有兼容内核，只允许选择当前内核 */
+    private fun showCompatMenu(anchor: View) {
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_compat, null, false)
+        val d = resources.displayMetrics.density
+        val popup = PopupWindow(view, (210 * d).toInt(), WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+
+        val current = RootEngine.deviceInfo().kernelMode
+        val items = listOf(
+            Triple(view.findViewById<TextView>(R.id.optCompat194), RootEngine.KernelMode.TARGET_515194, R.string.compat_ok),
+            Triple(view.findViewById<TextView>(R.id.optCompat180), RootEngine.KernelMode.TARGET_515180, R.string.compat_ok_515180),
+            Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510)
+        )
+        items.forEach { (tv, mode, labelRes) ->
+            val enabled = mode == current
+            tv.text = if (enabled) "✓ ${getString(labelRes)}" else getString(labelRes)
+            tv.setTextColor(ContextCompat.getColor(this, if (enabled) R.color.text_primary else R.color.text_hint))
+            tv.isEnabled = enabled
+            tv.isClickable = enabled
+            tv.isFocusable = enabled
+            if (enabled) {
+                tv.setOnClickListener {
+                    popup.dismiss()
+                    Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        optionsPopup = popup
+        popup.showAsDropDown(anchor, 0, 4)
     }
 
     /** 右上角电源菜单：关机 / 重启 / 软重启 */

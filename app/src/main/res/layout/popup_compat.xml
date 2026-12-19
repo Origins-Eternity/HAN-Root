@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card"
+    android:padding="8dp"
+    android:layout_width="210dp"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/compatMenuTitle"
+        android:text="@string/compat_menu_title"
+        android:textSize="12sp"
+        android:textColor="@color/text_hint"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="10dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/card_stroke" />
+
+    <TextView
+        android:id="@+id/optCompat194"
+        android:text="@string/compat_ok"
+        android:textSize="13sp"
+        android:textColor="@color/text_hint"
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/card_stroke" />
+
+    <TextView
+        android:id="@+id/optCompat180"
+        android:text="@string/compat_ok_515180"
+        android:textSize="13sp"
+        android:textColor="@color/text_hint"
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/card_stroke" />
+
+    <TextView
+        android:id="@+id/optCompat510"
+        android:text="@string/compat_ok_510"
+        android:textSize="13sp"
+        android:textColor="@color/text_hint"
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+</LinearLayout>
