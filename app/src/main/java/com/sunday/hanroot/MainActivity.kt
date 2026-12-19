@@ -403,6 +403,8 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setDimAmount(0.65f)
         dialog.setCanceledOnTouchOutside(false)
+        // 首行缩进，与页面其他弹窗文案风格一致
+        setDialogText(view.findViewById(R.id.freeDialogMessage), getString(R.string.free_notice_content))
         val dismiss: () -> Unit = {
             prefs.edit().putBoolean("free_notice_shown", true).apply()
             dialog.dismiss()

@@ -180,7 +180,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <!-- Free / anti-resale notice -->
     <string name="about_section_free">Free software notice</string>
     <string name="free_notice_title">Free software notice</string>
-    <string name="free_notice_content">HAN Root is free and open-source. No fees or resale are authorized.\n\nOnly published on Coolapk and GitHub (Origins-Eternity/HAN-Root). No license keys or paid unlocks. If you paid, request a refund and report the seller.</string>
+    <string name="free_notice_content">HAN Root is free and open-source. No fees or resale are authorized.\n\nOnly published on Coolapk Community and GitHub (Origins-Eternity/HAN-Root). No license keys or paid unlocks. If you paid, request a refund and report the seller.\n\nIf you spot any resale, please report it to me.</string>
     <string name="free_notice_ok">Got it</string>
     <string name="free_notice_no_more">Don\'t show again</string>
 
