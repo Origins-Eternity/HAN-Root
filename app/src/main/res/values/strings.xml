@@ -185,9 +185,9 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="browser_not_found">未找到浏览器，无法打开链接</string>
 
     <!-- 免费/反倒卖声明 -->
-    <string name="about_section_free">免费声明 · 谨防倒卖</string>
-    <string name="free_notice_title">免费声明 · 谨防倒卖</string>
-    <string name="free_notice_content">HAN Root 完全免费开源，从未授权任何收费或倒卖。\n\n本软件仅在酷安社区和 GitHub（Origins-Eternity/HAN-Root）发布，无任何授权码或付费解锁。若你付费下载，请退款并举报卖家。\n\n如发现倒卖行为，欢迎向我举报（QQ群 1134183017）。</string>
+    <string name="about_section_free">谨防倒卖</string>
+    <string name="free_notice_title">谨防倒卖</string>
+    <string name="free_notice_content">HAN Root 完全免费开源，从未授权任何收费或倒卖。\n\n本软件仅在酷安社区和 GitHub（Origins-Eternity/HAN-Root）发布，无任何授权码或付费解锁。若你付费下载，请退款并举报卖家。\n\n如发现倒卖行为，欢迎向我举报（组织 1134183017）。</string>
     <string name="free_notice_ok">知道了</string>
     <string name="free_notice_no_more">不再提示</string>
 
