@@ -298,27 +298,52 @@ object RootEngine {
         //    且能把注入链恢复成 zygote_states:2 / inject_state:1。
         val zn = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
         val znText = zn.stdout + zn.stderr
+        val znExited = znText.contains("User requested to exit", ignoreCase = true) ||
+                znText.contains("failed to connect", ignoreCase = true) ||
+                znText.contains("not running", ignoreCase = true)
         val chainBroken = znText.contains("inject_state:1", ignoreCase = true).not() ||
                 znText.contains("zygote_states:0", ignoreCase = true) ||
                 znText.contains("Last injection failed", ignoreCase = true) ||
-                znText.contains("failed to connect", ignoreCase = true)
+                znExited
         if (chainBroken) {
-            frameworkRestarted = true
-            try {
-                execSu("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
-            } catch (_: Throwable) {
-            }
-            // 软重启会让 framework 短暂离线，等待注入链恢复（最多 90s）。
             var ready = false
-            for (i in 0 until 90) {
-                Thread.sleep(1000)
-                val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
-                val t = st.stdout + st.stderr
-                if (t.contains("inject_state:1", ignoreCase = true) &&
+            // Zygisk Next 界面显示 "User requested to exit!" 时 zygiskd 已退出。
+            // 先手动拉起 daemon，避免每次都要走 soft-reboot（有些环境 soft-reboot 不会重新拉起它）。
+            if (znExited) {
+                val startZn = "cd /data/adb/modules/zygisksu && " +
+                        "setsid ./bin/zygiskd daemon >/data/adb/zygisksu_daemon.log 2>&1 < /dev/null &"
+                val quotedStart = startZn.replace("'", "'\\''")
+                runCatching { exec("su -c '$quotedStart'", timeoutMs = 8_000) }
+                for (i in 0 until 12) {
+                    Thread.sleep(500)
+                    val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
+                    val t = st.stdout + st.stderr
+                    if (t.contains("inject_state:1", ignoreCase = true) &&
                         !t.contains("zygote_states:0", ignoreCase = true) &&
-                        !t.contains("Last injection failed", ignoreCase = true)) {
-                    ready = true
-                    break
+                        !t.contains("Last injection failed", ignoreCase = true) &&
+                        !t.contains("User requested to exit", ignoreCase = true)) {
+                        ready = true
+                        break
+                    }
+                }
+            }
+            if (!ready) {
+                frameworkRestarted = true
+                try {
+                    execSu("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
+                } catch (_: Throwable) {
+                }
+                // 软重启会让 framework 短暂离线，等待注入链恢复（最多 90s）。
+                for (i in 0 until 90) {
+                    Thread.sleep(1000)
+                    val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
+                    val t = st.stdout + st.stderr
+                    if (t.contains("inject_state:1", ignoreCase = true) &&
+                            !t.contains("zygote_states:0", ignoreCase = true) &&
+                            !t.contains("Last injection failed", ignoreCase = true)) {
+                        ready = true
+                        break
+                    }
                 }
             }
             if (!ready) throw IllegalStateException("Zygisk 注入链重建失败")
