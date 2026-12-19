@@ -921,20 +921,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 软重启后自动恢复网络栈。framework / wpa_supplicant / Telephony 在软重启后
-     * 需要时间重建，先延时再做深度重置；失败则再等一轮重试一次。
+     * 软重启后自动恢复网络栈。
+     * 【坑】软重启后 framework 反复重建，App 进程被反复拉起又杀死——实测标记被消费
+     * 9 次，但跑在 App 线程里的 Thread.sleep(6000) 一次都没走完（0 条 svc 命令）。
+     * 所以改为把带内部延时的恢复脚本交给 root 后台进程（setsid），不依赖 App 存活。
      * VPN 隧道由第三方 app 持有，软重启会杀掉其进程，无法代为重连，仅提示用户。
      */
     private fun restoreNetworkAfterSoftReboot() {
         thread {
-            Thread.sleep(6_000)
-            var ok = RootEngine.resetNetworkStack(includeMobileData = true, deepWifi = true).isSuccess
-            if (!ok) {
-                Thread.sleep(5_000)
-                ok = RootEngine.resetNetworkStack(includeMobileData = true, deepWifi = true).isSuccess
-            }
+            val scheduled = RootEngine.scheduleNetworkRestore()
             runOnUiThread {
-                if (ok) {
+                if (scheduled) {
                     Toast.makeText(this, getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG).show()
                 }
                 // VPN 需手动重连，与网络恢复结果无关，统一提示

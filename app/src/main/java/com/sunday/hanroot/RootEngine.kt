@@ -120,13 +120,38 @@ object RootEngine {
     }
 
     /**
-     * 消费"软重启后需重置网络"标记。返回 true 表示本次确属软重启后首次进入，
-     * 调用方应执行 resetNetworkStack()。标记读后即删，避免重复重置。
+     * 消费"软重启后需重置网络"标记。返回 true 表示本次确属软重启后首次进入。
+     * 注意：只删标记，不在这里延时——软重启后 framework 反复重建，App 进程随时被杀，
+     * 依赖 App 存活的延时线程从来走不完（实测 9 次消费标记却 0 次 svc 命令）。
      */
     fun consumeNetResetFlag(): Boolean {
         val r = runCatching { execRoot("if [ -f $NET_RESET_FLAG ]; then rm -f $NET_RESET_FLAG; echo PENDING; fi", 8_000) }
             .getOrNull() ?: return false
         return (r.stdout + r.stderr).contains("PENDING", ignoreCase = true)
+    }
+
+    /**
+     * 把网络恢复安排成一个脱离 App 进程的 root 后台脚本。
+     * 软重启后 App 会被反复杀死，任何跑在 App 线程里的延时都不可靠；这里通过
+     * 14444 root socket 提交一个 setsid 脚本，脚本自己 sleep 等 framework 稳定后执行
+     * svc 重置，完全不依赖 App 存活。脚本执行结果写入标记文件供日志核对。
+     */
+    fun scheduleNetworkRestore(): Boolean {
+        val resultFlag = "$DEV/han_netreset_result"
+        val script = "setsid sh -c '" +
+                "echo SCHEDULED > $resultFlag; " +
+                "sleep 10; " +
+                "echo RUNNING > $resultFlag; " +
+                "svc wifi disable 2>&1; svc data disable 2>&1; " +
+                "sleep 2; " +
+                "setprop ctl.stop wpa_supplicant 2>&1; " +
+                "sleep 1; " +
+                "svc wifi enable 2>&1; svc data enable 2>&1; " +
+                "sleep 3; " +
+                "echo WIFI_ON=\$(settings get global wifi_on) > $resultFlag" +
+                "' >/dev/null 2>&1 < /dev/null &"
+        val r = runCatching { execRootSocket(script, 8_000) }.getOrNull() ?: return false
+        return !execDenied(r)
     }
 
     private fun issuePower(flag: String, powerctl: String) {
