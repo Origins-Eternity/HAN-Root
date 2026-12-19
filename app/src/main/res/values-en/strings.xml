@@ -19,6 +19,10 @@
     <string name="uptime_lt1">%1$ds</string>
     <string name="shizuku_ok">Authorized</string>
     <string name="shizuku_no">Not ready (tap Shizuku)</string>
+    <string name="shizuku_shell_lost">Authorized (shell access lost, tap to reauthorize)</string>
+    <string name="shizuku_reauth_title">Reauthorize Shizuku</string>
+    <string name="shizuku_reauth_message">Shizuku is still authorized, but shell root access was lost. Grant Shell again in KernelSU / SukiSU, then tap "Reauthorize".</string>
+    <string name="shizuku_reauth_action">Reauthorize</string>
     <string name="shizuku_dialog_title">Shizuku authorization</string>
     <string name="shizuku_dialog_message">HAN Root needs Shizuku to run the exploit as shell. Open Shizuku, authorize HAN Root, then come back and retry.</string>
     <string name="shizuku_open">Open Shizuku</string>
@@ -37,6 +41,7 @@
     <string name="btn_rooted">Rooted</string>
     <string name="btn_fix_lsposed">Fix LSPosed</string>
     <string name="lsposed_need_root">Acquire temporary root first</string>
+    <string name="lsposed_need_shizuku">Grant Shizuku first</string>
     <string name="lsposed_fixing">Fixing…</string>
     <string name="lsposed_fix_ok">Fixed, restarting UI</string>
     <string name="lsposed_fix_failed">Fix failed: %1$s</string>

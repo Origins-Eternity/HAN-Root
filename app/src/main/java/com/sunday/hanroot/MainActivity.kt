@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private var shimmerAnim: ValueAnimator? = null
     @Volatile private var flowFailed = false
     @Volatile private var shizukuReady = false
+    // Shizuku 应用授权 + Shell 的 su 授权都可用，才算 LSP 修复链路就绪。
+    @Volatile private var lspAuthReady = false
     @Volatile private var failReason: String? = null
     @Volatile private var rootDone = false
     @Volatile private var lsposedActive = false
@@ -159,6 +161,7 @@ class MainActivity : AppCompatActivity() {
                 refresh()
             } else {
                 appendLog("Shizuku denied")
+                refresh()
             }
         }
     }
@@ -238,8 +241,8 @@ class MainActivity : AppCompatActivity() {
         }
         btnFixLsposed.setOnClickListener {
             if (busy) return@setOnClickListener
-            // 修复按钮走 Shizuku 的 su 通道；授权失效时弹窗引导重新授权
-            if (!RootEngine.shizukuAvailable()) {
+            // 修复按钮走 Shizuku 的 su 通道；Shizuku 或 Shell 授权失效都先引导授权
+            if (!shizukuReady || !lspAuthReady) {
                 openOrRequestShizuku()
                 return@setOnClickListener
             }
@@ -247,8 +250,10 @@ class MainActivity : AppCompatActivity() {
             thread {
                 if (!RootEngine.isRootedViaSu()) {
                     runOnUiThread {
+                        lspAuthReady = false
                         btnFixLsposed.isEnabled = true
-                        // Shell 的 su 授权被撤销：弹 Shizuku 原生授权框重新授权
+                        applyLsposedButtonState()
+                        // Shell 的 su 授权被撤销：弹确认框引导重新授权
                         openOrRequestShizuku()
                     }
                     return@thread
@@ -338,6 +343,8 @@ class MainActivity : AppCompatActivity() {
         resumeAnimations()
         updateUptimeOnly()
         checkRootState()
+        // 从 Shizuku / 授权管理器返回后，主动重算授权与 LSP 按钮状态
+        refresh()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -402,21 +409,57 @@ class MainActivity : AppCompatActivity() {
             launchShizukuApp(installed)
             return
         }
-        // 服务在运行时，一律在应用内弹 Shizuku 原生授权框（含"始终允许"选项），不再跳转 App。
-        // 已授权时 Shizuku 通常直接回调、不弹框——这是正常表现，不跳转。
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            appendLog(getString(R.string.shizuku_ok))
-            refresh()
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            // 应用尚未获得 Shizuku 权限：直接弹原生授权框（含“始终允许”）
+            appendLog("Requesting Shizuku permission…")
+            try {
+                Shizuku.requestPermission(reqShizuku)
+            } catch (e: Throwable) {
+                appendLog("Permission error: ${e.message}")
+            }
             return
         }
-        appendLog("Requesting Shizuku permission…")
-        try {
-            // 之前拒绝过（shouldShowRequestPermissionRationale=true）也继续弹框，
-            // 因为 Shizuku 授权框本身已带说明。
-            Shizuku.requestPermission(reqShizuku)
-        } catch (e: Throwable) {
-            appendLog("Permission error: ${e.message}")
+        // Shizuku 权限已授予，但 Shell 的 su 授权可能被撤销；不能只凭 API 状态说“已授权”。
+        thread {
+            val suOk = RootEngine.isRootedViaSu()
+            runOnUiThread {
+                lspAuthReady = suOk
+                if (suOk) {
+                    appendLog(getString(R.string.shizuku_ok))
+                    applyLsposedButtonState()
+                    refresh()
+                } else {
+                    appendLog("Shizuku granted, but shell authorization lost")
+                    showShizukuReauthDialog()
+                }
+            }
         }
+    }
+
+    /** Shell 的 su 授权失效时，在应用内弹确认框，避免误报“已授权”或直接跳转。 */
+    private fun showShizukuReauthDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
+            getString(R.string.shizuku_reauth_title)
+        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.shizuku_reauth_message))
+        view.findViewById<Button>(R.id.btnConfirmCancel).setOnClickListener { dialog.dismiss() }
+        view.findViewById<Button>(R.id.btnConfirmOk).apply {
+            text = getString(R.string.shizuku_reauth_action)
+            setOnClickListener {
+                dialog.dismiss()
+                appendLog("Requesting Shizuku permission again…")
+                try { Shizuku.requestPermission(reqShizuku) } catch (e: Throwable) {
+                    appendLog("Permission error: ${e.message}")
+                }
+                refresh()
+            }
+        }
+        dialog.show()
     }
 
     private fun launchShizukuApp(pkg: String) {
@@ -435,17 +478,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         thread {
-            val available = RootEngine.shizukuAvailable()
+            val apiReady = RootEngine.shizukuAvailable()
+            // 只有 Shizuku 应用权限 + Shell 的 su 权限都可用，LSP 修复链路才真的就绪。
+            val shellReady = apiReady && RootEngine.isRootedViaSu()
             val info = RootEngine.deviceInfo()
             // 同一开机周期内已修复过则直接视为就绪，否则实时检测
             if (!lsposedActive && (rootDone || RootEngine.isRooted())) {
                 lsposedActive = RootEngine.lsposedActive()
                 if (lsposedActive) markLspDone()
             }
-            shizukuReady = available
+            shizukuReady = apiReady
+            lspAuthReady = shellReady
             runOnUiThread {
                 // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
-                valShizuku.text = getString(if (available) R.string.shizuku_ok else R.string.shizuku_no)
+                valShizuku.text = getString(
+                    when {
+                        !apiReady -> R.string.shizuku_no
+                        rootDone && !shellReady -> R.string.shizuku_shell_lost
+                        else -> R.string.shizuku_ok
+                    }
+                )
                 applyRootButtonState()
                 applyLsposedButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
@@ -1074,22 +1126,49 @@ class MainActivity : AppCompatActivity() {
         shimmerView.translationX = 0f
     }
 
-    /** LSPosed 已就绪时禁用修复按钮，避免重复点击 */
+    /** LSPosed 按钮状态：Shizuku/Shell 授权 > 就绪 > 未 Root > 可修复 */
     private fun applyLsposedButtonState() {
-        if (lsposedActive) {
-            btnFixLsposed.apply {
-                isEnabled = false
-                text = getString(R.string.lsposed_ready)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+        when {
+            !shizukuReady -> {
+                btnFixLsposed.apply {
+                    isEnabled = true
+                    text = getString(R.string.lsposed_need_shizuku)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+                }
             }
-        } else {
-            // 与主 Root 按钮正常态完全一致：蓝色实心 + primary_text
-            btnFixLsposed.apply {
-                isEnabled = true
-                text = getString(R.string.btn_fix_lsposed)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+            lsposedActive -> {
+                btnFixLsposed.apply {
+                    isEnabled = false
+                    text = getString(R.string.lsposed_ready)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+                }
+            }
+            !rootDone -> {
+                btnFixLsposed.apply {
+                    isEnabled = false
+                    text = getString(R.string.lsposed_need_root)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+                }
+            }
+            !lspAuthReady -> {
+                btnFixLsposed.apply {
+                    isEnabled = true
+                    text = getString(R.string.lsposed_need_shizuku)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+                }
+            }
+            else -> {
+                // 与主 Root 按钮正常态完全一致：蓝色实心 + primary_text
+                btnFixLsposed.apply {
+                    isEnabled = true
+                    text = getString(R.string.btn_fix_lsposed)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+                }
             }
         }
     }

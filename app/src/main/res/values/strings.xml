@@ -21,6 +21,10 @@
     <string name="uptime_lt1">%1$d秒</string>
     <string name="shizuku_ok">已授权</string>
     <string name="shizuku_no">未就绪（点 Shizuku 授权）</string>
+    <string name="shizuku_shell_lost">已授权（Shell 权限失效，点此重授权）</string>
+    <string name="shizuku_reauth_title">重新授权 Shizuku</string>
+    <string name="shizuku_reauth_message">Shizuku 授权仍在，但 Shell 的 Root 权限已失效。请在 KernelSU / SukiSU 管理器中重新授权 Shell，然后点“重新授权”。</string>
+    <string name="shizuku_reauth_action">重新授权</string>
     <string name="shizuku_dialog_title">Shizuku 授权</string>
     <string name="shizuku_dialog_message">本工具需要通过 Shizuku 以 shell 权限运行提权程序。请打开 Shizuku，授权 HAN Root 后返回重试。</string>
     <string name="shizuku_open">打开 Shizuku</string>
@@ -39,6 +43,7 @@
     <string name="btn_rooted">已 Root</string>
     <string name="btn_fix_lsposed">修复 LSPosed</string>
     <string name="lsposed_need_root">请先获取临时 Root</string>
+    <string name="lsposed_need_shizuku">请先获取 Shizuku 授权</string>
     <string name="lsposed_fixing">正在修复…</string>
     <string name="lsposed_fix_ok">已修复，正在重启界面</string>
     <string name="lsposed_fix_failed">修复失败：%1$s</string>
