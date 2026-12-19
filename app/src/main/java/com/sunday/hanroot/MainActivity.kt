@@ -594,10 +594,19 @@ class MainActivity : AppCompatActivity() {
             // 只有 Shizuku 应用权限 + Shell 的 su 权限都可用，LSP 修复链路才真的就绪。
             val shellReady = apiReady && RootEngine.isRootedViaSu()
             val info = RootEngine.deviceInfo()
-            // 同一开机周期内已修复过则直接视为就绪，否则实时检测
-            if (!lsposedActive && (rootDone || RootEngine.isRooted())) {
-                lsposedActive = RootEngine.lsposedActive()
-                if (lsposedActive) markLspDone()
+            // LSPosed 状态必须实时检测：软重启 boot_id 不变，但 LSP 可能已经掉线，
+            // 不能用 lsp_done 缓存直接判定“已就绪”，否则修复按钮会永久禁用。
+            if (shellReady) {
+                val active = RootEngine.lsposedActive()
+                lsposedActive = active
+                if (active) {
+                    markLspDone()
+                } else {
+                    prefs.edit().putBoolean("lsp_done", false).apply()
+                }
+            } else {
+                // 无法探测时先清掉旧状态，避免软重启后误显示“LSPosed 已就绪”
+                lsposedActive = false
             }
             shizukuReady = apiReady
             lspAuthReady = shellReady
@@ -855,16 +864,6 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /**
-     * LSPosed 修复态是否仍处于同一开机周期。
-     * 用 boot_id 判定：完整重启会变，软重启不变。
-     * 旧的 uptime/elapsed 比较在完整重启后经过相同时间会再次满足阈值，会误判。
-     */
-    private fun lspDoneThisBoot(bootId: String?): Boolean {
-        if (bootId == null) return false
-        return prefs.getBoolean("lsp_done", false) && bootId == prefs.getString("lsp_done_boot", null)
-    }
-
     private fun markLspDone() {
         lsposedActive = true
         prefs.edit()
@@ -881,12 +880,6 @@ class MainActivity : AppCompatActivity() {
             val storedBoot = prefs.getString("root_done_boot", null)
             // boot_id 一致才说明仍是同一次开机；完整重启后必然为 false
             val sameBoot = bootId != null && flagged && bootId == storedBoot
-
-            // 恢复本开机周期内已修复的 LSPosed 状态
-            if (sameBoot && lspDoneThisBoot(bootId)) {
-                lsposedActive = true
-                runOnUiThread { applyLsposedButtonState() }
-            }
 
             // sameBoot 只覆盖软重启瞬间 root shell 尚未恢复的窗口；
             // 完整重启后 boot_id 变化，实际检测失败就回到未 Root，不再假报已 Root。
