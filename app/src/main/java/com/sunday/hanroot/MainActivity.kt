@@ -1534,6 +1534,8 @@ class MainActivity : AppCompatActivity() {
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
         appendLog("START")
+        appendLog("Model: ${info.model} | Board: ${android.os.Build.BOARD}")
+        appendLog("System: ${info.systemVersion} (SDK ${android.os.Build.VERSION.SDK_INT})")
         appendLog("Kernel: ${info.kernel}")
         appendLog("Uptime: ${info.uptimeSec}s | Battery: ${batteryLevel()}%")
 
