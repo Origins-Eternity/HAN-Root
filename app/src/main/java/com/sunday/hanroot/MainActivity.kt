@@ -1544,6 +1544,12 @@ class MainActivity : AppCompatActivity() {
         var step = 0
         thread {
             try {
+                // 启动自检：打印完整设备信息 + 门1(网络栈/端口)诊断，便于失败后直接分析。
+                // 放在最前面，任何后续步骤失败都能拿到这份基线。
+                appendLog("=== BOOT DIAGNOSTICS ===")
+                RootEngine.dumpBootDiagnostics().lineSequence().forEach { appendLog(it) }
+                appendLog("=== END DIAGNOSTICS ===")
+
                 step = 1
                 setPhase(0)
                 appendLog("[1/7] 释放内置文件")
