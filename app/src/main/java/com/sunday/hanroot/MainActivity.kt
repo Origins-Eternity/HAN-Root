@@ -509,11 +509,22 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.shizuku_reauth_action)
             setOnClickListener {
                 dialog.dismiss()
-                appendLog("Requesting Shizuku permission again…")
-                try { Shizuku.requestPermission(reqShizuku) } catch (e: Throwable) {
-                    appendLog("Permission error: ${e.message}")
+                // Shizuku 应用权限本来就在，重复 requestPermission 没用；真正要恢复的是 Shell 的 su 授权。
+                appendLog("Rechecking Shell root authorization…")
+                thread {
+                    val suOk = runCatching { RootEngine.isRootedViaSu() }.getOrElse { false }
+                    runOnUiThread {
+                        lspAuthReady = suOk
+                        if (suOk) {
+                            appendLog(getString(R.string.shizuku_ok))
+                            applyLsposedButtonState()
+                            refresh()
+                        } else {
+                            appendLog("Shell root still not granted")
+                            showShizukuReauthDialog()
+                        }
+                    }
                 }
-                refresh()
             }
         }
         dialog.show()
@@ -933,7 +944,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.fix_wifi_confirm_message)
         ) {
             // 不预检 Shizuku：没 WiFi 时无线调试/Shizuku 起不来，若要求先授权会形成死锁。
-            // resetWifiStack 内部会依次走 App 直接 su / 14444 root socket（均不依赖 Shizuku/WiFi）。
+            // resetWifiStack 只重置 WiFi，不动移动数据；内部依次走 14444 socket / 本地 su / Shizuku。
             Toast.makeText(this, getString(R.string.fixing_wifi), Toast.LENGTH_SHORT).show()
             acquireWakeLock()
             thread {
@@ -942,7 +953,7 @@ class MainActivity : AppCompatActivity() {
                 releaseWakeLock()
                 runOnUiThread {
                     if (result.isSuccess) {
-                        appendLog("网络栈已重置（WiFi + 移动数据）")
+                        appendLog("WiFi 已深度重置，并确认开关已开启")
                         Toast.makeText(this, getString(R.string.fix_wifi_ok), Toast.LENGTH_SHORT).show()
                     } else {
                         val detail = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }

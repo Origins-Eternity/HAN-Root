@@ -195,7 +195,10 @@ object RootEngine {
         // 状态机不同步，WiFi 开关会点了没反应/自动弹回（移动数据正常）。
         var frameworkRestarted = false
         fun okWithWifi(): String {
-            if (frameworkRestarted) runCatching { resetWifiStack() }
+            // LSP 修复后的自动重置仍保留移动数据（M5p 反馈过流量也断），并启用深度 WiFi 重置
+            if (frameworkRestarted) {
+                runCatching { resetNetworkStack(includeMobileData = true, deepWifi = true) }
+            }
             return "OK"
         }
 
@@ -299,38 +302,102 @@ object RootEngine {
     }
 
     /**
-     * 重置网络栈（WiFi + 移动数据）：软重启（ksud soft-reboot / zygote restart）只重建
-     * framework，不重启 wpa_supplicant / WiFi HAL / Telephony 数据链路，导致 WifiService、
-     * ConnectivityService 与底层状态机不同步。表现：
-     *  - WiFi 开关点了没反应/弹回；
-     *  - 移动数据开关是开的但连不上（M5p 反馈，装完 LSP 后出现）。
-     * 走 su 对 WiFi 和数据各做一次完整 disable → 等待 → enable，让状态机重新初始化。
-     * 带容错，失败不影响调用方主流程。
+     * 重置网络栈：软重启（ksud soft-reboot / zygote restart）只重建 framework，不重启
+     * wpa_supplicant / WiFi HAL / Telephony 数据链路，导致 WifiService、ConnectivityService
+     * 与底层状态机不同步。表现：WiFi 开关点了没反应/弹回，或移动数据开关开着却连不上。
+     *
+     * 【为什么旧版无效】旧脚本把所有 svc 输出重定向到 /dev/null，只靠末尾 echo 判断成功；
+     * 14444 socket 通道里 svc 就算失败也会被吞掉，日志只看到 NETWORK_RESET_DONE，
+     * 实际 WiFi 根本没打开。现在改为：保留命令输出、深度模式停 wpa_supplicant、
+     * 必要时短暂切换飞行模式重置 framework，并最终校验 settings global wifi_on==1。
      */
-    fun resetNetworkStack(): Result<Unit> = runCatching {
-        val script = "svc wifi disable >/dev/null 2>&1; " +
-                "svc data disable >/dev/null 2>&1; " +
+    fun resetNetworkStack(
+        includeMobileData: Boolean = true,
+        deepWifi: Boolean = false
+    ): Result<Unit> = runCatching {
+        val dataDisable = if (includeMobileData) "svc data disable >/dev/null 2>&1; " else ""
+        val dataEnable = if (includeMobileData) "svc data enable >/dev/null 2>&1; " else ""
+
+        // 深度模式：先停掉 supplicant，再让 WifiService 重新拉起它。
+        val stopSupplicant = if (deepWifi) {
+            "echo WIFI_SUPPLICANT_BEFORE=${'$'}(getprop init.svc.wpa_supplicant 2>/dev/null); " +
+                    "setprop ctl.stop wpa_supplicant >/dev/null 2>&1; " +
+                    "sleep 1; "
+        } else ""
+
+        // WiFi 仍关时，短暂切飞行模式再恢复原状态，强制 framework 重建 WiFi 状态机。
+        // 只在深度模式启用；会先记录原值，结束后恢复，不会把用户留在飞行模式。
+        val stage2 = if (deepWifi) {
+            "if [ \"${'$'}(settings get global wifi_on 2>/dev/null)\" != \"1\" ]; then " +
+                    "echo WIFI_STAGE2_AIRPLANE=1; " +
+                    "AIRPLANE_BEFORE=${'$'}(settings get global airplane_mode_on 2>/dev/null); " +
+                    "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
+                    "sleep 2; " +
+                    "if [ \"${'$'}AIRPLANE_BEFORE\" = \"1\" ]; then " +
+                    "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
+                    "else " +
+                    "cmd connectivity airplane-mode disable 2>&1 || { settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1; }; " +
+                    "fi; " +
+                    "sleep 2; " +
+                    "svc wifi enable 2>&1; " +
+                    "sleep 2; " +
+                    "fi; "
+        } else ""
+
+        val script = "echo WIFI_BEFORE=${'$'}(settings get global wifi_on 2>/dev/null); " +
+                "svc wifi disable 2>&1; " +
+                dataDisable +
                 "sleep 2; " +
-                "svc wifi enable >/dev/null 2>&1; " +
-                "svc data enable >/dev/null 2>&1; " +
+                stopSupplicant +
+                "svc wifi enable 2>&1; " +
+                dataEnable +
+                "sleep 2; " +
+                stage2 +
+                "echo WIFI_AFTER=${'$'}(settings get global wifi_on 2>/dev/null); " +
+                "cmd wifi status 2>&1 | head -n 5; " +
                 "echo NETWORK_RESET_DONE"
-        // 【关键】不能只走 Shizuku：WiFi 一关，无线调试(ADB over WiFi)断开，Shizuku 服务可能起不来，
-        // 而修复网络恰恰发生在没网时 —— 形成死锁。这里优先用不依赖 Shizuku/WiFi 的本地通道，
-        // Shizuku 只作为兜底。任一通道拿到回显即算成功。
-        // 通道1：14444 root shell（本地回环，root_payload 常驻时最可靠、无授权弹窗）
-        val socket = runCatching { execRootSocket(script, 20_000) }.getOrNull()
-        if (socket != null && (socket.stdout + socket.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
-        // 通道2：App 直接 su（本地 fork，需 App 已在 KernelSU/SukiSU 授权列表）
-        val local = runCatching { execLocalRoot(script, 20_000) }.getOrNull()
-        if (local != null && (local.stdout + local.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
-        // 通道3：Shizuku su（服务仍在时可用，兜底）
-        val viaShizuku = runCatching { execSu(script, 20_000) }.getOrNull()
-        if (viaShizuku != null && (viaShizuku.stdout + viaShizuku.stderr).contains("NETWORK_RESET_DONE")) return@runCatching Unit
-        throw IllegalStateException("无本地 Root 通道可用：请先在管理器给 HAN Root 授权 Root，或保持临时 Root 未重启")
+
+        // 不能只走 Shizuku：没 WiFi 时无线调试/Shizuku 可能起不来，修复入口会死锁。
+        // 三条本地通道依次尝试，但只有「拿到回显且 wifi_on==1」才算真正成功。
+        var lastOut = ""
+        fun tryChannel(name: String, fn: (String, Int) -> ExecResult): ExecResult? {
+            val r = runCatching { fn(script, 30_000) }.getOrNull() ?: return null
+            val out = (r.stdout + r.stderr).trim()
+            lastOut = out
+            val ok = out.contains("NETWORK_RESET_DONE") && wifiOnFromOutput(out)
+            logSink?.invoke("WIFI_RESET[$name] verified=$ok wifi_after=${wifiOnFromOutput(out)}")
+            return if (ok) r else null
+        }
+
+        if (tryChannel("socket:14444", ::execRootSocket) != null) return@runCatching Unit
+        if (tryChannel("local-su", ::execLocalRoot) != null) return@runCatching Unit
+        if (tryChannel("shizuku-su", ::execSu) != null) return@runCatching Unit
+
+        throw IllegalStateException(
+            if (lastOut.isBlank()) {
+                "无本地 Root 通道可用：请先在管理器给 HAN Root 授权 Root，或保持临时 Root 未重启"
+            } else {
+                "WiFi 重置后仍为关闭状态，诊断输出：\n${lastOut.take(1200)}"
+            }
+        )
     }
 
-    /** 兼容旧调用名 */
-    fun resetWifiStack(): Result<Unit> = resetNetworkStack()
+    private fun wifiOnFromOutput(out: String): Boolean {
+        val last = Regex("WIFI_AFTER=(\\d+)").findAll(out).toList()
+            .lastOrNull()?.groupValues?.getOrNull(1)
+        if (last == "1") return true
+        // settings 不可用时，退回 cmd wifi status 的关键字
+        return out.lines().any { line ->
+            line.contains("wifi is enabled", ignoreCase = true) ||
+                    line.contains("wi-fi is enabled", ignoreCase = true)
+        }
+    }
+
+    /** 手动入口：只修 WiFi，不动移动数据；深度重置并校验最终开关状态 */
+    fun resetWifiStack(): Result<Unit> = resetNetworkStack(
+        includeMobileData = false,
+        deepWifi = true
+    )
 
     /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */
     private fun execRoot(cmd: String, timeoutMs: Int = 30_000): ExecResult {
