@@ -175,6 +175,15 @@ object RootEngine {
         val ZNCTL = "/data/adb/ksu/bin/znctl"
         val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
+        // 本次流程是否发生过软重启（ksud soft-reboot / zygote restart）。
+        // 凡是软重启过的，成功后都要重置 WiFi 栈，否则 WifiService 与 wpa_supplicant
+        // 状态机不同步，WiFi 开关会点了没反应/自动弹回（移动数据正常）。
+        var frameworkRestarted = false
+        fun okWithWifi(): String {
+            if (frameworkRestarted) runCatching { resetWifiStack() }
+            return "OK"
+        }
+
         // 0) 基础校验：ksud 与 LSPosed daemon 必须在（全部走 su，socket 的 ueventd context 跑不了这些）
         val kchk = execSu("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
         if (!(kchk.stdout + kchk.stderr).contains("HAS_KSUD")) {
@@ -188,7 +197,7 @@ object RootEngine {
         // 1) 若已注入直接返回成功
         val before = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
-            return@runCatching "OK"
+            return@runCatching okWithWifi()
         }
 
         // 2) 【关键】关闭内置 Zygisk，避免与独立 zygisksu 冲突并在 zygote 重启时 panic。
@@ -211,6 +220,7 @@ object RootEngine {
                 znText.contains("Last injection failed", ignoreCase = true) ||
                 znText.contains("failed to connect", ignoreCase = true)
         if (chainBroken) {
+            frameworkRestarted = true
             try {
                 execSu("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
             } catch (_: Throwable) {
@@ -254,9 +264,10 @@ object RootEngine {
         //    内置 Zygisk 已关闭，实测此步不丢 ko。
         val afterDaemon = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
-            return@runCatching "OK"
+            return@runCatching okWithWifi()
         }
         //    同样走 Shizuku su 通道；zygote 重启瞬间 socket/adb 会断，需容错。
+        frameworkRestarted = true
         runCatching { exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000) }
 
         // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
@@ -265,11 +276,27 @@ object RootEngine {
             val st = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
             val s = st.stdout + st.stderr
             if (s.contains("System server: connected", ignoreCase = true)) {
-                return@runCatching "OK"
+                return@runCatching okWithWifi()
             }
         }
         // 复检仍未连接：注入链未恢复，App 内无解
         "NEED_REBOOT"
+    }
+
+    /**
+     * 重置 WiFi 栈：软重启（ksud soft-reboot / zygote restart）只重建 framework，
+     * 不重启 wpa_supplicant / WiFi HAL，导致 WifiService 与底层状态机不同步，
+     * 表现为 WiFi 开关点了没反应或立刻弹回（移动数据走 RIL，不受影响，仍然正常）。
+     * 走 su 完整 disable → 等待 → enable 一次，让 WifiService 重新初始化。
+     * 带容错，失败不影响调用方主流程。
+     */
+    fun resetWifiStack(): Result<Unit> = runCatching {
+        val script = "svc wifi disable >/dev/null 2>&1; sleep 2; svc wifi enable >/dev/null 2>&1; echo WIFI_RESET_DONE"
+        val r = execSu(script, timeoutMs = 20_000)
+        if (!(r.stdout + r.stderr).contains("WIFI_RESET_DONE")) {
+            throw IllegalStateException("WiFi 栈重置未确认")
+        }
+        Unit
     }
 
     /** 以 root 执行命令：优先 14444 root shell，其次 Shizuku su，最后 App 直接 su */

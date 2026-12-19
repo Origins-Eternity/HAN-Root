@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var switchCpuScan: CapsuleSwitch
     private lateinit var rowCpuScan: View
+    private lateinit var rowFixWifi: View
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -221,6 +222,7 @@ class MainActivity : AppCompatActivity() {
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         switchCpuScan = findViewById(R.id.switchCpuScan)
         rowCpuScan = findViewById(R.id.rowCpuScan)
+        rowFixWifi = findViewById(R.id.rowFixWifi)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -334,6 +336,8 @@ class MainActivity : AppCompatActivity() {
             switchCpuScan.isChecked = next
             switchCpuScan.onCheckedChangeListener?.onCheckedChanged(next)
         }
+        // 修复 WiFi：软重启后 WiFi 开关失效时，走 su 重置 WiFi 栈
+        rowFixWifi.setOnClickListener { confirmFixWifi() }
 
         updateSettingRows()
         initUptimeBase()
@@ -913,6 +917,40 @@ class MainActivity : AppCompatActivity() {
         }
         popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
         optionsPopup = popup
+    }
+
+    /** 修复 WiFi：确认后走 su 重置 WiFi 栈（软重启后 WiFi 开关失效的补救入口） */
+    private fun confirmFixWifi() {
+        if (busy) {
+            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
+            return
+        }
+        showConfirmDialog(
+            getString(R.string.fix_wifi_confirm_title),
+            getString(R.string.fix_wifi_confirm_message)
+        ) {
+            if (!shizukuReady || !lspAuthReady) {
+                openOrRequestShizuku()
+                return@showConfirmDialog
+            }
+            Toast.makeText(this, getString(R.string.fixing_wifi), Toast.LENGTH_SHORT).show()
+            acquireWakeLock()
+            thread {
+                val result = runCatching { RootEngine.resetWifiStack() }
+                    .getOrElse { Result.failure(it) }
+                releaseWakeLock()
+                runOnUiThread {
+                    if (result.isSuccess) {
+                        appendLog("WiFi 栈已重置")
+                        Toast.makeText(this, getString(R.string.fix_wifi_ok), Toast.LENGTH_SHORT).show()
+                    } else {
+                        val detail = result.exceptionOrNull()?.message ?: getString(R.string.fix_wifi_failed)
+                        appendLog("修复 WiFi 失败: $detail")
+                        Toast.makeText(this, getString(R.string.fix_wifi_failed), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
     }
 
     /** 执行电源操作：必须在后台线程运行，并把失败结果回主线程提示，避免"点了没反应" */

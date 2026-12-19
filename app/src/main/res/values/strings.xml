@@ -61,6 +61,12 @@
     <string name="power_off_confirm_message">设备将立即关机，确定继续吗？</string>
     <string name="restart_confirm_title">确认重启</string>
     <string name="restart_confirm_message">设备将立即重启，临时 Root 会失效。确定继续吗？</string>
+    <string name="row_fix_wifi">修复 WiFi（软重启后开关失效）</string>
+    <string name="fix_wifi_confirm_title">确认修复 WiFi</string>
+    <string name="fix_wifi_confirm_message">将重新初始化 WiFi 栈，期间 WiFi 会短暂断开后自动重连。需要 Shizuku 与 Shell 授权。确定继续吗？</string>
+    <string name="fixing_wifi">正在修复 WiFi…</string>
+    <string name="fix_wifi_ok">WiFi 已重置，请尝试打开开关</string>
+    <string name="fix_wifi_failed">修复 WiFi 失败，请检查 Shell 授权</string>
     <string name="soft_restart">软重启</string>
     <string name="soft_restart_confirm_title">确认软重启</string>
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>

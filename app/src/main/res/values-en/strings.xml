@@ -59,6 +59,12 @@
     <string name="power_off_confirm_message">The device will power off immediately. Continue?</string>
     <string name="restart_confirm_title">Confirm restart</string>
     <string name="restart_confirm_message">The device will restart immediately and temporary root will be lost. Continue?</string>
+    <string name="row_fix_wifi">Fix WiFi (toggle stuck after soft reboot)</string>
+    <string name="fix_wifi_confirm_title">Confirm WiFi fix</string>
+    <string name="fix_wifi_confirm_message">This reinitializes the WiFi stack; WiFi will briefly disconnect and reconnect. Requires Shizuku and shell authorization. Continue?</string>
+    <string name="fixing_wifi">Fixing WiFi…</string>
+    <string name="fix_wifi_ok">WiFi reset. Try toggling the switch again</string>
+    <string name="fix_wifi_failed">Failed to fix WiFi. Check shell authorization</string>
     <string name="soft_restart">Soft reboot</string>
     <string name="soft_restart_confirm_title">Confirm soft reboot</string>
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
