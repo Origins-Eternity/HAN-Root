@@ -644,6 +644,7 @@ class MainActivity : AppCompatActivity() {
                 valCompat.text = getString(
                     when (info.kernelMode) {
                         RootEngine.KernelMode.TARGET_515194 -> R.string.compat_ok
+                        RootEngine.KernelMode.TARGET_515180 -> R.string.compat_ok_515180
                         RootEngine.KernelMode.KSU_510 -> R.string.compat_ok_510
                         else -> R.string.compat_bad
                     }

@@ -38,6 +38,9 @@ object RootEngine {
 
     // assets/bin 下的二进制会被 releaseAssets() 放到 /data/local/tmp 并 chmod 755
     private const val PWN = "$DEV/pwn_stage"
+    private const val PWN_180 = "$DEV/pwn_stage_180"
+    private const val VERMAGIC_194 = "5.15.194-android13-8-gd1cdcc28f0f7 SMP preempt mod_unload modversions aarch64"
+    private const val VERMAGIC_180 = "5.15.180-android13-8-g1c54d617912d SMP preempt mod_unload modversions aarch64"
     private const val PAYLOAD = "$DEV/root_payload"
     private const val KO_PATCH = "$DEV/ko_patch"
     private const val KSU_KO = "$DEV/ksu-magic5-35257-uapi6.ko"
@@ -576,19 +579,24 @@ object RootEngine {
         return DeviceInfo(model, system, uname, uptime, ksuLoaded)
     }
 
-    enum class KernelMode { TARGET_515194, KSU_510, UNSUPPORTED }
+    enum class KernelMode { TARGET_515194, TARGET_515180, KSU_510, UNSUPPORTED }
 
     data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
-        /** 5.15.194 走内置 ko_patch；5.10.* 走管理器 ksud late-load；其他内核拦截 */
+        /** 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走管理器 ksud late-load；其他内核拦截 */
         val kernelMode: KernelMode
             get() = when {
                 kernel.startsWith("5.15.194-android13-8-gd1cdcc28f0f7") -> KernelMode.TARGET_515194
+                kernel.startsWith("5.15.180-android13-8-g1c54d617912d") -> KernelMode.TARGET_515180
                 kernel.startsWith("5.10.") -> KernelMode.KSU_510
                 else -> KernelMode.UNSUPPORTED
             }
         val supportedKernel: Boolean
             get() = kernelMode != KernelMode.UNSUPPORTED
+        val pwnAsset: String
+            get() = if (kernelMode == KernelMode.TARGET_515180) "pwn_stage_180" else "pwn_stage"
+        val koVermagic: String
+            get() = if (kernelMode == KernelMode.TARGET_515180) VERMAGIC_180 else VERMAGIC_194
     }
 
     /**
@@ -615,6 +623,12 @@ object RootEngine {
             val res = exec("rm -f $DEV/$name; cp '$src' $DEV/$name && chmod 755 $DEV/$name", timeoutMs = 30_000)
             if (res.exitCode != 0) throw IllegalStateException("release $name failed: ${res.stderr}")
         }
+        // 两套 payload 都随包发布，按当前内核把其中一份落为 /data/local/tmp/pwn_stage，
+        // 保持进程名不变，便于 pkill/pgrep 与既有日志链路继续工作。
+        val selected = deviceInfo().pwnAsset
+        val selectedSrc = java.io.File(extDir, selected).absolutePath
+        val selectRes = exec("cp '$selectedSrc' $PWN && chmod 755 $PWN", timeoutMs = 30_000)
+        if (selectRes.exitCode != 0) throw IllegalStateException("select $selected failed: ${selectRes.stderr}")
     }
 
     /**
@@ -760,7 +774,8 @@ object RootEngine {
 
     /** 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件） */
     fun patchKo(): Result<String> = runCatching {
-        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS"
+        val vermagic = deviceInfo().koVermagic
+        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS '$vermagic'"
         val r = rootExec(cmd)
         if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${r.stderr}")
         r.stdout
