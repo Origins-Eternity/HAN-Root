@@ -714,7 +714,9 @@ object RootEngine {
         }
         // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
         // 会让 setsid 把 "REBIRTH_SCAN=1" 当作可执行文件名，报 No such file 后什么都没跑。
-        val scanEnv = if (cpuScan) "env REBIRTH_SCAN=1 " else ""
+        // REBIRTH_TIMING=1：新增的 lead_ns/q_lag_ns 时序扫描，专门针对 pi=0
+        // （v 包发出时 old 线程已 done）的时序问题，让 v 包时机覆盖更多窗口。
+        val scanEnv = if (cpuScan) "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " else ""
         exec("cd $DEV && rm -f pwn_auto.log && (setsid ${scanEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
         // 启动后立刻确认进程真的起来了，避免像之前那样空等 180 秒才发现根本没启动
         Thread.sleep(1500)
@@ -752,8 +754,18 @@ object RootEngine {
                     val stages = execSafe(
                         "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
                     ).trim()
+                    // 关键门限统计：pi=1 / conn=1 各出现多少次，并抓一条 pi=1 的参数行。
+                    // 尾部 8 行可能错过中间短暂命中的窗口，这里从全量日志统计。
+                    val piStat = execSafe(
+                        "echo total=\$(grep -ac 'RACEGATE ' $DEV/pwn_auto.log); " +
+                        "echo pi1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'pi=1'); " +
+                        "echo conn1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'conn=1'); " +
+                        "echo ooo1=\$(grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -ac 'ooo=1'); " +
+                        "grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -a 'pi=1' | head -1"
+                    ).trim()
                     if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
                     if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
+                    if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
                     if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
                 }
                 throw IllegalStateException(terminal)
