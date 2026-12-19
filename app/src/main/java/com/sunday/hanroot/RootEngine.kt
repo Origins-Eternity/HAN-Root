@@ -504,15 +504,27 @@ object RootEngine {
     fun runExploit(onProgress: (String) -> Unit, cpuScan: Boolean = false): Result<Unit> = runCatching {
         onProgress(if (cpuScan) "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…"
                    else "启动 pwn_stage（竞态提权，可能需数分钟）…")
-        val scanEnv = if (cpuScan) "REBIRTH_SCAN=1 " else ""
+        fun killPwn() {
+            exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null")
+        }
+        // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
+        // 会让 setsid 把 "REBIRTH_SCAN=1" 当作可执行文件名，报 No such file 后什么都没跑。
+        val scanEnv = if (cpuScan) "env REBIRTH_SCAN=1 " else ""
         exec("cd $DEV && rm -f pwn_auto.log && (setsid ${scanEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
+        // 启动后立刻确认进程真的起来了，避免像之前那样空等 180 秒才发现根本没启动
+        Thread.sleep(1500)
+        val alive = execSafe("pgrep -x pwn_stage | head -1").trim()
+        if (alive.isEmpty()) {
+            val bootLog = execSafe("cat $DEV/pwn_auto.log 2>/dev/null").trim()
+            killPwn()
+            throw IllegalStateException(
+                "pwn_stage 启动失败" + if (bootLog.isNotEmpty()) "\n$bootLog" else ""
+            )
+        }
         // 扫描模式最多 16 组，需放宽超时
         val deadline = System.currentTimeMillis() + (if (cpuScan) 25 else 8) * 60 * 1000L
         var lastSize = -1L
         var lastChange = System.currentTimeMillis()
-        fun killPwn() {
-            exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null")
-        }
         while (System.currentTimeMillis() < deadline) {
             val terminal = execSafe(
                 "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
@@ -527,8 +539,10 @@ object RootEngine {
                 throw IllegalStateException(terminal)
             }
 
+            // 扫描模式打印的是 STEP SCAN combo=...，必须纳入进度匹配，否则日志只显示"提权进行中"，
+            // 看不到扫描到哪一组；同时取最后一条 SCAN 与 attempt/ROOT，便于判断当前组合。
             val latest = execSafe(
-                "grep -aE 'STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
+                "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
             ).trim()
             val size = execSafe("stat -c %s $DEV/pwn_auto.log 2>/dev/null").trim().toLongOrNull() ?: 0L
             if (size != lastSize) {
@@ -538,7 +552,12 @@ object RootEngine {
             val stallLimit = if (cpuScan) 180_000L else 90_000L
             if (System.currentTimeMillis() - lastChange > stallLimit) {
                 killPwn()
-                throw IllegalStateException("提权无进展超过 ${stallLimit / 1000} 秒，已终止")
+                // 终止前把日志尾部 dump 出来，便于定位扫描卡在哪一组/哪一步
+                val tail = execSafe("tail -n 20 $DEV/pwn_auto.log 2>/dev/null").trim()
+                throw IllegalStateException(
+                    "提权无进展超过 ${stallLimit / 1000} 秒，已终止" +
+                    if (tail.isNotEmpty()) "\n--- pwn_auto.log 尾部 ---\n$tail" else ""
+                )
             }
             onProgress(latest.ifEmpty { "提权进行中…" })
             Thread.sleep(3000)
