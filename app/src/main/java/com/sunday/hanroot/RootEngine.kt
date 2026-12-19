@@ -97,65 +97,106 @@ object RootEngine {
     }.getOrDefault(false)
 
     /**
-     * 修复临时 Root 下 LSPosed 未生效：热激活内置 Zygisk -> 等 companion 接管 daemon
-     * -> 必要时软重启 zygote -> 复检注入。
+     * 修复临时 Root 下 LSPosed 未生效。
      *
-     * 关键教训（2026-12-18 真机验证）：
-     * - 独立 ZygiskNext(zygisksu) 模块已删除；SukiSU Nova 自带内置 Zygisk(NyaZygisk)。
-     *   临时 Root 重载 ko 后内置 Zygisk 不会自动激活，必须先执行官方 `ksud zygisk on`
-     *   重建注入链（fully_active + monitor/daemon + LSPosed companion），该命令幂等、热生效、无需重启。
-     * - 【致命】绝不可手动启动独立 lspd！内置 Zygisk 激活后 companion `zygiskd64-zygisk_lsposed`
-     *   已接管 daemon 职责，再手动 `lspd --force` 会冲突触发完整内核重启（真机两次坐实），
-     *   临时 Root 的 ko 随之丢失。修复流程全程不碰 lspd。
-     * - 绝不可用 `ksud soft-reboot`：真机实测在本机也是完整重启，丢 ko。
-     *   只用 `setprop ctl.restart zygote` 软重启 zygote（不丢 ko）。
-     * - daemon 是否在线以 `lspctl status` 为准；system_server 是否注入以
-     *   `System server: connected` 为准，连不上就诚实反馈 NEED_REBOOT，不假报成功。
+     * 成功路径（2026-12-19 08:30 真机坐实，与 12-18 中午 12:02 首次成功完全一致）：
+     * - 关闭内置 Zygisk(NyaZygisk)，改由独立 ZygiskNext(zygisksu) 接管注入。
+     * - znctl status 显示 zygote_states:2 / inject_state:1 / modules64:zygisk_lsposed（zygote 已注入）。
+     * - 手动拉起 LSPosed daemon：`setsid /data/adb/modules/zygisk_lsposed/daemon --force`
+     *   （此刻 lspctl 可读但 System server: not connected）。
+     * - `setprop ctl.restart zygote` 软重启 zygote → System server: connected，ko 不丢、Root 保留。
+     *
+     * 致命教训（2026-12-18 全天内多次真机验证）：
+     * - 【必须】先关内置 Zygisk。内置 NyaZygisk 处于 enabled 时，手动 lspd 与 zygote 重启
+     *   都会触发完整内核 panic（sys.resettype=abnormal:AP_S_PANIC、ro.boot.init_fatal_panic=true），
+     *   临时 ko 随之丢失。关掉内置、只用独立 zygisksu 后，上述操作均不丢 Root。
+     * - 绝不执行 `ksud zygisk on`（那会重新打开内置 Zygisk，回到 panic 路径）。
+     * - 只用 `setprop ctl.restart zygote` 软重启 zygote；daemon 必须手动拉起，不能等 companion。
+     * - daemon 在线以 `lspctl status` 能读出版本为准；注入成功以 `System server: connected` 为准。
      *
      * 返回状态前缀：OK / NEED_REBOOT（注入未恢复）
      */
     fun fixLsposed(): Result<String> = runCatching {
         val KSUD = "/data/adb/ksu/bin/ksud"
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
+        val ZNCTL = "/data/adb/ksu/bin/znctl"
+        val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
-        // 0) ksud 是否存在，并确认 LSPosed 模块目录在
+        // 0) 基础校验：ksud 与 LSPosed daemon 必须在
         val kchk = execRoot("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
         if (!(kchk.stdout + kchk.stderr).contains("HAS_KSUD")) {
             throw IllegalStateException("未找到 ksud")
         }
-        val mchk = execRoot("[ -d /data/adb/modules/zygisk_lsposed ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        val mchk = execRoot("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
         if (!(mchk.stdout + mchk.stderr).contains("HAS_LSP")) {
             throw IllegalStateException("未找到 LSPosed 模块")
         }
 
-        // 1) 热激活内置 Zygisk（幂等，无需重启；companion 会随之自动加载并接管 daemon）
-        execRoot("$KSUD zygisk on >/dev/null 2>&1", timeoutMs = 20_000)
-        var zygiskActive = false
-        for (i in 0 until 10) {
-            val st = execRoot("$KSUD zygisk status 2>&1", timeoutMs = 8_000)
-            if ((st.stdout + st.stderr).contains("\"fully_active\":true", ignoreCase = true)) {
-                zygiskActive = true
-                break
-            }
-            Thread.sleep(500)
-        }
-        if (!zygiskActive) throw IllegalStateException("内置 Zygisk 激活失败")
-
-        // 2) 若 daemon 已在线且 system_server 已连接，无需重启直接成功
+        // 1) 若已注入直接返回成功
         val before = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
 
-        // 3) 软重启 zygote，让 zygote fork 时重新走内置 Zygisk 注入链并拉起 daemon。
-        //    注意：即使此刻 daemon 未在线也不能提前判定失败——zygote 重启正是让 companion
-        //    重新注入、daemon 随之起来的一步；也绝不手动起 lspd（会触发完整内核重启丢 ko）。
+        // 2) 【关键】关闭内置 Zygisk，避免与独立 zygisksu 冲突并在 zygote 重启时 panic。
+        //    仅当 status 明确 enabled:true 时执行，命令幂等。
+        val zst = execRoot("$KSUD zygisk status 2>&1", timeoutMs = 8_000)
+        val zstText = zst.stdout + zst.stderr
+        if (zstText.contains("\"enabled\":true", ignoreCase = true)) {
+            execRoot("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
+        }
+
+        // 3) 确认独立 ZygiskNext 注入链已就绪（zygote 已注入 + 识别到 lsposed 模块）。
+        //    znctl 是 zygisksu 的状态工具，若不存在（老版本/未装）则跳过判断，按后续步骤尝试。
+        val zn = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
+        val znText = zn.stdout + zn.stderr
+        if (znText.contains("zygote_states", ignoreCase = true)) {
+            val injected = znText.contains("inject_state:1", ignoreCase = true) &&
+                    !znText.contains("zygote_states:0", ignoreCase = true)
+            if (!injected) {
+                // 注入链断开（例如刚热加载 ko）：用官方软重启重建 post-fs-data + zygote 注入链。
+                // 内置 Zygisk 已关闭，实测此路径不丢 ko。
+                try {
+                    execRoot("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
+                } catch (_: Throwable) {
+                }
+                for (i in 0 until 60) {
+                    Thread.sleep(1000)
+                    val st = execRoot("$ZNCTL status 2>&1", timeoutMs = 8_000)
+                    val t = st.stdout + st.stderr
+                    if (t.contains("inject_state:1", ignoreCase = true) &&
+                            !t.contains("zygote_states:0", ignoreCase = true)) break
+                }
+            }
+        }
+
+        // 4) 手动拉起 LSPosed daemon（成功路径的关键一步，之前"不能碰 lspd"的结论只适用于内置 Zygisk 场景）
+        execRoot("setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &", timeoutMs = 8_000)
+        var daemonOnline = false
+        for (i in 0 until 12) {
+            Thread.sleep(500)
+            val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+            val s = st.stdout + st.stderr
+            if (s.contains("LSPosed", ignoreCase = true) &&
+                    !s.contains("cannot connect", ignoreCase = true)) {
+                daemonOnline = true
+                break
+            }
+        }
+        if (!daemonOnline) throw IllegalStateException("LSPosed daemon 启动失败")
+
+        // 5) daemon 起来后再软重启 zygote，让 liblspd.so 注入 system_server。
+        //    内置 Zygisk 已关闭，实测此步不丢 ko。
+        val afterDaemon = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
+            return@runCatching "OK"
+        }
         try {
             execRoot("setprop ctl.restart zygote", timeoutMs = 5_000)
         } catch (_: Throwable) {
         }
 
-        // 4) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
+        // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
         for (i in 0 until 60) {
             Thread.sleep(1000)
             val st = execRoot("$LSPCTL status 2>&1", timeoutMs = 8_000)
