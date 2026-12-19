@@ -226,7 +226,8 @@ class MainActivity : AppCompatActivity() {
         navStatus.setOnClickListener { switchPage(0) }
         navRun.setOnClickListener { switchPage(1) }
         navSettings.setOnClickListener { switchPage(2) }
-        rowShizuku.setOnClickListener { showShizukuDialog() }
+        // 直接弹出 Shizuku 原生授权框（含"始终允许"），不再走自定义说明框/跳转
+        rowShizuku.setOnClickListener { openOrRequestShizuku() }
         btnPower.setOnClickListener { showPowerPopup(it) }
 
         // 主操作
@@ -239,7 +240,7 @@ class MainActivity : AppCompatActivity() {
             if (busy) return@setOnClickListener
             // 修复按钮走 Shizuku 的 su 通道；授权失效时弹窗引导重新授权
             if (!RootEngine.shizukuAvailable()) {
-                showShizukuDialog()
+                openOrRequestShizuku()
                 return@setOnClickListener
             }
             btnFixLsposed.isEnabled = false
@@ -247,8 +248,8 @@ class MainActivity : AppCompatActivity() {
                 if (!RootEngine.isRootedViaSu()) {
                     runOnUiThread {
                         btnFixLsposed.isEnabled = true
-                        // Shell 的 su 授权被撤销：弹窗引导重新授权 Shizuku
-                        showShizukuDialog()
+                        // Shell 的 su 授权被撤销：弹 Shizuku 原生授权框重新授权
+                        openOrRequestShizuku()
                     }
                     return@thread
                 }
@@ -381,7 +382,7 @@ class MainActivity : AppCompatActivity() {
         logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    private fun openOrRequestShizuku(forceOpenApp: Boolean = false) {
+    private fun openOrRequestShizuku() {
         val candidates = arrayOf("moe.shizuku.privileged.api", "moe.shizuku.manager")
         val installed = candidates.firstOrNull { pkg ->
             try { packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
@@ -396,22 +397,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!Shizuku.pingBinder()) {
+            // 仅当服务确实没运行时才跳转 App 启动 Shizuku（否则弹框也无效）
             appendLog("Shizuku service not running, launching app")
             launchShizukuApp(installed)
             return
         }
+        // 服务在运行时，一律在应用内弹 Shizuku 原生授权框（含"始终允许"选项），不再跳转 App。
+        // 已授权时 Shizuku 通常直接回调、不弹框——这是正常表现，不跳转。
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
             appendLog(getString(R.string.shizuku_ok))
             refresh()
-            if (forceOpenApp) launchShizukuApp(installed)
             return
         }
         appendLog("Requesting Shizuku permission…")
         try {
-            // 直接在应用内弹出 Shizuku 授权对话框（含"始终允许"选项），不再跳转 App。
             // 之前拒绝过（shouldShowRequestPermissionRationale=true）也继续弹框，
-            // 因为 Shizuku 授权框本身已带说明；只有服务未运行（上文 pingBinder 失败）
-            // 才需要跳转 App 启动服务。
+            // 因为 Shizuku 授权框本身已带说明。
             Shizuku.requestPermission(reqShizuku)
         } catch (e: Throwable) {
             appendLog("Permission error: ${e.message}")
@@ -809,26 +810,6 @@ class MainActivity : AppCompatActivity() {
         }
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         thread { action() }
-    }
-
-    /** 点击 Shizuku 行：先弹说明，再跳转授权 */
-    private fun showShizukuDialog() {
-        val view = layoutInflater.inflate(R.layout.dialog_shizuku, null, false)
-        val dialog = Dialog(this)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.7f)
-        dialog.setCanceledOnTouchOutside(true)
-        setDialogText(
-            view.findViewById(R.id.dialogShizukuMessage),
-            getString(R.string.shizuku_dialog_message)
-        )
-        view.findViewById<Button>(R.id.btnShizukuCancel).setOnClickListener { dialog.dismiss() }
-        view.findViewById<Button>(R.id.btnShizukuOpen).setOnClickListener {
-            dialog.dismiss()
-            openOrRequestShizuku(forceOpenApp = true)
-        }
-        dialog.show()
     }
 
     /** 风险提示弹窗：3 秒倒计时后才允许手动确认 */
