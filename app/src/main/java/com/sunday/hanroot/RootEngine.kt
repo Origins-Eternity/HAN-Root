@@ -1045,13 +1045,22 @@ object RootEngine {
             // {0,5,6,4} 常过门限/post 但 root=0。延迟用奇数个邻域（3/5 个）：
             // pwn_stage 的 timing 索引 = total_attempt % 8，奇数个 delay 时 8 个 pass
             // 能让每个 delay 都轮遍全部 8 组 lead/qlag 时序，覆盖抖动。
+            // 【2026-12-20 实机成功】crow 平台（MAA/ELI，均 5.15.194-gd1cdcc28f0f7）
+            // 18:24 MAA 全量扫描里 PWN_SUCCESS 的参数是 old=0 morph=7 v=5 q=4 +
+            // delay=160 + lead=5000/qlag=0（timing_table[4]）。该组合原本不在任何 FAST
+            // profile 里，导致每次都要空跑到全量（耗时 4 分钟）。现在提到首位直击成功点。
+            // delay 用 144/160/176：timing=total_attempt%8，pass=1 时 delay=160 恰好取到
+            // timing[4]={5000,0}，即成功参数；邻域 144/176 覆盖调度抖动。
+            val crowWin = profile("0,7,5,4", "144,160,176", "crow {0,7,5,4} delay=144/160/176 (MAA 160+5000 成功点)")
             val p200 = listOf(
+                crowWin,
                 profile("3,4,6,5", "52,56,60,64,68", "荣耀200 {3,4,6,5} delay=52/56/60/64/68"),
                 profile("0,5,6,4", "76,80,84,108,112", "荣耀200 {0,5,6,4} delay=76/80/84/108/112"),
                 profile("2,3,6,4", "84,88,92", "荣耀200 {2,3,6,4} delay=84/88/92")
             )
             // 荣耀100（MAA-AN00）：已验证成功组合，之前快扫没有覆盖，导致空跑到全量。
             val p100 = listOf(
+                crowWin,
                 profile("1,5,4,6", "80,84,88", "荣耀100 {1,5,4,6} delay=80/84/88")
             )
             // 90GT/PGT-AN10：8 Gen2 上另有 delay=56 成功样本。
