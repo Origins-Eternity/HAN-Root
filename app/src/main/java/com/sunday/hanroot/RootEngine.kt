@@ -183,8 +183,10 @@ object RootEngine {
             echo AFTER_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
             echo WIFI_REPAIR_DONE
         """.trimIndent()
-        var r = execLocalRoot(script, 45_000)
-        if (execDenied(r)) r = execSu(script, 45_000)
+        // 【坑】App 进程 PATH 里没有 su，必须优先走 Shizuku shell 里的 su；
+        // execSu 内部再回退到本地绝对路径 su，避免直接 ProcessBuilder("su") 报 error=2。
+        val r = runCatching { execSu(script, 45_000) }
+            .getOrElse { e -> throw IllegalStateException("无可用 Root 通道：${e.message ?: "未知错误"}") }
         val out = (r.stdout + r.stderr).trim()
         if (execDenied(r)) {
             throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
@@ -622,24 +624,43 @@ object RootEngine {
         }
     }
 
-    /** App 直接调用 su（KernelSU 已授权时可用） */
+    /** App 直接调用 su（KernelSU 已授权时可用）。
+     *  【坑】App 进程 PATH 里通常没有 su，直接 ProcessBuilder("su") 会报
+     *  "Cannot run program su: error=2"。这里按绝对路径逐个兜底。 */
     private fun execLocalRoot(cmd: String, timeoutMs: Int): ExecResult {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val out = StringBuilder()
-        val reader = Thread {
-            BufferedReader(InputStreamReader(p.inputStream)).forEachLine { out.appendLine(it) }
+        val candidates = listOf(
+            "/data/adb/ksu/bin/su",
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "su"
+        )
+        var lastError: Throwable? = null
+        for (su in candidates) {
+            val p = try {
+                ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
+            } catch (e: Throwable) {
+                lastError = e
+                continue
+            }
+            val out = StringBuilder()
+            val reader = Thread {
+                BufferedReader(InputStreamReader(p.inputStream)).forEachLine { out.appendLine(it) }
+            }
+            reader.isDaemon = true
+            reader.start()
+            val finished = p.waitFor(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (!finished) {
+                try { p.destroy() } catch (_: Throwable) {}
+                throw IllegalStateException("root 命令超时")
+            }
+            reader.join(1000)
+            val result = ExecResult(p.exitValue(), out.toString(), "")
+            logExec(cmd, result, "su:local:$su")
+            return result
         }
-        reader.isDaemon = true
-        reader.start()
-        val finished = p.waitFor(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
-        if (!finished) {
-            try { p.destroy() } catch (_: Throwable) {}
-            throw IllegalStateException("root 命令超时")
-        }
-        reader.join(1000)
-        val result = ExecResult(p.exitValue(), out.toString(), "")
-        logExec(cmd, result, "su:local")
-        return result
+        throw IllegalStateException("未找到 su：${lastError?.message ?: "路径均不可用"}")
     }
 
     /**
@@ -784,7 +805,7 @@ object RootEngine {
     enum class RaceMode { FAST, FULL_SCAN }
 
     /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果。
-     *  FAST：按机型把已验证成功组合排前（荣耀100/200 各自优先），每组跑满 8 组 lead/qlag；
+     *  FAST：按机型把已验证成功组合排前（荣耀100/200/90GT 各自优先），每组跑满 8 组 lead/qlag；
      *        未命中再退回全量扫描，避免成功组合因时序错过后长期漂在后面组合。
      *  FULL_SCAN：原有自动扫描模式，遍历所有 CPU 组合 + 时序。 */
     fun runExploit(onProgress: (String) -> Unit, mode: RaceMode = RaceMode.FULL_SCAN): Result<Unit> = runCatching {
@@ -899,9 +920,13 @@ object RootEngine {
             val p90 = listOf(
                 profile("2,3,6,4", 56, "90GT {2,3,6,4} delay=56")
             )
-            val known = when (deviceInfo().model) {
-                "MAA-AN00" -> p100 + p200 + p90
-                "ELI-AN00" -> p200 + p100 + p90
+            val info = deviceInfo()
+            val board = try { android.os.Build.BOARD } catch (_: Throwable) { "" }
+            val known = when {
+                info.model == "MAA-AN00" -> p100 + p200 + p90
+                info.model == "ELI-AN00" -> p200 + p100 + p90
+                info.model in setOf("MAG-AN00", "PGT-AN10") || board == "kalama" ->
+                    p90 + p200 + p100
                 else -> p200 + p100 + p90
             }
             val fastProfiles = known.mapIndexed { i, (env, note) ->
