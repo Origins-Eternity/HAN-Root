@@ -389,13 +389,18 @@ class MainActivity : AppCompatActivity() {
             moveIndicator(savedPage, animate = false)
             applyNavState(savedPage, animate = false)
         }
-        // 首次启动弹一次免费/反倒卖声明，避免买家从倒卖渠道获取后不知情。
-        // 延后到页面稳定后再弹，用户确认后写入 prefs 标记，不再重复打扰。
-        if (!prefs.getBoolean("free_notice_shown", false)) {
-            navContainer.postDelayed({
-                if (!isFinishing && !isDestroyed) showFreeNoticeDialog()
-            }, 600)
-        }
+        // 首次启动弹一次免费/反倒卖声明。是否展示由 native 判断（smali 无可见分支），
+        // 标记文件与旧版 prefs 迁移都在 native 内完成；需要展示时才回调这里。
+        navContainer.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            runCatching {
+                NativeGate.maybeShowNotice(
+                    filesDir.absolutePath,
+                    packageName,
+                    prefs.getBoolean("free_notice_shown", false)
+                ) { runOnUiThread { if (!isFinishing && !isDestroyed) showFreeNoticeDialog() } }
+            }
+        }, 600)
     }
 
     /** 免费/反倒卖声明弹窗：两个按钮都确认并写入标记，避免重复打扰。 */
@@ -408,9 +413,10 @@ class MainActivity : AppCompatActivity() {
         dialog.setCanceledOnTouchOutside(false)
         // 首行缩进，与页面其他弹窗文案风格一致
         setDialogText(view.findViewById(R.id.freeDialogMessage), getString(R.string.free_notice_content))
-        // 「知道了」只关闭本次，下次仍会弹；「不再提示」写入标记，以后不再弹。
+        // 「知道了」只关闭本次，下次仍会弹；「不再提示」由 native 写标记文件，以后不再弹。
         view.findViewById<Button>(R.id.freeBtnOk).setOnClickListener { dialog.dismiss() }
         view.findViewById<Button>(R.id.freeBtnNoMore).setOnClickListener {
+            runCatching { NativeGate.markNoticeShown(filesDir.absolutePath, packageName) }
             prefs.edit().putBoolean("free_notice_shown", true).apply()
             dialog.dismiss()
         }
@@ -1574,8 +1580,19 @@ class MainActivity : AppCompatActivity() {
         tvTips.text = failReason ?: getString(R.string.tip_failed)
     }
 
-    /** 风险确认通过后的前置检查 */
+    /**
+     * 风险确认通过后的前置检查。
+     * 最外层包 native 完整性闸门：签名证书 SHA-256 / classes.dex SHA+CRC 由 .so 校验，
+     * 不通过则静默 return（不弹提示、不写日志），攻击者改 smali 分支无效。
+     */
     private fun checkAndStartFlow() {
+        val passed = runCatching {
+            var ok = false
+            NativeGate.runGuarded(applicationInfo.sourceDir) { ok = true }
+            ok
+        }.getOrDefault(false)
+        if (!passed) return
+
         // 电量门槛：大于 20% 才允许执行
         val battery = batteryLevel()
         if (battery in 0..20) {

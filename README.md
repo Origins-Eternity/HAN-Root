@@ -94,11 +94,28 @@ keyPassword=CHANGE_ME
 然后执行：
 
 ```bash
-./gradlew assembleRelease
+bash build-gate.sh
 ```
+
+> **不要用普通 `./gradlew assembleRelease` 出正式包**：App 内置 native gate（`libnativegate.so`），
+> 里面写死了签名证书 SHA-256 和 `classes.dex` 的 SHA-256/CRC32。Kotlin 源码一改，DEX 哈希就会变，
+> 直接单遍构建会让校验失败、Root 流程被静默拦截。`build-gate.sh` 自动做两遍构建：
+> 第一遍拿到最终 DEX → 回填哈希并重编 `.so` → 第二遍产出正式包，并校验两遍 DEX 一致。
+> 脚本需要 NDK（默认 `C:/Users/Sunday/WorkBuddy AI/2026-12-10-15-43-52/tools/android-ndk-r28c`，
+> 或设置 `ANDROID_NDK_HOME`）与 Python。
 
 产物位于 `app/build/outputs/apk/release/app-release.apk`。
 `keystore.properties` 与 `*.jks` 已加入 `.gitignore`，请勿提交真实密钥或密码。
+
+## 反篡改（native gate）
+
+免费/反倒卖声明是否弹出、签名与 DEX 完整性校验都在 native 层（`app/src/main/cpp/native_gate.cpp`）完成，
+Kotlin/smali 侧只剩一个 JNI 调用，看不到判断分支或明文哈希：改 smali 无效，攻击者必须分析 `.so` 或动态 Hook native 函数。
+
+- 免费声明标记写在 app 私有目录的 `.hanroot_gate` 文件（token 由包名派生），不再用明文 SharedPreferences 布尔值。
+- 一键 Root 前 native 校验：APK 签名证书 DER 的 SHA-256 必须为官方值，且 `classes.dex` 的 SHA-256/CRC32 与写死值一致。
+- 任一校验失败则静默跳过 Root 流程，不弹提示、不写日志，避免暴露检查点。
+- 基准值在 `app/src/main/cpp/gate_hashes.h`，由 `build-gate.sh` 自动维护，一般无需手改。
 
 ## 工程结构
 
@@ -108,10 +125,15 @@ HAN-Root/
 │   ├── java/com/sunday/hanroot/
 │   │   ├── MainActivity.kt     # UI、流程编排、弹窗、日志
 │   │   ├── RootEngine.kt       # Shizuku 执行、提权、patch、insmod
+│   │   ├── NativeGate.kt       # native 完整性闸门 JNI 封装
 │   │   └── AboutActivity.kt
+│   ├── cpp/native_gate.cpp     # native 弹窗判断 + 签名/DEX 校验
+│   ├── cpp/gate_hashes.h       # 写死的证书/DEX 基准哈希（脚本维护）
+│   ├── jniLibs/arm64-v8a/      # 预编译 libnativegate.so
 │   ├── c/ko_patch.c            # ELF64 符号重定位工具源码
 │   ├── res/                    # 布局、主题、图标
 │   └── assets/bin/             # arm64 原生程序与 KernelSU ko
+├── build-gate.sh               # 两遍构建脚本（自动回填 DEX 哈希）
 ├── art/ic_launcher_1024.png    # 启动图标高清源图
 ├── NOTICE.md                   # 第三方组件与许可证说明
 └── keystore.properties.example # Release 签名配置模板
