@@ -27,7 +27,7 @@
     <string name="shizuku_reauth_action">打开管理器</string>
     <string name="shizuku_no_root_title">临时 Root 未加载</string>
     <string name="shizuku_no_root_message">当前 su 不可用，通常是重启或内核 panic 后临时 Root 已丢失。请先回主页完成一键 Root，成功后再授权 Shizuku。</string>
-    <string name="root_manager_not_found">未找到 KernelSU / SukiSU 管理器</string>
+    <string name="root_manager_not_found">未找到管理器</string>
     <string name="shizuku_dialog_title">Shizuku 授权</string>
     <string name="shizuku_dialog_message">本工具需要通过 Shizuku 以 shell 权限运行提权程序。请打开 Shizuku，授权 HAN Root 后返回重试。</string>
     <string name="shizuku_open">打开 Shizuku</string>
@@ -50,16 +50,16 @@
     <string name="lsposed_need_root">请先获取临时 Root</string>
     <string name="lsposed_need_shizuku">请先获取 Shizuku 授权</string>
     <string name="lsposed_fixing">正在修复…</string>
-    <string name="lsposed_fix_ok">已修复，正在重启界面</string>
+    <string name="lsposed_fix_ok">已修复，界面重启中</string>
     <string name="lsposed_fix_failed">修复失败：%1$s</string>
     <string name="lsposed_ready">LSPosed 已就绪</string>
-    <string name="lsposed_need_reboot">LSPosed 注入暂未恢复，请稍候重试；若仍失败，请重新一键 Root 后再点修复</string>
+    <string name="lsposed_need_reboot">LSPosed 未恢复，请重试</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
-    <string name="busy_no_switch">执行中，请勿切换主题或语言</string>
+    <string name="busy_no_switch">执行中，请勿切换</string>
     <string name="power_off">关机</string>
     <string name="restart">重启</string>
-    <string name="power_busy">执行中不可关机或重启</string>
+    <string name="power_busy">执行中，勿关机重启</string>
     <string name="powering_off">正在关机…</string>
     <string name="restarting">正在重启…</string>
     <string name="power_off_confirm_title">确认关机</string>
@@ -71,16 +71,16 @@
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
     <string name="net_restored_after_soft_reboot">网络已恢复</string>
-    <string name="vpn_reconnect_hint">如使用 VPN，请手动重连</string>
-    <string name="power_action_failed">电源操作失败，请检查 Shell / Root 授权</string>
+    <string name="vpn_reconnect_hint">请手动重连 VPN</string>
+    <string name="power_action_failed">电源操作失败</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>
     <string name="risk_message">此操作会临时加载 KernelSU，可能导致系统不稳定或数据丢失。请确认已备份数据，并仅在本人设备上使用。</string>
     <string name="risk_countdown">%1$d 秒</string>
     <string name="risk_confirm">确认</string>
     <string name="risk_cancel">取消</string>
-    <string name="low_battery">电量需大于 20%%（当前 %1$d%%），无法开始 Root</string>
-    <string name="kernel_blocked">内核不匹配，已阻止执行。支持 5.15.194-android13-8-gd1cdcc28f0f7 或 5.10.*（ksud late-load）</string>
+    <string name="low_battery">电量需大于 20%%（当前 %1$d%%）</string>
+    <string name="kernel_blocked">内核不匹配，已阻止执行</string>
     <string name="btn_shizuku">Shizuku 授权</string>
     <string name="btn_refresh">刷新状态</string>
     <string name="theme_to_light">浅色</string>
@@ -91,6 +91,7 @@
     <string name="phase_idle">当前阶段：待机</string>
     <string name="phase_idle_short">待机</string>
     <string name="phase_format">阶段 %1$d/%2$d · %3$s</string>
+    <string name="phase_race_round">竞态提权 · 第 %1$d 轮</string>
     <string name="progress_placeholder">进度 0/7</string>
     <string name="progress_format">进度 %1$d/%2$d</string>
     <string name="progress_failed">执行失败</string>
@@ -155,7 +156,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <!-- 设置行项 -->
     <string name="row_theme_value_current">%1$s</string>
     <string name="row_check_update">检查更新</string>
-    <string name="update_checking">正在检查更新…</string>
+    <string name="update_checking">检查更新中…</string>
     <string name="update_latest_title">已是最新版本</string>
     <string name="update_latest_message">当前版本 v%1$s 已是最新。</string>
     <string name="update_found_title">发现新版本 %1$s</string>
@@ -169,10 +170,10 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="race_mode_fast">开启</string>
     <string name="race_mode_full">关闭</string>
     <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="wifi_repair_ok">网络已重建，请检查 WiFi 连接</string>
+    <string name="wifi_repair_ok">网络已重建，请检查 WiFi</string>
     <string name="wifi_repair_failed">修复失败：%1$s</string>
     <string name="update_ok">确定</string>
-    <string name="update_check_failed">检查更新失败：%1$s</string>
+    <string name="update_check_failed">检查失败：%1$s</string>
     <string name="row_github">GitHub 仓库</string>
     <string name="row_github_summary">Origins-Eternity/HAN-Root · 点击查看源码</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
@@ -188,7 +189,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="about_content">HAN Root 是面向荣耀设备的一键临时 Root 工具。5.15.194 内核已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列与 Magic VS3，使用内置 ko 重定位加载；5.10.* 内核走管理器 ksud late-load 实验路径（Magic4 5.10.66 目标待实机验证）。\n\n重启即失效；其他内核或构建暂不可用。</string>
     <string name="thanks_title">感谢</string>
     <string name="thanks_content">UAR / CVE-2026-143204 上游研究者\nGhostLock 方法论参考\nSakuramoe233/magic5-one-click-root 提供 ko 与 BTF 对齐\nBakaSU / ReSukiSU 提供 ko 基线\nKernelSU 提供 root 方案\nSukiSU Nova 提供管理器\nHOneClick 提供符号重定位参考</string>
-    <string name="browser_not_found">未找到浏览器，无法打开链接</string>
+    <string name="browser_not_found">未找到浏览器</string>
 
     <!-- 免费/反倒卖声明 -->
     <string name="about_section_free">谨防倒卖</string>

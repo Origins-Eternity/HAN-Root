@@ -23,7 +23,6 @@ import android.text.style.LeadingMarginSpan
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
 import android.widget.*
 import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
@@ -64,13 +63,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPhaseInline: TextView
     private lateinit var tvTips: TextView
     private lateinit var progressHome: ProgressBar
-    private lateinit var progressWrap: View
-    private lateinit var shimmerView: View
 
     private var currentPct = 0
-    // 低帧率流光：执行阶段保持进度条有动感，但避免 60fps 动画抢 CPU 影响竞态
-    private val shimmerHandler = Handler(Looper.getMainLooper())
-    private var shimmerX = 0f
+    @Volatile private var lastRaceRound = 0
     @Volatile private var flowFailed = false
     @Volatile private var shizukuReady = false
     // Shizuku 应用授权 + Shell 的 su 授权都可用，才算 LSP 修复链路就绪。
@@ -153,23 +148,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 低帧率流光（约 11fps）：只在有进度卡片显示时跑，执行 Root 期间也保留 */
-    private val shimmerRunnable = object : Runnable {
-        override fun run() {
-            if (isFinishing || isDestroyed) return
-            val barW = progressWrap.width
-            val shineW = shimmerView.width.takeIf { it > 0 }
-                ?: (120 * resources.displayMetrics.density).toInt()
-            if (barW > 0) {
-                val span = barW + shineW
-                shimmerX += span / 18f
-                if (shimmerX > barW.toFloat()) shimmerX = -shineW.toFloat()
-                shimmerView.translationX = shimmerX
-            }
-            shimmerHandler.postDelayed(this, 90)
-        }
-    }
-
     // 开机时间基准：只在进入 App 时取一次，之后本地计时
     private var uptimeBaseSec = 0L
     private var uptimeBaseElapsed = 0L
@@ -221,8 +199,6 @@ class MainActivity : AppCompatActivity() {
         tvPhaseInline = findViewById(R.id.tvPhaseInline)
         tvTips = findViewById(R.id.tvTips)
         progressHome = findViewById(R.id.progressHome)
-        progressWrap = findViewById(R.id.progressWrap)
-        shimmerView = findViewById(R.id.shimmerView)
 
         rowShizuku = findViewById(R.id.rowShizuku)
         valShizuku = findViewById(R.id.valShizuku)
@@ -306,7 +282,7 @@ class MainActivity : AppCompatActivity() {
                         return@thread
                     }
                     runOnUiThread {
-                        Toast.makeText(this, getString(R.string.lsposed_fixing), Toast.LENGTH_SHORT).show()
+                        toast(getString(R.string.lsposed_fixing))
                     }
                     fixResult = RootEngine.fixLsposed()
                 } finally {
@@ -338,11 +314,11 @@ class MainActivity : AppCompatActivity() {
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
-            if (busy) { Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
             showOptionsPopup(rowTheme, true)
         }
         rowLanguage.setOnClickListener {
-            if (busy) { Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
             showOptionsPopup(rowLanguage, false)
         }
 
@@ -353,7 +329,7 @@ class MainActivity : AppCompatActivity() {
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
         rowFixWifi.setOnClickListener {
             if (busy) {
-                Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show()
+                toast(getString(R.string.busy_no_switch))
                 return@setOnClickListener
             }
             rowFixWifi.isEnabled = false
@@ -464,7 +440,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         tipHandler.removeCallbacks(tipRunnable)
         tipHandler.removeCallbacks(uptimeRunnable)
-        stopShimmer()
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
         releaseWakeLock()
         RootEngine.logSink = null
@@ -683,7 +658,7 @@ class MainActivity : AppCompatActivity() {
             if (!ok) {
                 runOnUiThread {
                     appendLog("Root manager not found")
-                    Toast.makeText(this, getString(R.string.root_manager_not_found), Toast.LENGTH_SHORT).show()
+                    toast(getString(R.string.root_manager_not_found))
                 }
             }
         }
@@ -1027,10 +1002,10 @@ class MainActivity : AppCompatActivity() {
             val scheduled = RootEngine.scheduleNetworkRestore()
             runOnUiThread {
                 if (scheduled) {
-                    Toast.makeText(this, getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG).show()
+                    toast(getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG)
                 }
                 // VPN 需手动重连，与网络恢复结果无关，统一提示
-                Toast.makeText(this, getString(R.string.vpn_reconnect_hint), Toast.LENGTH_LONG).show()
+                toast(getString(R.string.vpn_reconnect_hint), Toast.LENGTH_LONG)
             }
         }
     }
@@ -1098,7 +1073,7 @@ class MainActivity : AppCompatActivity() {
             if (isCurrent) {
                 tv.setOnClickListener {
                     popup.dismiss()
-                    Toast.makeText(this, getString(labelRes), Toast.LENGTH_SHORT).show()
+                    toast(getString(labelRes))
                 }
             } else {
                 tv.setOnClickListener(null)
@@ -1111,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
     /** 右上角电源菜单：关机 / 重启 / 软重启 */
     private fun showPowerPopup(anchor: View) {
         if (busy) {
-            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
+            toast(getString(R.string.power_busy))
             return
         }
         optionsPopup?.dismiss()
@@ -1150,11 +1125,11 @@ class MainActivity : AppCompatActivity() {
     /** 执行电源操作：必须在后台线程运行，并把失败结果回主线程提示，避免"点了没反应" */
     private fun performPower(message: String, action: () -> Result<Unit>) {
         if (busy) {
-            Toast.makeText(this, getString(R.string.power_busy), Toast.LENGTH_SHORT).show()
+            toast(getString(R.string.power_busy))
             return
         }
         appendLog("电源操作：$message")
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        toast(message)
         thread {
             val result = runCatching { action() }.getOrElse { Result.failure(it) }
             val error = result.exceptionOrNull()
@@ -1163,7 +1138,7 @@ class MainActivity : AppCompatActivity() {
                     val detail = error.message?.takeIf { it.isNotBlank() }
                         ?: getString(R.string.power_action_failed)
                     appendLog("电源操作失败: $detail")
-                    Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+                    toast(detail, Toast.LENGTH_LONG)
                 }
             }
         }
@@ -1217,7 +1192,7 @@ class MainActivity : AppCompatActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_url))))
         } catch (e: Exception) {
-            Toast.makeText(this, getString(R.string.browser_not_found), Toast.LENGTH_SHORT).show()
+            toast(getString(R.string.browser_not_found))
         }
     }
 
@@ -1239,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
      * 无更新或失败均静默，避免每次启动打扰。
      */
     private fun checkForUpdate(silent: Boolean = false) {
-        if (!silent) Toast.makeText(this, getString(R.string.update_checking), Toast.LENGTH_SHORT).show()
+        if (!silent) toast(getString(R.string.update_checking))
         appendLog("检查更新开始（silent=$silent，当前 v${appVersionName()}）")
         thread {
             val result = UpdateChecker.fetchLatest()
@@ -1276,11 +1251,10 @@ class MainActivity : AppCompatActivity() {
                 }.onFailure { e ->
                     appendLog("检查更新失败：${e.message}")
                     if (!silent) {
-                        Toast.makeText(
-                            this,
+                        toast(
                             getString(R.string.update_check_failed, e.message ?: ""),
                             Toast.LENGTH_LONG
-                        ).show()
+                        )
                     }
                 }
             }
@@ -1314,7 +1288,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (e: Exception) {
-                Toast.makeText(this, getString(R.string.browser_not_found), Toast.LENGTH_SHORT).show()
+                toast(getString(R.string.browser_not_found))
             }
         }
         dialog.show()
@@ -1393,37 +1367,36 @@ class MainActivity : AppCompatActivity() {
                 ContextCompat.getDrawable(this@MainActivity, R.drawable.progress_bar_rounded)
             tvPhaseInline.text = if (index < 0) getString(R.string.phase_idle_short) else phases[index]
 
-            // 主进度平滑推进，不再一跳一跳
-            ValueAnimator.ofInt(progressHome.progress, pct).apply {
-                duration = 620
-                interpolator = DecelerateInterpolator(1.4f)
-                addUpdateListener { progressHome.progress = it.animatedValue as Int }
-            }.start()
-
-            // 进度数字轻微弹一下，强化“在动”的反馈
-            tvPercent.animate().scaleX(1.1f).scaleY(1.1f).setDuration(130).withEndAction {
-                tvPercent.animate().scaleX(1f).scaleY(1f).setDuration(190).start()
-            }.start()
-
+            // 进度只随真实阶段变化，不做补间动画
+            progressHome.progress = pct
             currentPct = pct
         }
     }
 
-    /** App 退到后台时暂停所有轻量动画；执行 Root 期间不再调用这里 */
+    /** 第三步：按 payload 实际尝试轮数推进显示，避免长时间看起来卡住 */
+    private fun updateRaceProgress(line: String) {
+        val round = Regex("STEP attempt=(\\d+)").find(line)
+            ?.groupValues?.get(1)?.toIntOrNull() ?: return
+        if (round == lastRaceRound) return
+        lastRaceRound = round
+        runOnUiThread {
+            tvPhaseInline.text = getString(R.string.phase_race_round, round)
+            val stepSpan = 100 / phases.size
+            val within = ((round - 1) % 8) * stepSpan / 8
+            progressHome.progress = (2 * stepSpan + within).coerceAtMost(100)
+            currentPct = progressHome.progress
+        }
+    }
+
+    /** App 退到后台时暂停 Tips 轮播 */
     private fun pauseAnimations() {
-        stopShimmer()
         tipHandler.removeCallbacks(tipRunnable)
     }
 
-    /** 回到前台/流程结束时恢复：执行中也要轮播 Tips + 流光，避免看起来卡死 */
+    /** 回到前台/流程结束时恢复 Tips 轮播 */
     private fun resumeAnimations() {
         tipHandler.removeCallbacks(tipRunnable)
-        if (!flowFailed && !rootDone) {
-            tipHandler.postDelayed(tipRunnable, 5000)
-            if (busy) startShimmer() else stopShimmer()
-        } else {
-            stopShimmer()
-        }
+        if (!flowFailed && !rootDone) tipHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()
     }
 
@@ -1449,29 +1422,6 @@ class MainActivity : AppCompatActivity() {
         sec >= 3600 -> getString(R.string.uptime_hm, sec / 3600, (sec % 3600) / 60, sec % 60)
         sec >= 60 -> getString(R.string.uptime_m, sec / 60, sec % 60)
         else -> getString(R.string.uptime_lt1, sec)
-    }
-
-    /** 低帧率流光扫过进度条，让等待阶段一直有可见动感，又不会明显抢竞态所需 CPU */
-    private fun startShimmer() {
-        stopShimmer()
-        if (progressWrap.width <= 0) {
-            progressWrap.post { if (busy) startShimmer() }
-            return
-        }
-        val shineW = shimmerView.width.takeIf { it > 0 }
-            ?: (120 * resources.displayMetrics.density).toInt()
-        shimmerX = -shineW.toFloat()
-        shimmerView.translationX = shimmerX
-        shimmerView.visibility = View.VISIBLE
-        shimmerHandler.removeCallbacks(shimmerRunnable)
-        shimmerHandler.post(shimmerRunnable)
-    }
-
-    private fun stopShimmer() {
-        shimmerHandler.removeCallbacks(shimmerRunnable)
-        shimmerView.visibility = View.INVISIBLE
-        shimmerView.translationX = 0f
-        shimmerX = 0f
     }
 
     /** LSPosed 按钮状态：Shizuku/Shell 授权 > 就绪 > 未 Root > 可修复 */
@@ -1594,7 +1544,7 @@ class MainActivity : AppCompatActivity() {
         if (battery in 0..20) {
             val msg = getString(R.string.low_battery, battery)
             appendLog("BLOCKED $msg")
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            toast(msg, Toast.LENGTH_LONG)
             return
         }
         if (battery < 0) appendLog("Battery level unknown, continue anyway")
@@ -1603,7 +1553,7 @@ class MainActivity : AppCompatActivity() {
         val info = RootEngine.deviceInfo()
         if (!info.supportedKernel) {
             appendLog("BLOCKED kernel mismatch: ${info.kernel}")
-            Toast.makeText(this, getString(R.string.kernel_blocked), Toast.LENGTH_LONG).show()
+            toast(getString(R.string.kernel_blocked), Toast.LENGTH_LONG)
             return
         }
         if (!RootEngine.shizukuAvailable()) {
@@ -1625,12 +1575,12 @@ class MainActivity : AppCompatActivity() {
         flowFailed = false
         failReason = null
         rootDone = false
-        // 执行期间保留 Tips 轮播 + 低帧率流光，避免长时间等待时看起来卡死
+        lastRaceRound = 0
+        // 执行期间保留 Tips 轮播，进度条只随真实阶段/轮数变化
         runOnUiThread {
             applyRootButtonState()
             tipHandler.removeCallbacks(tipRunnable)
             tipHandler.postDelayed(tipRunnable, 1500)
-            startShimmer()
         }
         newLogFile(info.model)
         synchronized(logLock) { logBuf.clear() }
@@ -1668,7 +1618,10 @@ class MainActivity : AppCompatActivity() {
                 // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
                 val raceMode = if (prefs.getBoolean("race_fast_mode", true))
                     RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
-                RootEngine.runExploit({ appendLog(it) }, mode = raceMode).getOrThrow()
+                RootEngine.runExploit({ line ->
+                    appendLog(line)
+                    updateRaceProgress(line)
+                }, mode = raceMode).getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
 
                 if (info.kernelMode == RootEngine.KernelMode.KSU_510) {
@@ -1747,16 +1700,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 所有 Toast 统一走这里：强制压成一行并限制长度，避免长文案折行或看不完 */
+    private fun toast(msg: String, duration: Int = Toast.LENGTH_SHORT) {
+        val oneLine = msg.replace(Regex("\\s+"), " ").trim().take(60)
+        Toast.makeText(this, oneLine, duration).show()
+    }
+
     /** 关键操作提示：既弹 Toast 又写日志页，方便测试时抓取 */
     private fun toastAndLog(msg: String, duration: Int = Toast.LENGTH_SHORT) {
         appendLog(msg)
-        Toast.makeText(this, msg, duration).show()
+        toast(msg, duration)
     }
 
     private fun copyLog() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("uaroot-log", logBuf.toString()))
-        Toast.makeText(this, getString(R.string.toast_log_copied), Toast.LENGTH_SHORT).show()
+        toast(getString(R.string.toast_log_copied))
     }
 
     private fun shareLog() {

@@ -25,7 +25,7 @@
     <string name="shizuku_reauth_action">Open manager</string>
     <string name="shizuku_no_root_title">Temporary root is not loaded</string>
     <string name="shizuku_no_root_message">su is currently unavailable, usually because temporary root was lost after a reboot or kernel panic. Go back to Home and complete one-tap Root first, then authorize Shizuku.</string>
-    <string name="root_manager_not_found">KernelSU / SukiSU manager not found</string>
+    <string name="root_manager_not_found">Manager not found</string>
     <string name="shizuku_dialog_title">Shizuku authorization</string>
     <string name="shizuku_dialog_message">HAN Root needs Shizuku to run the exploit as shell. Open Shizuku, authorize HAN Root, then come back and retry.</string>
     <string name="shizuku_open">Open Shizuku</string>
@@ -51,13 +51,13 @@
     <string name="lsposed_fix_ok">Fixed, restarting UI</string>
     <string name="lsposed_fix_failed">Fix failed: %1$s</string>
     <string name="lsposed_ready">LSPosed ready</string>
-    <string name="lsposed_need_reboot">LSPosed injection is not ready yet. Please retry shortly; if it still fails, re-run one-tap root and try again</string>
+    <string name="lsposed_need_reboot">LSPosed not ready, retry</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
-    <string name="busy_no_switch">Do not switch theme or language during execution</string>
+    <string name="busy_no_switch">Busy, do not switch</string>
     <string name="power_off">Power off</string>
     <string name="restart">Restart</string>
-    <string name="power_busy">Cannot power off or restart during execution</string>
+    <string name="power_busy">Busy, no power action</string>
     <string name="powering_off">Powering off…</string>
     <string name="restarting">Restarting…</string>
     <string name="power_off_confirm_title">Confirm power off</string>
@@ -69,16 +69,16 @@
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
     <string name="net_restored_after_soft_reboot">Network restored</string>
-    <string name="vpn_reconnect_hint">Using VPN? Please reconnect manually</string>
-    <string name="power_action_failed">Power action failed. Check Shell / root authorization.</string>
+    <string name="vpn_reconnect_hint">Reconnect VPN manually</string>
+    <string name="power_action_failed">Power action failed</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
     <string name="risk_title">Risk notice</string>
     <string name="risk_message">This temporarily loads KernelSU and may cause instability or data loss. Back up your data and use it only on your own device.</string>
     <string name="risk_countdown">%1$d s</string>
     <string name="risk_confirm">Confirm</string>
     <string name="risk_cancel">Cancel</string>
-    <string name="low_battery">Battery must be above 20%% (now %1$d%%). Root cannot start.</string>
-    <string name="kernel_blocked">Kernel mismatch, execution blocked. Supports 5.15.194-android13-8-gd1cdcc28f0f7 or 5.10.* via ksud late-load</string>
+    <string name="low_battery">Battery must be above 20%% (now %1$d%%)</string>
+    <string name="kernel_blocked">Kernel not supported, blocked</string>
     <string name="btn_shizuku">Shizuku</string>
     <string name="btn_refresh">Refresh</string>
     <string name="theme_to_light">Light</string>
@@ -88,6 +88,7 @@
     <string name="phase_idle">Phase: idle</string>
     <string name="phase_idle_short">Idle</string>
     <string name="phase_format">Phase %1$d/%2$d · %3$s</string>
+    <string name="phase_race_round">Race exploit · round %1$d</string>
     <string name="progress_placeholder">Step 0/7</string>
     <string name="progress_format">Step %1$d/%2$d</string>
     <string name="progress_failed">Failed</string>
@@ -148,7 +149,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
 
     <string name="row_theme_value_current">%1$s</string>
     <string name="row_check_update">Check for updates</string>
-    <string name="update_checking">Checking for updates…</string>
+    <string name="update_checking">Checking updates…</string>
     <string name="update_latest_title">Up to date</string>
     <string name="update_latest_message">Version v%1$s is up to date.</string>
     <string name="update_found_title">New version %1$s</string>
@@ -162,10 +163,10 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="race_mode_fast">On</string>
     <string name="race_mode_full">Off</string>
     <string name="row_fix_wifi">Repair WiFi</string>
-    <string name="wifi_repair_ok">Network rebuilt, check your WiFi connection</string>
+    <string name="wifi_repair_ok">Network rebuilt, check WiFi</string>
     <string name="wifi_repair_failed">Repair failed: %1$s</string>
     <string name="update_ok">OK</string>
-    <string name="update_check_failed">Update check failed: %1$s</string>
+    <string name="update_check_failed">Check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>
     <string name="row_github_summary">Origins-Eternity/HAN-Root · tap to view source</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
@@ -181,7 +182,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices. On 5.15.194 it is verified on MAG-AN00, same-kernel Magic5 series and Magic VS3 using the bundled relocated ko; 5.10.* uses the experimental manager ksud late-load path (Magic4 5.10.66 target pending device verification).\n\nTemporary, lost on reboot. Other kernels or builds are not supported.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
-    <string name="browser_not_found">No browser found to open the link</string>
+    <string name="browser_not_found">No browser found</string>
 
     <!-- Free / anti-resale notice -->
     <string name="about_section_free">Beware of resale</string>
