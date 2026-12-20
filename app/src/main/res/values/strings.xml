@@ -36,7 +36,7 @@
     <string name="compat_pending">待检测</string>
     <string name="compat_ok">5.15.194 目标内核</string>
     <string name="compat_ok_515180">5.15.180 目标内核</string>
-    <string name="compat_ok_510">5.10 内核 · ksud 加载</string>
+    <string name="compat_ok_510">5.10 内核 · 测试 98260</string>
     <string name="compat_menu_title">兼容内核</string>
     <string name="compat_bad">不兼容内核，已阻止执行</string>
     <string name="ksu_loaded">已加载</string>
@@ -170,9 +170,6 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="race_mode_fast">开启</string>
     <string name="race_mode_full">关闭</string>
     <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="row_test_98260">测试 200 Pro (98260)</string>
-    <string name="test98260_title">98260 测试链</string>
-    <string name="test98260_pick_mode">选择测试模式（只读模式安全，fake 会写内核并可能重启）</string>
     <string name="wifi_repair_ok">网络已重建，WiFi 已连上</string>
     <string name="wifi_repair_failed">修复失败：%1$s</string>
     <string name="wifi_repair_retry">授权已就绪，请重试修复 WiFi</string>

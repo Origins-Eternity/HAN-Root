@@ -956,7 +956,9 @@ object RootEngine {
                 "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delay REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
 
             // 荣耀200（ELI-AN00）：同一组合不同次命中的 delay 不同，全部保留。
+            // 2026-12-20 新增 {3,4,6,5} delay=52：全量扫描 STEP_ROOT attempt=43 命中。
             val p200 = listOf(
+                profile("3,4,6,5", 52, "荣耀200 {3,4,6,5} delay=52"),
                 profile("0,5,6,4", 80, "荣耀200 {0,5,6,4} delay=80"),
                 profile("0,5,6,4", 112, "荣耀200 {0,5,6,4} delay=112"),
                 profile("3,4,6,5", 64, "荣耀200 {3,4,6,5} delay=64"),
@@ -1224,15 +1226,21 @@ object RootEngine {
         }
         onProgress("准备 98260 测试环境（${mode.label}）…")
 
-        // 1) 建目录 + 释放 payload 与 device.cfg。
+        // 1) 建目录 + 按内核分支释放 payload 与 device.cfg。
         //    releaseAssets() 已把 assets/bin 下所有文件放到 /data/local/tmp，
         //    这里只需从那里复制到 extract-kit 目录并 chmod。
-        val payloadName = "cve-2026-98260-uid0"
+        //    - 5.10 / 6.1：用 fam payload（含 5.10/6.1 KMI 分支；两文件字节相同）
+        //      + 对应 device.cfg（5.10 → device-5.10.cfg，6.1 → device.cfg 200 Pro）
+        //    - 其他：通用 payload + device.cfg
+        val kernel = deviceInfo().kernel
+        val fam = kernel.startsWith("5.10.") || kernel.startsWith("6.1.")
+        val payloadName = if (fam) "cve-2026-98260-uid0-6.1" else "cve-2026-98260-uid0"
+        val cfgName = if (kernel.startsWith("5.10.")) "device-5.10.cfg" else "device.cfg"
         val res = exec(
             "mkdir -p $EK_DIR && " +
             "cp -f $DEV/$payloadName $EK_DIR/$payloadName 2>/dev/null && " +
             "chmod 755 $EK_DIR/$payloadName && " +
-            "cp -f $DEV/device.cfg $EK_DIR/device.cfg 2>/dev/null; " +
+            "cp -f $DEV/$cfgName $EK_DIR/device.cfg 2>/dev/null; " +
             "ls -l $EK_DIR/$payloadName $EK_DIR/device.cfg 2>&1",
             timeoutMs = 20_000,
         )
