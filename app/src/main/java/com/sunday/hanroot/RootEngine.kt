@@ -1257,6 +1257,19 @@ object RootEngine {
         val cfgCheck = execSafe("stat -c %s $EK_DIR/device.cfg 2>/dev/null; head -c 8 $EK_DIR/device.cfg 2>/dev/null")
         onProgress("device.cfg: $cfgCheck")
 
+        // 2.5) tracefs 权限探测：98260 依赖 kmem trace 事件拿 k_itimer/cred 地址与 KASLR slide。
+        //      部分机型 SELinux 会把 shell 的 tracefs 读写全挡掉（日志表现为 no_trace_records），
+        //      先探测并写进日志，便于直接定位是读还是写被拒。
+        val trProbe = execSafe(
+            "TR=/sys/kernel/tracing; " +
+            "echo \"selinux=\$(getenforce 2>/dev/null)\"; " +
+            "for f in trace tracing_on per_cpu/cpu0/trace_pipe_raw " +
+            "events/kmem/mm_page_alloc/format events/kmem/rss_stat/trigger " +
+            "events/kmem/mm_page_alloc/enable; do " +
+            "echo \"\$f r=\$([ -r \$TR/\$f ] && echo 1 || echo 0) w=\$([ -w \$TR/\$f ] && echo 1 || echo 0)\"; done"
+        ).trim()
+        onProgress("tracefs 探测:\n$trProbe")
+
         // 3) 后台 setsid 启动。FAKE 模式会驻留，绝不能在前台 waitFor。
         //    EXTRACTKIT_MGR 默认 com.sukisu.ultra（payload 内默认值），与项目行为一致。
         val cmd = "cd $EK_DIR && rm -f $EK_LOG && " +

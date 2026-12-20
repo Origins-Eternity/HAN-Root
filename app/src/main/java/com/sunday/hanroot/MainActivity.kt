@@ -1710,7 +1710,14 @@ class MainActivity : AppCompatActivity() {
                         updateRaceProgress(line)
                     }.getOrThrow()
                     if (!res510.contains("rooted: true")) {
-                        throw IllegalStateException("98260 提权未取得 root")
+                        val why = when {
+                            res510.contains("no_trace_records") ->
+                                "tracefs 被 SELinux 限制，拿不到 kmem 记录"
+                            res510.contains("CHAIN_STOP:") ->
+                                res510.substringAfter("CHAIN_STOP:").substringBefore("\n").trim()
+                            else -> "未取得 root"
+                        }
+                        throw IllegalStateException("98260 提权失败：$why")
                     }
                     appendLog("[3/7] OK 98260 uid=0")
 
