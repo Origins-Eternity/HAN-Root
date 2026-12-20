@@ -108,15 +108,38 @@ object RootEngine {
         // 恢复，所以先埋一个磁盘标记，下次进入主页时消费标记并重置网络栈。
         // 用 execRoot（socket/su）而非普通 shell，确保标记能写入 /data/local/tmp。
         runCatching { execRoot("echo 1 > $NET_RESET_FLAG", 8_000) }
-        val r = execRoot("/data/adb/ksu/bin/ksud soft-reboot", timeoutMs = 20_000)
-        val text = (r.stdout + r.stderr).trim()
-        if (execDenied(r) || text.contains("No such file", ignoreCase = true) ||
-            text.contains("not found", ignoreCase = true)) {
-            // 软重启没真正发生，清掉刚埋的标记，避免下次无谓重置
+
+        // 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket。
+        // socket 是 u:r:ueventd:s0，ksud 在其中会静默失败；而 execRootSocket 把退出码
+        // 恒写成 0，于是日志显示 "CMD[socket]:14444 exit=0 ksud soft-reboot" 看似成功，
+        // 设备却纹丝不动 —— 用户连点 3 次没反应就是这么来的。
+        // 改用 execSu（Shizuku su → 本地 su），与 fixLsposed 里真机验证过的路径一致。
+        val ksud = "/data/adb/ksu/bin/ksud"
+
+        // 先确认 su 通道真的能拿到 root，避免把"su 不可用"误判成软重启成功。
+        // 这一步必须成功，否则明确失败并引导用户授权，而不是静默假成功。
+        val probe = runCatching { execSu("id", 8_000) }.getOrNull()
+            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+        val probeText = probe.stdout + probe.stderr
+        if (!probeText.contains("uid=0(root)")) {
             runCatching { execRoot("rm -f $NET_RESET_FLAG", 8_000) }
-            throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
+            throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
-        Unit
+
+        // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
+        // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
+        val su = runCatching { execSu("$ksud soft-reboot", 10_000) }.getOrNull()
+        if (su == null) return@runCatching Unit
+        val text = (su.stdout + su.stderr).trim()
+        if (!execDenied(su) && !text.contains("No such file", ignoreCase = true) &&
+            !text.contains("not found", ignoreCase = true) &&
+            !text.contains("inaccessible", ignoreCase = true)) {
+            return@runCatching Unit
+        }
+
+        // su 通道报了明确权限/路径错误：清掉标记，如实告知用户
+        runCatching { execRoot("rm -f $NET_RESET_FLAG", 8_000) }
+        throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
     }
 
     /**
@@ -167,32 +190,59 @@ object RootEngine {
         val script = """
             echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             echo BEFORE_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
+            echo BEFORE_WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+            # 1) 飞行模式强制 framework 重建 ConnectivityService/WifiService
             settings put global airplane_mode_on 1
             am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1
             sleep 3
             settings put global airplane_mode_on 0
             am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1
             sleep 2
+            # 2) 彻底停掉 wpa_supplicant，清掉陈旧状态机；把网卡强制 down
             svc wifi disable >/dev/null 2>&1
             sleep 1
             setprop ctl.stop wpa_supplicant >/dev/null 2>&1
             sleep 1
+            ip link set wlan0 down >/dev/null 2>&1
+            sleep 1
+            # 3) 重新拉起。svc wifi enable 会拉起 wpa_supplicant 并让 framework 自动重连已保存网络
             svc wifi enable >/dev/null 2>&1
-            sleep 5
+            sleep 4
+            # 主动触发一次重连（部分机型 enable 后不会自动关联）
+            cmd wifi reconnect >/dev/null 2>&1
+            # 4) 轮询最多 20 秒等 wlan0 真正拿到 IP，而不是只看开关
+            i=0
+            while [ ${'$'}i -lt 20 ]; do
+              WIP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+              [ -n "${'$'}WIP" ] && break
+              i=${'$'}((i+1))
+              sleep 1
+            done
             echo AFTER_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             echo AFTER_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
+            echo AFTER_WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+            echo AFTER_SUPPLICANT=${'$'}(dumpsys wifi 2>/dev/null | grep -i 'mSupplicantState' | head -n1 | tr -d '\n')
             echo WIFI_REPAIR_DONE
         """.trimIndent()
         // 【坑】App 进程 PATH 里没有 su，必须优先走 Shizuku shell 里的 su；
         // execSu 内部再回退到本地绝对路径 su，避免直接 ProcessBuilder("su") 报 error=2。
-        val r = runCatching { execSu(script, 45_000) }
+        val r = runCatching { execSu(script, 75_000) }
             .getOrElse { e -> throw IllegalStateException("无可用 Root 通道：${e.message ?: "未知错误"}") }
         val out = (r.stdout + r.stderr).trim()
         if (execDenied(r)) {
-            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
+            throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
         if (!out.contains("WIFI_REPAIR_DONE")) {
             throw IllegalStateException("修复脚本未完成：$out")
+        }
+        // 【关键】开关打开 ≠ 连上网。必须校验 wlan0 真的拿到 IP，否则如实报失败，
+        // 不再无条件弹「网络已重建」误导用户。
+        val ip = out.lineSequence()
+            .firstOrNull { it.startsWith("AFTER_WLAN0_IP=") }
+            ?.removePrefix("AFTER_WLAN0_IP=")
+            ?.trim()
+        if (ip.isNullOrEmpty()) {
+            throw IllegalStateException("WiFi 已开启但未获取到 IP，请在系统设置里重新选择网络")
         }
         out
     }

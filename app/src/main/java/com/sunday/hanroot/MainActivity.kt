@@ -350,7 +350,14 @@ class MainActivity : AppCompatActivity() {
                         out.split('\n').forEach { appendLog(it) }
                         toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
                     }.onFailure { e ->
-                        toastAndLog(getString(R.string.wifi_repair_failed, e.message ?: ""), Toast.LENGTH_LONG)
+                        val msg = e.message ?: ""
+                        appendLog("=== WIFI REPAIR FAILED === $msg")
+                        // 授权类失败：引导用户去赋权，而不是只弹一句干巴巴的「修复失败」
+                        if (msg.contains("Root 通道") || msg.contains("授权")) {
+                            guideRootAuthForWifi()
+                        } else {
+                            toastAndLog(getString(R.string.wifi_repair_failed, msg), Toast.LENGTH_LONG)
+                        }
                     }
                 }
             }
@@ -1036,6 +1043,23 @@ class MainActivity : AppCompatActivity() {
         tvPhaseInline.text = getString(R.string.phase_rooted)
         tvTips.text = getString(R.string.tip_rooted)
         applyRootButtonState()
+    }
+
+    /**
+     * 修复 WiFi 因权限失败时，引导用户去赋予 Root/Shell 权限。
+     * 区分「临时 Root 未加载」与「Shell 被拒绝」，复用已有的授权引导弹窗。
+     */
+    private fun guideRootAuthForWifi() {
+        thread {
+            val state = RootEngine.shellSuState()
+            runOnUiThread {
+                when (state) {
+                    RootEngine.SuState.OK -> toast(getString(R.string.wifi_repair_retry))
+                    RootEngine.SuState.NO_ROOT -> showShizukuNoRootDialog()
+                    else -> showShizukuReauthDialog()
+                }
+            }
+        }
     }
 
     /** 二次确认弹窗 */

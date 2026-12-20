@@ -170,8 +170,9 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="race_mode_fast">开启</string>
     <string name="race_mode_full">关闭</string>
     <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="wifi_repair_ok">网络已重建，请检查 WiFi</string>
+    <string name="wifi_repair_ok">网络已重建，WiFi 已连上</string>
     <string name="wifi_repair_failed">修复失败：%1$s</string>
+    <string name="wifi_repair_retry">授权已就绪，请重试修复 WiFi</string>
     <string name="update_ok">确定</string>
     <string name="update_check_failed">检查失败：%1$s</string>
     <string name="row_github">GitHub 仓库</string>
