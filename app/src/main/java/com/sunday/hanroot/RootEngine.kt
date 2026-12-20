@@ -167,6 +167,12 @@ object RootEngine {
      */
     fun scheduleNetworkRestore(): Boolean {
         val resultFlag = "$DEV/han_netreset_result"
+        // 【坑 2026-12-20】旧版只停/起 wpa_supplicant 再回读 settings wifi_on，但
+        // svc wifi enable 会立刻把这个开关值写回 1，不管 wlan0 到底连没连上——结果是
+        // 用户看到的「WiFi 图标常亮」，实际 wlan0 仍停在 NO-CARRIER、没有 IP。
+        // 和 repairWifi()/resetNetworkStack(deepWifi=true) 一样补上：飞行模式切换
+        // 强制重建 ConnectivityService/WifiService、cmd wifi reconnect 主动重连，
+        // 最后轮询 wlan0 真实 IP 才算数，而不是只看开关状态。
         val script = "setsid sh -c '" +
                 "echo SCHEDULED > $resultFlag; " +
                 "sleep 10; " +
@@ -176,8 +182,28 @@ object RootEngine {
                 "setprop ctl.stop wpa_supplicant 2>&1; " +
                 "sleep 1; " +
                 "svc wifi enable 2>&1; svc data enable 2>&1; " +
-                "sleep 3; " +
-                "echo WIFI_ON=\$(settings get global wifi_on) > $resultFlag" +
+                "sleep 2; " +
+                "AIRPLANE_BEFORE=\$(settings get global airplane_mode_on 2>/dev/null); " +
+                "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
+                "sleep 2; " +
+                "if [ \"\$AIRPLANE_BEFORE\" = \"1\" ]; then " +
+                "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
+                "else " +
+                "cmd connectivity airplane-mode disable 2>&1 || { settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1; }; " +
+                "fi; " +
+                "sleep 2; " +
+                "svc wifi enable 2>&1; " +
+                "sleep 2; " +
+                "cmd wifi reconnect >/dev/null 2>&1; " +
+                "i=0; " +
+                "while [ \$i -lt 20 ]; do " +
+                "WIP=\$(ip addr show wlan0 2>/dev/null | grep -o \"inet [0-9.]*\" | head -n1); " +
+                "[ -n \"\$WIP\" ] && break; " +
+                "i=\$((i+1)); " +
+                "sleep 1; " +
+                "done; " +
+                "WIP=\$(ip addr show wlan0 2>/dev/null | grep -o \"inet [0-9.]*\" | head -n1); " +
+                "echo WIFI_ON=\$(settings get global wifi_on) IP=\$WIP > $resultFlag" +
                 "' >/dev/null 2>&1 < /dev/null &"
         val r = runCatching { execRootSocket(script, 8_000) }.getOrNull() ?: return false
         return !execDenied(r)
@@ -546,8 +572,15 @@ object RootEngine {
      *
      * 【为什么旧版无效】旧脚本把所有 svc 输出重定向到 /dev/null，只靠末尾 echo 判断成功；
      * 14444 socket 通道里 svc 就算失败也会被吞掉，日志只看到 NETWORK_RESET_DONE，
-     * 实际 WiFi 根本没打开。现在改为：保留命令输出、深度模式停 wpa_supplicant、
-     * 必要时短暂切换飞行模式重置 framework，并最终校验 settings global wifi_on==1。
+     * 实际 WiFi 根本没打开。
+     *
+     * 【2026-12-20 二次修复】即使保留了输出，深度模式校验仍只看 settings global
+     * wifi_on==1——但 svc wifi enable 几乎总会立刻把这个值写回 1，不管 wlan0 有没有
+     * 真的关联上 AP，于是用户看到的就是「WiFi 开关/图标常亮，却始终连不上网」。
+     * 同样，飞行模式强制重建 framework 这一步原本只在 wifi_on!=1 时才触发，而这个
+     * 条件几乎不可能成立，等于形同虚设。现在改为：深度模式下无条件切一次飞行模式、
+     * 额外发 cmd wifi reconnect，并轮询 wlan0 真实拿到 IP（而非只看开关状态）才算
+     * 成功，拿不到 IP 就如实报错，不再误报"已修复"。
      */
     fun resetNetworkStack(
         includeMobileData: Boolean = true,
@@ -563,11 +596,13 @@ object RootEngine {
                     "sleep 1; "
         } else ""
 
-        // WiFi 仍关时，短暂切飞行模式再恢复原状态，强制 framework 重建 WiFi 状态机。
-        // 只在深度模式启用；会先记录原值，结束后恢复，不会把用户留在飞行模式。
+        // 【坑 2026-12-20】旧版用 "settings get global wifi_on != 1" 判断是否需要切飞行
+        // 模式重建 framework：但 svc wifi enable 几乎总会把这个 setting 立刻写回 1，
+        // 不管 wlan0 实际有没有连上——于是这一判断条件几乎永远不成立，飞行模式重建
+        // 这一步实测从没真正跑过。表现正是「WiFi 图标常亮（开关=1）但依旧连不上网」。
+        // 深度模式下必须无条件执行飞行模式切换，不能再靠开关状态门控。
         val stage2 = if (deepWifi) {
-            "if [ \"${'$'}(settings get global wifi_on 2>/dev/null)\" != \"1\" ]; then " +
-                    "echo WIFI_STAGE2_AIRPLANE=1; " +
+            "echo WIFI_STAGE2_AIRPLANE=1; " +
                     "AIRPLANE_BEFORE=${'$'}(settings get global airplane_mode_on 2>/dev/null); " +
                     "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
                     "sleep 2; " +
@@ -579,7 +614,20 @@ object RootEngine {
                     "sleep 2; " +
                     "svc wifi enable 2>&1; " +
                     "sleep 2; " +
-                    "fi; "
+                    "cmd wifi reconnect >/dev/null 2>&1; " +
+                    "sleep 2; "
+        } else ""
+
+        // 深度模式下轮询真实拿到 IP 为止（最多 20 秒），而不是只看开关状态——
+        // 开关=1 不代表 wlan0 已关联并拿到地址，这正是旧版"假成功"的根因。
+        val waitIp = if (deepWifi) {
+            "i=0; " +
+                    "while [ ${'$'}i -lt 20 ]; do " +
+                    "WIP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1); " +
+                    "[ -n \"${'$'}WIP\" ] && break; " +
+                    "i=${'$'}((i+1)); " +
+                    "sleep 1; " +
+                    "done; "
         } else ""
 
         val script = "echo WIFI_BEFORE=${'$'}(settings get global wifi_on 2>/dev/null); " +
@@ -591,19 +639,27 @@ object RootEngine {
                 dataEnable +
                 "sleep 2; " +
                 stage2 +
+                waitIp +
                 "echo WIFI_AFTER=${'$'}(settings get global wifi_on 2>/dev/null); " +
+                "echo WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1); " +
                 "cmd wifi status 2>&1 | head -n 5; " +
                 "echo NETWORK_RESET_DONE"
 
         // 不能只走 Shizuku：没 WiFi 时无线调试/Shizuku 可能起不来，修复入口会死锁。
-        // 三条本地通道依次尝试，但只有「拿到回显且 wifi_on==1」才算真正成功。
+        // 三条本地通道依次尝试。深度模式下必须真的拿到 IP 才算成功；非深度模式
+        // （不涉及 supplicant 重建）仍按开关状态校验，避免改变既有调用方行为。
         var lastOut = ""
+        fun verified(out: String): Boolean =
+            if (deepWifi) hasWlan0Ip(out) else wifiOnFromOutput(out)
         fun tryChannel(name: String, fn: (String, Int) -> ExecResult): ExecResult? {
             val r = runCatching { fn(script, 30_000) }.getOrNull() ?: return null
             val out = (r.stdout + r.stderr).trim()
             lastOut = out
-            val ok = out.contains("NETWORK_RESET_DONE") && wifiOnFromOutput(out)
-            logSink?.invoke("WIFI_RESET[$name] verified=$ok wifi_after=${wifiOnFromOutput(out)}")
+            val ok = out.contains("NETWORK_RESET_DONE") && verified(out)
+            logSink?.invoke(
+                "WIFI_RESET[$name] verified=$ok wifi_after=${wifiOnFromOutput(out)} " +
+                        "ip=${wlan0IpFromOutput(out) ?: "-"}"
+            )
             return if (ok) r else null
         }
 
@@ -614,6 +670,8 @@ object RootEngine {
         throw IllegalStateException(
             if (lastOut.isBlank()) {
                 "无本地 Root 通道可用：请先在管理器给 HAN Root 授权 Root，或保持临时 Root 未重启"
+            } else if (deepWifi) {
+                "WiFi 开关已打开但未获取到 IP，请在系统设置里重新选择网络。诊断输出：\n${lastOut.take(1200)}"
             } else {
                 "WiFi 重置后仍为关闭状态，诊断输出：\n${lastOut.take(1200)}"
             }
@@ -630,6 +688,12 @@ object RootEngine {
                     line.contains("wi-fi is enabled", ignoreCase = true)
         }
     }
+
+    private fun wlan0IpFromOutput(out: String): String? =
+        Regex("WLAN0_IP=inet ([0-9.]+)").find(out)?.groupValues?.getOrNull(1)
+
+    /** 深度模式的真正成功标准：wlan0 实际拿到了地址，而不是仅仅开关打开。 */
+    private fun hasWlan0Ip(out: String): Boolean = !wlan0IpFromOutput(out).isNullOrBlank()
 
     private fun execDenied(r: ExecResult): Boolean {
         val text = r.stdout + r.stderr
