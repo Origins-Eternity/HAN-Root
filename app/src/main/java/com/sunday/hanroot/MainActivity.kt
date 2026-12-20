@@ -358,16 +358,22 @@ class MainActivity : AppCompatActivity() {
             }
             rowFixWifi.isEnabled = false
             thread {
-                acquireWakeLock()
-                val result = RootEngine.repairWifi()
-                releaseWakeLock()
-                runOnUiThread { rowFixWifi.isEnabled = true }
-                result.onSuccess { out ->
-                    appendLog("=== WIFI REPAIR ===")
-                    out.lineSequence().forEach { appendLog(it) }
-                    toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
-                }.onFailure { e ->
-                    toastAndLog(getString(R.string.wifi_repair_failed, e.message ?: ""), Toast.LENGTH_LONG)
+                // 【坑】Toast 必须在主线程 show()，在后台线程直接 toastAndLog 会抛
+                // "Can't toast on a thread that has not called Looper.prepare()" 导致闪退。
+                // 这里后台只取结果，日志与 Toast 全部切回主线程。
+                val result = runCatching {
+                    acquireWakeLock()
+                    try { RootEngine.repairWifi().getOrThrow() } finally { releaseWakeLock() }
+                }
+                runOnUiThread {
+                    rowFixWifi.isEnabled = true
+                    result.onSuccess { out ->
+                        appendLog("=== WIFI REPAIR ===")
+                        out.split('\n').forEach { appendLog(it) }
+                        toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
+                    }.onFailure { e ->
+                        toastAndLog(getString(R.string.wifi_repair_failed, e.message ?: ""), Toast.LENGTH_LONG)
+                    }
                 }
             }
         }

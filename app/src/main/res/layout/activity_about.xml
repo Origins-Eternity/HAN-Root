@@ -145,7 +145,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <TextView android:text="@string/about_section_free" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/primary" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:text="@string/about_section_free" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/text_primary" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 <TextView android:id="@+id/aboutFreeNotice" android:textSize="13sp" android:textColor="@color/text_secondary" android:lineSpacingExtra="6dp" android:layout_marginTop="12dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
             </LinearLayout>
 
