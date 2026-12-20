@@ -291,18 +291,21 @@
 
                 </LinearLayout>
 
+                <!-- 历史日志独立入口：整行大按钮 -->
+                <Button
+                    android:id="@+id/btnHistoryLog"
+                    android:text="@string/btn_history_log"
+                    android:textColor="@color/primary_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:background="@drawable/bg_btn_primary"
+                    app:backgroundTint="@null"
+                    android:stateListAnimator="@null"
+                    android:layout_marginTop="10dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp" />
+
                 <LinearLayout android:orientation="horizontal" android:layout_marginTop="10dp" android:layout_width="match_parent" android:layout_height="wrap_content">
-                    <Button
-                        android:id="@+id/btnHistoryLog"
-                        android:text="@string/btn_history_log"
-                        android:textColor="@color/primary"
-                        android:textSize="13sp"
-                        android:background="@drawable/bg_btn_secondary"
-                        app:backgroundTint="@null"
-                        android:stateListAnimator="@null"
-                        android:layout_weight="1"
-                        android:layout_width="0dp"
-                        android:layout_height="46dp" />
                     <Button
                         android:id="@+id/btnCopyLog"
                         android:text="@string/btn_copy"
@@ -311,7 +314,6 @@
                         android:background="@drawable/bg_btn_secondary"
                         app:backgroundTint="@null"
                         android:stateListAnimator="@null"
-                        android:layout_marginStart="8dp"
                         android:layout_weight="1"
                         android:layout_width="0dp"
                         android:layout_height="46dp" />
@@ -497,6 +499,70 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
+
+    <!-- ============ 独立页面：历史日志（覆盖层，胶囊列表 + 三点菜单） ============ -->
+    <LinearLayout
+        android:id="@+id/pageHistory"
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:background="@color/page_bg"
+        android:elevation="20dp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="34dp"
+        android:paddingBottom="90dp">
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TextView
+                android:id="@+id/btnHistoryBack"
+                android:text="‹"
+                android:textSize="30sp"
+                android:textColor="@color/text_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="4dp"
+                android:paddingEnd="14dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+            <TextView
+                android:text="@string/history_log_title"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/historyEmpty"
+            android:text="@string/history_log_empty"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"
+            android:layout_marginTop="24dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <ScrollView
+            android:layout_marginTop="18dp"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+            <LinearLayout
+                android:id="@+id/historyList"
+                android:orientation="vertical"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </ScrollView>
+    </LinearLayout>
 
     <!-- 底部悬浮胶囊导航：indicator 动画滑动 + 三 tab -->
     <FrameLayout

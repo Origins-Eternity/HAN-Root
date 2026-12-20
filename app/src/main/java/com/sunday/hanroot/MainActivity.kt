@@ -25,7 +25,6 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import android.app.Dialog
-import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
@@ -116,6 +115,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHistoryLog: Button
     private lateinit var btnCopyLog: Button
     private lateinit var btnShareLog: Button
+    private lateinit var pageHistory: View
+    private lateinit var historyList: LinearLayout
+    private lateinit var historyEmpty: TextView
 
     private var busy = false
     // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
@@ -239,6 +241,9 @@ class MainActivity : AppCompatActivity() {
         btnHistoryLog = findViewById(R.id.btnHistoryLog)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
+        pageHistory = findViewById(R.id.pageHistory)
+        historyList = findViewById(R.id.historyList)
+        historyEmpty = findViewById(R.id.historyEmpty)
 
         loadLastLog()
         // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
@@ -314,9 +319,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        btnHistoryLog.setOnClickListener { showHistoryLogDialog() }
+        btnHistoryLog.setOnClickListener { showHistoryPage() }
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }
+        findViewById<View>(R.id.btnHistoryBack).setOnClickListener { closeHistoryPage() }
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
@@ -339,6 +345,9 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             rowFixWifi.isEnabled = false
+            // 【2026-12-20】即时反馈：脚本可能跑 20+ 秒（su 检测 + 轮询 IP），
+            // 点击后到结果弹窗之间没有任何提示，用户会以为「点了没反应」。
+            toast(getString(R.string.wifi_repair_starting))
             thread {
                 // 【坑】Toast 必须在主线程 show()，在后台线程直接 toastAndLog 会抛
                 // "Can't toast on a thread that has not called Looper.prepare()" 导致闪退。
@@ -449,6 +458,14 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         pauseAnimations()
         tipHandler.removeCallbacks(uptimeRunnable)
+    }
+
+    override fun onBackPressed() {
+        if (::pageHistory.isInitialized && pageHistory.visibility == View.VISIBLE) {
+            closeHistoryPage()
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onResume() {
@@ -572,39 +589,101 @@ class MainActivity : AppCompatActivity() {
         logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    /** 历史日志：列出 logs/ 下所有已完成日志，选中后只读加载到日志页。
+    /** 进入独立历史日志页：用胶囊列表列出 logs/ 下所有已完成日志。
+     *  每行最右三个点弹悬浮菜单（查看/分享）；查看=只读加载到日志页，
      *  下次点「一键 Root」会 newLogFile 建新文件，不会往历史文件追加。 */
-    private fun showHistoryLogDialog() {
+    private fun showHistoryPage() {
+        pageHistory.visibility = View.VISIBLE
+        pageHistory.alpha = 0f
+        pageHistory.animate().alpha(1f).setDuration(180).start()
+        refreshHistoryList()
+    }
+
+    private fun closeHistoryPage() {
+        optionsPopup?.dismiss()
+        pageHistory.visibility = View.GONE
+    }
+
+    private fun refreshHistoryList() {
         val files = logDir().listFiles { f ->
             f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
         }?.sortedByDescending { it.lastModified() } ?: emptyList()
-        if (files.isEmpty()) {
-            toast(getString(R.string.history_log_empty))
-            return
-        }
-        val names = files.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.history_log_title))
-            .setItems(names) { _, which ->
-                val picked = files[which]
-                val text = try { picked.readText() } catch (_: Exception) { "" }
-                logFile = picked
-                // 从文件名还原型号/时间前缀
-                val parts = picked.nameWithoutExtension.split("-")
-                if (parts.size >= 2) {
-                    logModel = parts[0]
-                    logTimeTag = parts[1]
-                }
-                synchronized(logLock) {
-                    logBuf.clear()
-                    logBuf.append(text)
-                }
-                tvLog.text = text
-                logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-                toast(getString(R.string.history_log_loaded, picked.name))
+        historyEmpty.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
+        historyList.removeAllViews()
+        for (file in files) {
+            val item = layoutInflater.inflate(R.layout.item_history_log, historyList, false)
+            item.findViewById<TextView>(R.id.historyName).text = file.name
+            // 点整行 = 查看
+            item.setOnClickListener { viewHistoryFile(file) }
+            // 三个点 = 悬浮菜单（查看 / 分享）
+            item.findViewById<View>(R.id.historyMore).setOnClickListener { anchor ->
+                showHistoryItemMenu(anchor, file)
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            historyList.addView(item)
+        }
+    }
+
+    /** 胶囊最右三个点的悬浮菜单：查看 / 分享 */
+    private fun showHistoryItemMenu(anchor: View, file: File) {
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_options, null, false)
+        val optView = view.findViewById<TextView>(R.id.opt0)
+        val optShare = view.findViewById<TextView>(R.id.opt1)
+        view.findViewById<View>(R.id.opt2).visibility = View.GONE
+        optView.text = getString(R.string.history_view)
+        optShare.text = getString(R.string.history_share)
+        optView.setOnClickListener {
+            optionsPopup?.dismiss()
+            viewHistoryFile(file)
+        }
+        optShare.setOnClickListener {
+            optionsPopup?.dismiss()
+            shareLogFile(file)
+        }
+        val d = resources.displayMetrics.density
+        val w = (140 * d).toInt()
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.showAsDropDown(anchor, -w + anchor.width, (4 * d).toInt())
+        optionsPopup = popup
+    }
+
+    /** 查看历史日志：只读加载到日志页并切回「执行」tab */
+    private fun viewHistoryFile(file: File) {
+        val text = try { file.readText() } catch (_: Exception) { "" }
+        logFile = file
+        val parts = file.nameWithoutExtension.split("-")
+        if (parts.size >= 2) {
+            logModel = parts[0]
+            logTimeTag = parts[1]
+        }
+        synchronized(logLock) {
+            logBuf.clear()
+            logBuf.append(text)
+        }
+        tvLog.text = text
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        closeHistoryPage()
+        switchPage(1)
+        toast(getString(R.string.history_log_loaded, file.name))
+    }
+
+    /** 分享指定历史日志文件 */
+    private fun shareLogFile(file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject) + " " + file.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, getString(R.string.history_share)))
+        } catch (e: Exception) {
+            toast(getString(R.string.log_share_fail))
+        }
     }
 
     private fun openOrRequestShizuku() {

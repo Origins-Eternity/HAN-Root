@@ -113,10 +113,12 @@
 
     <!-- 执行页（仅日志） -->
     <string name="card_log">运行日志</string>
-    <string name="btn_history_log">历史日志</string>
-    <string name="history_log_title">选择历史日志</string>
+    <string name="btn_history_log">查看历史日志</string>
+    <string name="history_log_title">历史日志</string>
     <string name="history_log_empty">暂无历史日志</string>
     <string name="history_log_loaded">已加载：%1$s</string>
+    <string name="history_view">查看</string>
+    <string name="history_share">分享</string>
     <string name="btn_copy">复制日志</string>
     <string name="btn_share">分享日志</string>
 
@@ -178,6 +180,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="race_mode_fast">开启</string>
     <string name="race_mode_full">关闭</string>
     <string name="row_fix_wifi">修复 WiFi</string>
+    <string name="wifi_repair_starting">正在检测并修复 WiFi…</string>
     <string name="wifi_repair_ok">网络已重建，WiFi 已连上</string>
     <string name="wifi_already_ok">WiFi 已正常（%1$s），无需修复</string>
     <string name="wifi_repair_failed">修复失败：%1$s</string>

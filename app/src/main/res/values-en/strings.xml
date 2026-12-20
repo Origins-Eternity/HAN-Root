@@ -109,10 +109,12 @@
     <string name="tip_6">Race failures are normal. Reboot and retry</string>
 
     <string name="card_log">Log</string>
-    <string name="btn_history_log">History</string>
-    <string name="history_log_title">Select a past log</string>
+    <string name="btn_history_log">View history</string>
+    <string name="history_log_title">History</string>
     <string name="history_log_empty">No past logs yet</string>
     <string name="history_log_loaded">Loaded: %1$s</string>
+    <string name="history_view">View</string>
+    <string name="history_share">Share</string>
     <string name="btn_copy">Copy</string>
     <string name="btn_share">Share</string>
 
@@ -171,6 +173,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="race_mode_fast">On</string>
     <string name="race_mode_full">Off</string>
     <string name="row_fix_wifi">Repair WiFi</string>
+    <string name="wifi_repair_starting">Checking and repairing WiFi…</string>
     <string name="wifi_repair_ok">Network rebuilt, WiFi connected</string>
     <string name="wifi_already_ok">WiFi already fine (%1$s), no repair needed</string>
     <string name="wifi_repair_failed">Repair failed: %1$s</string>
