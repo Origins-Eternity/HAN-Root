@@ -111,6 +111,8 @@
     <string name="history_log_title">History</string>
     <string name="history_log_empty">No past logs yet</string>
     <string name="history_log_loaded">Log loaded</string>
+    <string name="history_sort_newest">Newest first</string>
+    <string name="history_sort_oldest">Oldest first</string>
     <string name="history_view">View</string>
     <string name="history_share">Share</string>
     <string name="btn_copy">Copy</string>
@@ -172,6 +174,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="race_mode_full">Off</string>
     <string name="row_fix_wifi">Repair WiFi</string>
     <string name="wifi_repair_starting">Checking and repairing WiFi…</string>
+    <string name="wifi_need_shizuku_message">Shizuku authorization was lost, so su cannot run. Shell still has root on your device - no need to re-authorize it in the manager. Re-authorize HAN Root in Shizuku, then retry.</string>
     <string name="wifi_repair_ok">Network rebuilt, WiFi connected</string>
     <string name="wifi_reconnected">WiFi reconnected (%1$s)</string>
     <string name="wifi_repair_failed">Repair failed: %1$s</string>

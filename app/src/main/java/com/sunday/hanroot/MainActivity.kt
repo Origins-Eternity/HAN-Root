@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageHistory: View
     private lateinit var historyList: LinearLayout
     private lateinit var historyEmpty: TextView
+    private lateinit var btnHistorySort: TextView
 
     private var busy = false
     // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
@@ -244,6 +245,7 @@ class MainActivity : AppCompatActivity() {
         pageHistory = findViewById(R.id.pageHistory)
         historyList = findViewById(R.id.historyList)
         historyEmpty = findViewById(R.id.historyEmpty)
+        btnHistorySort = findViewById(R.id.btnHistorySort)
 
         loadLastLog()
         // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
@@ -323,6 +325,13 @@ class MainActivity : AppCompatActivity() {
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }
         findViewById<View>(R.id.btnHistoryBack).setOnClickListener { closeHistoryPage() }
+        btnHistorySort.setOnClickListener {
+            val newest = !prefs.getBoolean("history_newest_first", true)
+            prefs.edit().putBoolean("history_newest_first", newest).apply()
+            updateHistorySortLabel()
+            refreshHistoryList()
+        }
+        updateHistorySortLabel()
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
@@ -602,10 +611,22 @@ class MainActivity : AppCompatActivity() {
         pageHistory.visibility = View.GONE
     }
 
+    /** 排序按钮显示当前顺序，点一下切换，偏好持久化 */
+    private fun updateHistorySortLabel() {
+        val newest = prefs.getBoolean("history_newest_first", true)
+        btnHistorySort.text = getString(
+            if (newest) R.string.history_sort_newest else R.string.history_sort_oldest
+        )
+    }
+
     private fun refreshHistoryList() {
+        val newest = prefs.getBoolean("history_newest_first", true)
         val files = logDir().listFiles { f ->
             f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
-        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        }?.let { list ->
+            if (newest) list.sortedByDescending { it.lastModified() }
+            else list.sortedBy { it.lastModified() }
+        } ?: emptyList()
         historyEmpty.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
         historyList.removeAllViews()
         for (file in files) {
@@ -1182,6 +1203,13 @@ class MainActivity : AppCompatActivity() {
      */
     private fun guideRootAuthForWifi() {
         thread {
+            // 【坑】先判 Shizuku 授权：Shizuku 掉授权后 su 探测必然失败，
+            // 旧逻辑直接落到 showShizukuReauthDialog()，误导成「Shell 没有 Root 授权」。
+            // 实机 Shell 的 Root 授权仍在，只是 HAN Root 的 Shizuku 授权没了。
+            if (!RootEngine.shizukuAvailable()) {
+                runOnUiThread { showShizukuAuthDialogForWifi() }
+                return@thread
+            }
             val state = RootEngine.shellSuState()
             runOnUiThread {
                 when (state) {
@@ -1191,6 +1219,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** WiFi 修复专用：Shizuku 授权丢失时提示重新授权 App，而不是去管理器重复授权 Shell */
+    private fun showShizukuAuthDialogForWifi() {
+        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.7f)
+        dialog.setCanceledOnTouchOutside(true)
+        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
+            getString(R.string.shizuku_dialog_title)
+        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.wifi_need_shizuku_message))
+        view.findViewById<View>(R.id.btnConfirmCancel).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnConfirmOk).apply {
+            text = getString(R.string.shizuku_open)
+            setOnClickListener {
+                dialog.dismiss()
+                openOrRequestShizuku()
+            }
+        }
+        dialog.show()
     }
 
     /** 二次确认弹窗 */
