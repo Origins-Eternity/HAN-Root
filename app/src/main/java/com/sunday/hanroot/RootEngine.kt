@@ -167,38 +167,27 @@ object RootEngine {
      */
     fun scheduleNetworkRestore(): Boolean {
         val resultFlag = "$DEV/han_netreset_result"
-        // 【坑 2026-12-20】旧版只停/起 wpa_supplicant 再回读 settings wifi_on，但
-        // svc wifi enable 会立刻把这个开关值写回 1，不管 wlan0 到底连没连上——结果是
-        // 用户看到的「WiFi 图标常亮」，实际 wlan0 仍停在 NO-CARRIER、没有 IP。
-        // 和 repairWifi()/resetNetworkStack(deepWifi=true) 一样补上：飞行模式切换
-        // 强制重建 ConnectivityService/WifiService、cmd wifi reconnect 主动重连，
-        // 最后轮询 wlan0 真实 IP 才算数，而不是只看开关状态。
+        // 【坑 2026-12-20 根因纠错】旧版 svc wifi disable + 飞行模式切换会令 QCA6490
+        // 走 PCIe 断电，2~3 秒后 enable 撞进半关状态→MHI 固件加载超时(-110)→芯片卡死。
+        // 改为温和重连：只 ip link up + cmd wifi reconnect + 轮询真实 IP，绝不主动关 WiFi。
         val script = "setsid sh -c '" +
                 "echo SCHEDULED > $resultFlag; " +
                 "sleep 10; " +
                 "echo RUNNING > $resultFlag; " +
-                "svc wifi disable 2>&1; svc data disable 2>&1; " +
-                "sleep 2; " +
-                "setprop ctl.stop wpa_supplicant 2>&1; " +
+                "svc data disable 2>&1; " +
                 "sleep 1; " +
-                "svc wifi enable 2>&1; svc data enable 2>&1; " +
-                "sleep 2; " +
-                "AIRPLANE_BEFORE=\$(settings get global airplane_mode_on 2>/dev/null); " +
-                "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
-                "sleep 2; " +
-                "if [ \"\$AIRPLANE_BEFORE\" = \"1\" ]; then " +
-                "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
-                "else " +
-                "cmd connectivity airplane-mode disable 2>&1 || { settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1; }; " +
-                "fi; " +
-                "sleep 2; " +
-                "svc wifi enable 2>&1; " +
-                "sleep 2; " +
+                "svc data enable 2>&1; " +
+                "ip link set wlan0 up >/dev/null 2>&1; " +
+                "WIFI_ON=\$(settings get global wifi_on 2>/dev/null); " +
+                "[ \"\$WIFI_ON\" != \"1\" ] && svc wifi enable >/dev/null 2>&1; " +
+                "SUP=\$(getprop init.svc.wpa_supplicant 2>/dev/null); " +
+                "[ \"\$SUP\" = \"stopped\" ] && setprop ctl.start wpa_supplicant >/dev/null 2>&1; " +
                 "cmd wifi reconnect >/dev/null 2>&1; " +
                 "i=0; " +
                 "while [ \$i -lt 20 ]; do " +
                 "WIP=\$(ip addr show wlan0 2>/dev/null | grep -o \"inet [0-9.]*\" | head -n1); " +
                 "[ -n \"\$WIP\" ] && break; " +
+                "if [ \$((i % 5)) -eq 0 ] && [ \$i -gt 0 ]; then cmd wifi reconnect >/dev/null 2>&1; fi; " +
                 "i=\$((i+1)); " +
                 "sleep 1; " +
                 "done; " +
@@ -212,8 +201,14 @@ object RootEngine {
     /**
      * 修复刷入第三方 KSU 模块后 WiFi 连不上：framework 认为 WiFi 已开，
      * 但 wlan0 停在 NO-CARRIER/DORMANT，wpa_supplicant 状态机与 HAL 不同步。
-     * 手段：切一次飞行模式强制 framework 重建 ConnectivityService/WifiService，
-     * 再停 wpa_supplicant 让 svc wifi enable 重新拉起，最后回读状态校验。
+     *
+     * 【2026-12-20 根因纠错】绝不能先 svc wifi disable 再 enable：
+     * QCA6490 有独立于 framework 的空闲省电定时器(hdd_psoc_idle_timeout_callback)，
+     * disable 令 vdev 销毁→芯片进 idle→psoc shutdown→hif_pci_disable_bus(PCIe 物理断电)，
+     * 2~3 秒后的 enable 撞进半关不关的中间态(Modules not enabled, Present status:2)，
+     * 随后 MHI 上电超时/fallback firmware -110，芯片卡死在 Firmware Download Error→DISABLE。
+     * 因此改为：先探测 wlan0 已有 IP 就直接返回；没有 IP 只做温和重连
+     * (ip link up + cmd wifi reconnect)，不碰 svc wifi disable/enable 开关。
      *
      * 必须走 su context：14444 socket 的 ueventd context 跑不了 svc/am/settings。
      * 刷入模块后临时 payload 已随重启消失，本就只能靠 su，故直接走 su 通道。
@@ -223,30 +218,36 @@ object RootEngine {
             echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             echo BEFORE_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
             echo BEFORE_WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
-            # 1) 飞行模式强制 framework 重建 ConnectivityService/WifiService
-            settings put global airplane_mode_on 1
-            am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1
-            sleep 3
-            settings put global airplane_mode_on 0
-            am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1
-            sleep 2
-            # 2) 彻底停掉 wpa_supplicant，清掉陈旧状态机；把网卡强制 down
-            svc wifi disable >/dev/null 2>&1
-            sleep 1
-            setprop ctl.stop wpa_supplicant >/dev/null 2>&1
-            sleep 1
-            ip link set wlan0 down >/dev/null 2>&1
-            sleep 1
-            # 3) 重新拉起。svc wifi enable 会拉起 wpa_supplicant 并让 framework 自动重连已保存网络
-            svc wifi enable >/dev/null 2>&1
-            sleep 4
-            # 主动触发一次重连（部分机型 enable 后不会自动关联）
+            # 0) wlan0 已经有 IP 就无需任何复位，直接成功返回（避免制造不必要的上下电）
+            CUR_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+            if [ -n "${'$'}CUR_IP" ]; then
+              echo ALREADY_CONNECTED=1
+              echo AFTER_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+              echo AFTER_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
+              echo AFTER_WLAN0_IP=${'$'}CUR_IP
+              echo WIFI_REPAIR_DONE
+              exit 0
+            fi
+            # 1) 温和重连：只把网卡拉 up + 主动重连，绝不 svc wifi disable/enable
+            #    （开关=1 但无 IP 时 framework 已经认为 WiFi 开着，不需要再切开关）
+            ip link set wlan0 up >/dev/null 2>&1
+            WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+            if [ "${'$'}WIFI_ON" != "1" ]; then
+              # 仅当开关确实是关的，才 enable 一次（这是正常上电，不涉及竞态）
+              svc wifi enable >/dev/null 2>&1
+              sleep 3
+            fi
             cmd wifi reconnect >/dev/null 2>&1
-            # 4) 轮询最多 20 秒等 wlan0 真正拿到 IP，而不是只看开关
+            # supplicant 若已死则温和拉起一次（ctl.start 而非先 stop）
+            SUP=${'$'}(getprop init.svc.wpa_supplicant 2>/dev/null)
+            [ "${'$'}SUP" = "stopped" ] && setprop ctl.start wpa_supplicant >/dev/null 2>&1
+            # 2) 轮询最多 20 秒等 wlan0 真正拿到 IP，而不是只看开关
             i=0
             while [ ${'$'}i -lt 20 ]; do
               WIP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
               [ -n "${'$'}WIP" ] && break
+              # 每 5 秒补一次 reconnect，帮 framework 重关联已保存网络
+              if [ ${'$'}((i % 5)) -eq 0 ] && [ ${'$'}i -gt 0 ]; then cmd wifi reconnect >/dev/null 2>&1; fi
               i=${'$'}((i+1))
               sleep 1
             done
@@ -274,9 +275,62 @@ object RootEngine {
             ?.removePrefix("AFTER_WLAN0_IP=")
             ?.trim()
         if (ip.isNullOrEmpty()) {
+            // 【2026-12-20】区分两种失败，不再笼统提示「重新选择网络」：
+            // 命中固件崩溃特征说明芯片已死，framework 层重试无意义。
+            if (wifiFirmwareCrashed()) {
+                // 实验性兜底：尝试 CNSS2 SSR 单独复位 WiFi 子系统（避免整机重启）
+                val ssrDone = tryCnssSsrReset()
+                Thread.sleep(6_000) // 等子系统重新 probe + 重新加载固件
+                val again = runCatching {
+                    execRoot("ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1", 8_000)
+                }.getOrNull()?.let { (it.stdout + it.stderr).trim() }
+                if (!again.isNullOrEmpty()) {
+                    return@runCatching out + "\nCNSS_SSR=1 WIFI_RECOVERED=1 AFTER_WLAN0_IP=$again"
+                }
+                throw IllegalStateException(
+                    "WiFi 芯片固件已崩溃（MHI/Firmware Error）${if (ssrDone) "，已尝试子系统复位仍未恢复" else ""}。" +
+                            "请完整重启手机（必须断电重启，不是软重启）让 WiFi 芯片彻底复位；" +
+                            "若反复出现，建议卸载最近刷入的第三方 KSU 模块。"
+                )
+            }
             throw IllegalStateException("WiFi 已开启但未获取到 IP，请在系统设置里重新选择网络")
         }
         out
+    }
+
+    /**
+     * 检测 dmesg 是否出现 WiFi 芯片固件崩溃特征（QCA6490 / CNSS2）。
+     * 命中说明芯片卡在 Firmware Download Error → DISABLE，framework 层任何
+     * disable/enable/reconnect 都救不回来，只有让芯片彻底断电复位才可能恢复。
+     */
+    private fun wifiFirmwareCrashed(): Boolean {
+        val r = runCatching {
+            execRoot(
+                "dmesg | grep -iE 'MHI power up returns timeout|Firmware Download Error|" +
+                        "fallback firmware.*-110|cnss: fatal|Modules not enabled' | tail -20",
+                10_000
+            )
+        }.getOrNull() ?: return false
+        if (execDenied(r)) return false
+        val text = r.stdout + r.stderr
+        return text.contains("MHI power up returns timeout", true) ||
+                text.contains("Firmware Download Error", true) ||
+                text.contains("cnss: fatal", true) ||
+                (text.contains("fallback firmware", true) && text.contains("-110"))
+    }
+
+    /**
+     * 实验性：通过 CNSS2 的 shutdown 节点尝试单独复位 WiFi 子系统（SSR），
+     * 避免整机重启。仅在固件崩溃且节点可写时尝试一次；失败不阻断，返回 false。
+     * 注意：不同内核节点路径可能不同，找不到就放弃；写节点可能影响调试/触发 ramdump，
+     * 故只作为兜底，优先级低于「如实提示完整重启」。
+     */
+    private fun tryCnssSsrReset(): Boolean {
+        val node = "/sys/devices/platform/soc/b0000000.qcom,cnss-qca-converged/shutdown"
+        val cmd = "[ -w $node ] && echo 1 > $node && echo CNSS_SSR_TRIGGERED || echo CNSS_SSR_UNAVAILABLE"
+        val r = runCatching { execRoot(cmd, 10_000) }.getOrNull() ?: return false
+        if (execDenied(r)) return false
+        return (r.stdout + r.stderr).contains("CNSS_SSR_TRIGGERED")
     }
 
     private fun issuePower(flag: String, powerctl: String) {
@@ -586,59 +640,42 @@ object RootEngine {
         includeMobileData: Boolean = true,
         deepWifi: Boolean = false
     ): Result<Unit> = runCatching {
+        // 【2026-12-20 根因纠错】绝不主动关 WiFi：svc wifi disable / 飞行模式切换
+        // 都会令 QCA6490 走 vdev 销毁→psoc idle→hif_pci_disable_bus(PCIe 断电)，
+        // 2~3 秒后的 enable 撞进半关不关状态→MHI 上电超时→fallback firmware -110，
+        // 芯片卡死在 Firmware Download Error→DISABLE。改为只做温和重连。
         val dataDisable = if (includeMobileData) "svc data disable >/dev/null 2>&1; " else ""
         val dataEnable = if (includeMobileData) "svc data enable >/dev/null 2>&1; " else ""
 
-        // 深度模式：先停掉 supplicant，再让 WifiService 重新拉起它。
-        val stopSupplicant = if (deepWifi) {
-            "echo WIFI_SUPPLICANT_BEFORE=${'$'}(getprop init.svc.wpa_supplicant 2>/dev/null); " +
-                    "setprop ctl.stop wpa_supplicant >/dev/null 2>&1; " +
-                    "sleep 1; "
+        // 仅当 supplicant 已死时温和拉起一次（不先 stop，避免制造状态机抖动）
+        val wifiGentle = if (deepWifi) {
+            "ip link set wlan0 up >/dev/null 2>&1; " +
+                    "WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null); " +
+                    "[ \"${'$'}WIFI_ON\" != \"1\" ] && svc wifi enable >/dev/null 2>&1; " +
+                    "SUP=${'$'}(getprop init.svc.wpa_supplicant 2>/dev/null); " +
+                    "[ \"${'$'}SUP\" = \"stopped\" ] && setprop ctl.start wpa_supplicant >/dev/null 2>&1; " +
+                    "cmd wifi reconnect >/dev/null 2>&1; "
         } else ""
 
-        // 【坑 2026-12-20】旧版用 "settings get global wifi_on != 1" 判断是否需要切飞行
-        // 模式重建 framework：但 svc wifi enable 几乎总会把这个 setting 立刻写回 1，
-        // 不管 wlan0 实际有没有连上——于是这一判断条件几乎永远不成立，飞行模式重建
-        // 这一步实测从没真正跑过。表现正是「WiFi 图标常亮（开关=1）但依旧连不上网」。
-        // 深度模式下必须无条件执行飞行模式切换，不能再靠开关状态门控。
-        val stage2 = if (deepWifi) {
-            "echo WIFI_STAGE2_AIRPLANE=1; " +
-                    "AIRPLANE_BEFORE=${'$'}(settings get global airplane_mode_on 2>/dev/null); " +
-                    "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
-                    "sleep 2; " +
-                    "if [ \"${'$'}AIRPLANE_BEFORE\" = \"1\" ]; then " +
-                    "cmd connectivity airplane-mode enable 2>&1 || { settings put global airplane_mode_on 1; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true 2>&1; }; " +
-                    "else " +
-                    "cmd connectivity airplane-mode disable 2>&1 || { settings put global airplane_mode_on 0; am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false 2>&1; }; " +
-                    "fi; " +
-                    "sleep 2; " +
-                    "svc wifi enable 2>&1; " +
-                    "sleep 2; " +
-                    "cmd wifi reconnect >/dev/null 2>&1; " +
-                    "sleep 2; "
-        } else ""
-
-        // 深度模式下轮询真实拿到 IP 为止（最多 20 秒），而不是只看开关状态——
-        // 开关=1 不代表 wlan0 已关联并拿到地址，这正是旧版"假成功"的根因。
+        // 轮询真实 IP（最多 20 秒，每 5 秒补一次 reconnect），而不是只看开关状态。
         val waitIp = if (deepWifi) {
             "i=0; " +
                     "while [ ${'$'}i -lt 20 ]; do " +
                     "WIP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1); " +
                     "[ -n \"${'$'}WIP\" ] && break; " +
+                    "if [ ${'$'}((i % 5)) -eq 0 ] && [ ${'$'}i -gt 0 ]; then cmd wifi reconnect >/dev/null 2>&1; fi; " +
                     "i=${'$'}((i+1)); " +
                     "sleep 1; " +
                     "done; "
         } else ""
 
         val script = "echo WIFI_BEFORE=${'$'}(settings get global wifi_on 2>/dev/null); " +
-                "svc wifi disable 2>&1; " +
+                "CUR_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1); " +
+                "if [ -n \"${'$'}CUR_IP\" ]; then echo ALREADY_CONNECTED=1; fi; " +
                 dataDisable +
-                "sleep 2; " +
-                stopSupplicant +
-                "svc wifi enable 2>&1; " +
                 dataEnable +
-                "sleep 2; " +
-                stage2 +
+                "sleep 1; " +
+                wifiGentle +
                 waitIp +
                 "echo WIFI_AFTER=${'$'}(settings get global wifi_on 2>/dev/null); " +
                 "echo WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1); " +
@@ -667,9 +704,17 @@ object RootEngine {
         if (tryChannel("local-su", ::execLocalRoot) != null) return@runCatching Unit
         if (tryChannel("shizuku-su", ::execSu) != null) return@runCatching Unit
 
+        // 【2026-12-20】失败时区分「普通未连上」与「芯片固件崩溃」（后者需完整重启）
+        val crashed = deepWifi && wifiFirmwareCrashed()
+        val ssrDone = if (crashed) tryCnssSsrReset() else false
+        if (crashed) Thread.sleep(6_000)
         throw IllegalStateException(
             if (lastOut.isBlank()) {
                 "无本地 Root 通道可用：请先在管理器给 HAN Root 授权 Root，或保持临时 Root 未重启"
+            } else if (crashed) {
+                "WiFi 芯片固件已崩溃（MHI/Firmware Error）${if (ssrDone) "，已尝试子系统复位仍未恢复" else ""}。" +
+                        "请完整重启手机（必须断电重启，不是软重启）让 WiFi 芯片彻底复位；" +
+                        "若反复出现，建议卸载最近刷入的第三方 KSU 模块。"
             } else if (deepWifi) {
                 "WiFi 开关已打开但未获取到 IP，请在系统设置里重新选择网络。诊断输出：\n${lastOut.take(1200)}"
             } else {
