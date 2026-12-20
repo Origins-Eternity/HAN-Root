@@ -21,6 +21,12 @@ object RootEngine {
     private const val TAG = "RootEngine"
     private const val DEV = "/data/local/tmp"
 
+    /** 内核真实异常特征。刻意排除 payload 自身打印的 panic_on_warn/panic_on_oops 文本。 */
+    private val regexKernelFault = Regex(
+        "(?i)(kernel\\s+panic|oops:|fatal\\s+exception|AP_S_PANIC|" +
+            "sys\\.resettype=abnormal|unable\\s+to\\s+handle\\s+kernel\\s+NULL\\s+pointer)"
+    )
+
     /**
      * 日志汇聚：由 MainActivity 注入 appendLog，把所有底层命令执行细节写进日志页，
      * 方便测试新功能时一键抓取完整信息。为 null 时不记录。
@@ -1298,7 +1304,11 @@ object RootEngine {
             for (m in mode.successMarkers) {
                 if (full.contains(m)) { hitMarker = m; break }
             }
-            if (full.contains("panic", ignoreCase = true) || full.contains("oops", ignoreCase = true)) {
+            // 只认真正的内核异常行，不能泛化匹配 "panic"/"oops"：
+            // payload 自己会打印 "[ksu] panic_on_warn=-1"、"stage panic_on_warn ..."，
+            // 泛化匹配会把这些正常日志误判成内核崩溃并提前停止轮询（200pro/6.1 实测踩过）。
+            // 真正的崩溃特征：Kernel panic / Oops: / Fatal exception / 高通 AP_S_PANIC。
+            if (regexKernelFault.containsMatchIn(full)) {
                 kernelFault = true
             }
             val size = execSafe("stat -c %s $EK_LOG 2>/dev/null").trim().toLongOrNull() ?: 0L
