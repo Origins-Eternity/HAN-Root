@@ -771,7 +771,10 @@ object RootEngine {
         val pwnAsset: String
             get() = when (kernelMode) {
                 KernelMode.TARGET_515180 -> "pwn_stage_180"
-                KernelMode.KSU_510 -> "pwn_stage_510"
+                KernelMode.KSU_510 ->
+                    // 两个 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads），
+                    // 按完整构建串分流，避免用错 slide 基准导致提权失败。
+                    if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd" else "pwn_stage_510"
                 else -> "pwn_stage"
             }
         /**

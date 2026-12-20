@@ -1738,10 +1738,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     step = 3
                     setPhase(2)
-                    // 5.10 用 pwn_stage_510（ELF 反推参数），其余用 pwn_stage；
-                    // RootEngine.pwnAsset 会按 kernelMode 自动选择，这里只更新日志标签。
+                    // 5.10 有两个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
+                    // 日志标签直接用实际选中的名字，便于反馈时定位是哪个 5.10 构建。
                     val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
-                        "pwn_stage_510（143204）" else "pwn_stage"
+                        "${info.pwnAsset}（143204）" else "pwn_stage"
                     appendLog("[3/7] 竞态提权 $pwnLabel")
                     // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
                     val raceMode = if (prefs.getBoolean("race_fast_mode", true))
