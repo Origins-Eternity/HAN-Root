@@ -953,25 +953,25 @@ object RootEngine {
         }
 
         if (mode == RaceMode.FAST) {
-            fun profile(cpus: String, delay: Int, note: String): Pair<String, String> =
-                "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delay REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
+            fun profile(cpus: String, delays: String, note: String): Pair<String, String> =
+                "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delays REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
 
-            // 荣耀200（ELI-AN00）：同一组合不同次命中的 delay 不同，全部保留。
-            // 2026-12-20 新增 {3,4,6,5} delay=52：全量扫描 STEP_ROOT attempt=43 命中。
+            // 荣耀200（ELI-AN00）：{3,4,6,5} 是主要命中组合（52/64 都成功过）；
+            // {0,5,6,4} 常过门限/post 但 root=0。延迟用奇数个邻域（3/5 个）：
+            // pwn_stage 的 timing 索引 = total_attempt % 8，奇数个 delay 时 8 个 pass
+            // 能让每个 delay 都轮遍全部 8 组 lead/qlag 时序，覆盖抖动。
             val p200 = listOf(
-                profile("3,4,6,5", 52, "荣耀200 {3,4,6,5} delay=52"),
-                profile("0,5,6,4", 80, "荣耀200 {0,5,6,4} delay=80"),
-                profile("0,5,6,4", 112, "荣耀200 {0,5,6,4} delay=112"),
-                profile("3,4,6,5", 64, "荣耀200 {3,4,6,5} delay=64"),
-                profile("2,3,6,4", 88, "荣耀200 {2,3,6,4} delay=88")
+                profile("3,4,6,5", "52,56,60,64,68", "荣耀200 {3,4,6,5} delay=52/56/60/64/68"),
+                profile("0,5,6,4", "76,80,84,108,112", "荣耀200 {0,5,6,4} delay=76/80/84/108/112"),
+                profile("2,3,6,4", "84,88,92", "荣耀200 {2,3,6,4} delay=84/88/92")
             )
             // 荣耀100（MAA-AN00）：已验证成功组合，之前快扫没有覆盖，导致空跑到全量。
             val p100 = listOf(
-                profile("1,5,4,6", 84, "荣耀100 {1,5,4,6} delay=84")
+                profile("1,5,4,6", "80,84,88", "荣耀100 {1,5,4,6} delay=80/84/88")
             )
             // 90GT/PGT-AN10：8 Gen2 上另有 delay=56 成功样本。
             val p90 = listOf(
-                profile("2,3,6,4", 56, "90GT {2,3,6,4} delay=56")
+                profile("2,3,6,4", "52,56,60", "90GT {2,3,6,4} delay=52/56/60")
             )
             val info = deviceInfo()
             val board = try { android.os.Build.BOARD } catch (_: Throwable) { "" }
