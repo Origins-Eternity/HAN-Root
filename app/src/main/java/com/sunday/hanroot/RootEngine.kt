@@ -757,6 +757,9 @@ object RootEngine {
         /** 兼容行展示用：完整内核版本串（含构建哈希），便于反馈时定位具体构建 */
         val kernelDisplay: String
             get() = kernel.ifEmpty { "-" }
+        /** 兼容行只显示数字部分，如 5.15.194 / 5.10.236 / 6.1.157 */
+        val kernelShort: String
+            get() = Regex("^\\d+\\.\\d+\\.\\d+").find(kernel)?.value ?: kernel.ifEmpty { "-" }
         val supportedKernel: Boolean
             get() = kernelMode != KernelMode.UNSUPPORTED
         val pwnAsset: String
