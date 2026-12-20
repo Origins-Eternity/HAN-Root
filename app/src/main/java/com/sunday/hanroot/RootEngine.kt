@@ -998,6 +998,11 @@ object RootEngine {
             // 或时序参数不变即判定卡死，配合全量扫描的硬时长上限，双保险。
             var lastProgress = ""
             var lastChange = System.currentTimeMillis()
+            // 【2026-12-20】竞态命中后 Stage A 二次采样偶发读到 0x42 poison 会触发
+            // QUARANTINE "stage A leak invalid"。这说明竞态参数正确、只是采样时序偶发
+            // 不对，有限次自动重启重试比直接判失败更有效（MAA 18:34 日志实证：
+            // RACEPOST root=1 + STEP_ROOT stage=1 已命中，却因二次采样终止）。
+            var quarantineRetries = 0
             while (System.currentTimeMillis() < deadline) {
                 val terminal = execSafe(
                     "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
@@ -1007,6 +1012,22 @@ object RootEngine {
                     return true
                 }
                 if (terminal.isNotEmpty()) {
+                    // 【2026-12-20】竞态已命中（STEP_ROOT / root=1）但 Stage A 二次采样
+                    // 偶发 poison 导致的 QUARANTINE，属可恢复的时序抖动，自动重启最多重试 2 次。
+                    // 二次采样成功样本（MAA 18:24 delay=160 lead=5000）证明这条链能通。
+                    val hitRaceButSampleFailed = terminal.contains("QUARANTINE") &&
+                        terminal.contains("stage A leak invalid") &&
+                        execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
+                    if (hitRaceButSampleFailed && quarantineRetries < 2) {
+                        quarantineRetries++
+                        onProgress("竞态已命中但二次采样偶发失效，自动重启重试 $quarantineRetries/2…")
+                        killPwn()
+                        Thread.sleep(500)
+                        startStage(env)
+                        lastProgress = ""
+                        lastChange = System.currentTimeMillis()
+                        continue
+                    }
                     killPwn()
                     onProgress("本轮终止：$terminal")
                     dumpDiagnostics(terminal)
