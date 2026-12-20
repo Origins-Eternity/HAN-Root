@@ -1737,11 +1737,16 @@ class MainActivity : AppCompatActivity() {
                             throw IllegalStateException("98260 提权失败：$why")
                         }
                         // 5.10 回退：143204 竞态链（pwn_stage_510）
+                        // 竞态是概率游戏：5.15 也是 FAST 多轮 + 全量兜底才命中。
+                        // 5.10 此前写死单轮 FULL_SCAN，84 秒跑完就没了；改用同一套
+                        // 竞速模式开关（默认 FAST 多轮，5.10 专属组合优先），未命中再全量。
                         appendLog("[3/7] 98260 未取得 root（$why），回退 143204 竞态链 pwn_stage_510")
+                        val raceMode510 = if (prefs.getBoolean("race_fast_mode", true))
+                            RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
                         RootEngine.runExploit({ line ->
                             appendLog(line)
                             updateRaceProgress(line)
-                        }, mode = RootEngine.RaceMode.FULL_SCAN).getOrThrow()
+                        }, mode = raceMode510).getOrThrow()
                         appendLog("[3/7] OK PWN_SUCCESS")
 
                         step = 4

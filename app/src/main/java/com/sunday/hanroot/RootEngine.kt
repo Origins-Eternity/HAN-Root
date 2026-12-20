@@ -986,9 +986,19 @@ object RootEngine {
             val p90 = listOf(
                 profile("2,3,6,4", "52,56,60", "90GT {2,3,6,4} delay=52/56/60")
             )
+            // 5.10（ALI-AN00/parrot，骁龙 8s Gen3 1+4+3）：143204 竞态从未命中过，
+            // 但 16:37 全量日志里 combo 23 {2,3,4,7} + delay=52 + qlag=2000 曾到
+            // pooo=1（UAF 写生效，仅 last-mile rmem 未清零）。把最接近命中的组合
+            // 排在 FAST 首位，收集 prime CPU7 的样本；再跟上 5.15 已验证的通用组合。
+            val p510 = listOf(
+                profile("2,3,4,7", "48,52,56,60,64", "5.10 {2,3,4,7} delay=48/52/56/60/64"),
+                profile("0,5,6,4", "52,56,60,64,68", "5.10 {0,5,6,4} delay=52/56/60/64/68"),
+                profile("3,4,6,5", "52,56,60,64,68", "5.10 {3,4,6,5} delay=52/56/60/64/68")
+            )
             val info = deviceInfo()
             val board = try { android.os.Build.BOARD } catch (_: Throwable) { "" }
             val known = when {
+                info.model == "ALI-AN00" || board == "parrot" -> p510 + p200 + p90
                 info.model == "MAA-AN00" -> p100 + p200 + p90
                 info.model == "ELI-AN00" -> p200 + p100 + p90
                 info.model in setOf("MAG-AN00", "PGT-AN10") || board == "kalama" ->
