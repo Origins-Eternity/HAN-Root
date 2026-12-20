@@ -102,6 +102,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowFixWifi: View
+    private lateinit var rowTest98260: View
     private lateinit var rowRaceModeValue: TextView
     private lateinit var switchRaceMode: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
@@ -225,6 +226,7 @@ class MainActivity : AppCompatActivity() {
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowFixWifi = findViewById(R.id.rowFixWifi)
+        rowTest98260 = findViewById(R.id.rowTest98260)
         rowRaceModeValue = findViewById(R.id.rowRaceModeValue)
         switchRaceMode = findViewById(R.id.switchRaceMode)
         rowThemeValue = findViewById(R.id.rowThemeValue)
@@ -361,6 +363,22 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+        // 98260 测试链（荣耀 200 Pro / 6.1.157 适配实验）。只做执行+抓日志，不改主流程。
+        rowTest98260.setOnClickListener {
+            if (busy) {
+                toast(getString(R.string.busy_no_switch))
+                return@setOnClickListener
+            }
+            val modes = RootEngine.Test98260Mode.values()
+            android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.test98260_title))
+                .setMessage(getString(R.string.test98260_pick_mode))
+                .setItems(modes.map { "${it.label} (${it.arg})" }.toTypedArray()) { _, which ->
+                    runTest98260Flow(modes[which])
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
@@ -1057,6 +1075,45 @@ class MainActivity : AppCompatActivity() {
                     RootEngine.SuState.OK -> toast(getString(R.string.wifi_repair_retry))
                     RootEngine.SuState.NO_ROOT -> showShizukuNoRootDialog()
                     else -> showShizukuReauthDialog()
+                }
+            }
+        }
+    }
+
+    /** 运行 98260 测试链：后台执行，进度实时写日志页，完成后提示导出。 */
+    private fun runTest98260Flow(mode: RootEngine.Test98260Mode) {
+        if (mode == RootEngine.Test98260Mode.FAKE) {
+            // fake 会写内核并驻留，二次确认
+            showConfirmDialog(
+                getString(R.string.test98260_title),
+                "fake 模式会写内核对象并驻留进程，可能 panic 重启。请确认已在测试机上运行，且无重要数据。",
+            ) { doRunTest98260(mode) }
+            return
+        }
+        doRunTest98260(mode)
+    }
+
+    private fun doRunTest98260(mode: RootEngine.Test98260Mode) {
+        busy = true
+        rowTest98260.isEnabled = false
+        thread {
+            val result = runCatching {
+                acquireWakeLock()
+                try {
+                    RootEngine.runTest98260(mode) { line -> runOnUiThread { appendLog(line) } }.getOrThrow()
+                } finally {
+                    releaseWakeLock()
+                }
+            }
+            runOnUiThread {
+                busy = false
+                rowTest98260.isEnabled = true
+                result.onSuccess { fullLog ->
+                    appendLog("=== 98260 测试日志（可点分享日志导出）===")
+                    toastAndLog(getString(R.string.test98260_title), Toast.LENGTH_SHORT)
+                }.onFailure { e ->
+                    appendLog("=== 98260 测试失败：${e.message ?: "未知错误"} ===")
+                    toast(e.message?.take(60) ?: "测试失败", Toast.LENGTH_LONG)
                 }
             }
         }
