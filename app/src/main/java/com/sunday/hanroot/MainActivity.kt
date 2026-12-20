@@ -65,7 +65,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressHome: ProgressBar
 
     private var currentPct = 0
-    @Volatile private var lastRaceRound = 0
+    private var progressAnimator: ValueAnimator? = null
+    @Volatile private var raceTicks = 0
+    @Volatile private var lastRaceRound = -1
     @Volatile private var flowFailed = false
     @Volatile private var shizukuReady = false
     // Shizuku 应用授权 + Shell 的 su 授权都可用，才算 LSP 修复链路就绪。
@@ -440,6 +442,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         tipHandler.removeCallbacks(tipRunnable)
         tipHandler.removeCallbacks(uptimeRunnable)
+        progressAnimator?.cancel()
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
         releaseWakeLock()
         RootEngine.logSink = null
@@ -1023,6 +1026,7 @@ class MainActivity : AppCompatActivity() {
         failReason = null
         tipHandler.removeCallbacks(tipRunnable)
         setPhase(6)
+        completeProgress()
         tvPhaseInline.text = getString(R.string.phase_rooted)
         tvTips.text = getString(R.string.tip_rooted)
         applyRootButtonState()
@@ -1356,35 +1360,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 进度条只前进不后退；平滑补间但不做流光/缩放动画 */
+    private fun animateProgress(target: Int) {
+        val to = target.coerceIn(0, 100)
+        if (to == 0) {
+            progressAnimator?.cancel()
+            progressHome.progress = 0
+            currentPct = 0
+            return
+        }
+        if (to <= progressHome.progress) {
+            currentPct = progressHome.progress
+            return
+        }
+        progressAnimator?.cancel()
+        progressAnimator = ValueAnimator.ofInt(progressHome.progress, to).apply {
+            duration = 260
+            interpolator = DecelerateInterpolator(1.2f)
+            addUpdateListener { progressHome.progress = it.animatedValue as Int }
+            start()
+        }
+        currentPct = to
+    }
+
     /** 主页进度卡片：进度 n/7 + 当前阶段 + Tips */
     private fun setPhase(index: Int) {
         runOnUiThread {
             val step = if (index < 0) 0 else index + 1
-            val pct = step * 100 / phases.size
             tvPercent.text = getString(R.string.progress_format, step, phases.size)
             tvPercent.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary))
             progressHome.progressDrawable =
                 ContextCompat.getDrawable(this@MainActivity, R.drawable.progress_bar_rounded)
             tvPhaseInline.text = if (index < 0) getString(R.string.phase_idle_short) else phases[index]
-
-            // 进度只随真实阶段变化，不做补间动画
-            progressHome.progress = pct
-            currentPct = pct
+            // 阶段开始时停在本阶段起点，剩余进度交给真实事件推进
+            animateProgress(if (index < 0) 0 else index * 100 / phases.size)
         }
     }
 
-    /** 第三步：按 payload 实际尝试轮数推进显示，避免长时间看起来卡住 */
+    /** Root 完成后补满进度 */
+    private fun completeProgress() {
+        runOnUiThread {
+            tvPercent.text = getString(R.string.progress_format, phases.size, phases.size)
+            animateProgress(100)
+        }
+    }
+
+    /** 第三步：按 payload 实际尝试轮数推进显示，严格单调，避免来回跳 */
     private fun updateRaceProgress(line: String) {
+        // 新阶段开始：重置轮数基准，但进度条不回退
+        if (line.contains("快速模式") || line.contains("全量扫描") || line.contains("启动 pwn_stage")) {
+            lastRaceRound = -1
+            return
+        }
         val round = Regex("STEP attempt=(\\d+)").find(line)
             ?.groupValues?.get(1)?.toIntOrNull() ?: return
         if (round == lastRaceRound) return
         lastRaceRound = round
+        raceTicks++
         runOnUiThread {
             tvPhaseInline.text = getString(R.string.phase_race_round, round)
-            val stepSpan = 100 / phases.size
-            val within = ((round - 1) % 8) * stepSpan / 8
-            progressHome.progress = (2 * stepSpan + within).coerceAtMost(100)
-            currentPct = progressHome.progress
+            val span = 100 / phases.size
+            val within = (raceTicks.coerceAtMost(24) * span / 24).coerceAtMost(span)
+            animateProgress(2 * span + within)
         }
     }
 
@@ -1575,7 +1612,8 @@ class MainActivity : AppCompatActivity() {
         flowFailed = false
         failReason = null
         rootDone = false
-        lastRaceRound = 0
+        raceTicks = 0
+        lastRaceRound = -1
         // 执行期间保留 Tips 轮播，进度条只随真实阶段/轮数变化
         runOnUiThread {
             applyRootButtonState()
