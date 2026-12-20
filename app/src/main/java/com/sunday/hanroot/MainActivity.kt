@@ -738,11 +738,11 @@ class MainActivity : AppCompatActivity() {
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
                 // 内核行已显示完整内核串；兼容行只显示数字版本 + 括号里的执行链路，
-                // 避免两行重复。如：5.15.194（143204 竞态链）、5.10.236（98260 链）。
+                // 避免两行重复。如：5.15.194（143204 竞态链）、5.10.236（143204 竞态链）。
                 val chainRes = when (info.kernelMode) {
                     RootEngine.KernelMode.TARGET_515194,
-                    RootEngine.KernelMode.TARGET_515180 -> R.string.chain_143204
-                    RootEngine.KernelMode.KSU_510 -> R.string.chain_510
+                    RootEngine.KernelMode.TARGET_515180,
+                    RootEngine.KernelMode.KSU_510 -> R.string.chain_143204
                     RootEngine.KernelMode.KSU_61 -> R.string.chain_98260
                     else -> R.string.compat_bad
                 }
@@ -1699,14 +1699,14 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.waitForIdle { appendLog(it) }
                 appendLog("[2/7] OK")
 
-                if (info.kernelMode == RootEngine.KernelMode.KSU_510 || info.kernelMode == RootEngine.KernelMode.KSU_61) {
-                    // 5.10 / 6.1：先走 98260 链（timer UAF -> fake cred -> ksu_stage late-load）。
-                    // 5.10 额外内置 143204 竞态链（pwn_stage_510，参数由 5.10 ELF 反推）；
-                    // 98260 被 SELinux/tracefs 挡住时回退 143204。6.1 缺 .cfi_jt，仅 98260。
+                if (info.kernelMode == RootEngine.KernelMode.KSU_61) {
+                    // 6.1：只有 98260 链（timer UAF -> fake cred -> ksu_stage late-load）。
+                    // 6.1 缺 .cfi_jt 跳板，143204 竞态链不可用，只能走 98260。
+                    // 5.10 的 98260 被 SELinux/tracefs 挡死（errno=13/recs=0），
+                    // 已改为直接走 143204 竞态链（见下方 else 分支，pwn_stage_510）。
                     step = 3
                     setPhase(2)
-                    val kLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_61) "6.1" else "5.10"
-                    appendLog("[3/7] 98260 提权链（$kLabel）")
+                    appendLog("[3/7] 98260 提权链（6.1）")
                     val res510 = RootEngine.runTest98260(RootEngine.Test98260Mode.FAKE) { line ->
                         appendLog(line)
                         updateRaceProgress(line)
@@ -1733,44 +1733,16 @@ class MainActivity : AppCompatActivity() {
                                 res510.substringAfter("CHAIN_STOP:").substringBefore("\n").trim()
                             else -> "未取得 root"
                         }
-                        if (info.kernelMode == RootEngine.KernelMode.KSU_61) {
-                            throw IllegalStateException("98260 提权失败：$why")
-                        }
-                        // 5.10 回退：143204 竞态链（pwn_stage_510）
-                        // 竞态是概率游戏：5.15 也是 FAST 多轮 + 全量兜底才命中。
-                        // 5.10 此前写死单轮 FULL_SCAN，84 秒跑完就没了；改用同一套
-                        // 竞速模式开关（默认 FAST 多轮，5.10 专属组合优先），未命中再全量。
-                        appendLog("[3/7] 98260 未取得 root（$why），回退 143204 竞态链 pwn_stage_510")
-                        val raceMode510 = if (prefs.getBoolean("race_fast_mode", true))
-                            RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
-                        RootEngine.runExploit({ line ->
-                            appendLog(line)
-                            updateRaceProgress(line)
-                        }, mode = raceMode510).getOrThrow()
-                        appendLog("[3/7] OK PWN_SUCCESS")
-
-                        step = 4
-                        setPhase(3)
-                        appendLog("[4/7] 导出本次开机 kallsyms")
-                        val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
-                        appendLog("[4/7] OK ${firstNonBlank(symbols)}")
-
-                        step = 5
-                        setPhase(4)
-                        appendLog("[5/7] 修补 ko 符号与 vermagic")
-                        val patched = RootEngine.patchKo().getOrThrow().trim()
-                        appendLog("[5/7] OK ${firstNonBlank(patched)}")
-
-                        step = 6
-                        setPhase(5)
-                        appendLog("[6/7] 加载 KernelSU 模块")
-                        val loaded = RootEngine.loadKo().getOrThrow().trim()
-                        appendLog("[6/7] OK ${firstNonBlank(loaded)}")
+                        throw IllegalStateException("98260 提权失败：$why")
                     }
                 } else {
                     step = 3
                     setPhase(2)
-                    appendLog("[3/7] 竞态提权 pwn_stage")
+                    // 5.10 用 pwn_stage_510（ELF 反推参数），其余用 pwn_stage；
+                    // RootEngine.pwnAsset 会按 kernelMode 自动选择，这里只更新日志标签。
+                    val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
+                        "pwn_stage_510（143204）" else "pwn_stage"
+                    appendLog("[3/7] 竞态提权 $pwnLabel")
                     // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
                     val raceMode = if (prefs.getBoolean("race_fast_mode", true))
                         RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
