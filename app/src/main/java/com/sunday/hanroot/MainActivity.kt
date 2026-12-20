@@ -996,6 +996,8 @@ class MainActivity : AppCompatActivity() {
             val rooted = sameBoot || RootEngine.isRooted()
             rootDone = rooted
             if (rooted) {
+                // 【2026-12-20】成功后清掉本开机周期的失败锁，避免残留标记
+                prefs.edit().putBoolean("flow_failed", false).apply()
                 markRootDone()
                 runOnUiThread {
                     if (!busy) showRootedState()
@@ -1006,6 +1008,12 @@ class MainActivity : AppCompatActivity() {
                     restoreNetworkAfterSoftReboot()
                 }
             } else {
+                // 【2026-12-20】失败锁按 boot_id 持久化：同一次开机内 root 失败过就锁死，
+                // 退出应用重开也绕不过去（旧版 flowFailed 只是内存变量，重开即解锁）。
+                // 只有完整重启（boot_id 变化）才解锁，符合「必须重启才能下一次 root」。
+                val failedBoot = prefs.getString("flow_failed_boot", null)
+                flowFailed = bootId != null && prefs.getBoolean("flow_failed", false) &&
+                        bootId == failedBoot
                 prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
                 lsposedActive = false
                 runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
@@ -1659,6 +1667,9 @@ class MainActivity : AppCompatActivity() {
         busy = true
         acquireWakeLock()
         flowFailed = false
+        // 真正开始新一轮执行，清掉上一次的失败锁（正常路径下按钮已锁死无法进入此处；
+        // 保留清理是为了让「成功→再执行」等合法重入不残留旧标记）
+        prefs.edit().putBoolean("flow_failed", false).apply()
         failReason = null
         rootDone = false
         raceTicks = 0
@@ -1779,6 +1790,12 @@ class MainActivity : AppCompatActivity() {
                 appendLog("DONE")
             } catch (e: Throwable) {
                 flowFailed = true
+                // 【2026-12-20】失败锁按 boot_id 持久化：同一次开机内失败过就锁死，
+                // 退出应用重开也绕不过去；完整重启（boot_id 变）才自动解锁。
+                prefs.edit()
+                    .putBoolean("flow_failed", true)
+                    .putString("flow_failed_boot", RootEngine.bootId())
+                    .apply()
                 val reason = e.message?.takeIf { it.isNotBlank() } ?: "竞态未命中，请重启后再试"
                 failReason = reason
                 appendLog("FAILED at step $step/7: $reason")
