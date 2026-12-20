@@ -1043,6 +1043,16 @@ object RootEngine {
             // 或时序参数不变即判定卡死，配合全量扫描的硬时长上限，双保险。
             var lastProgress = ""
             var lastChange = System.currentTimeMillis()
+            // 【2026-12-20】attempt 号回绕检测：全量扫描表里 attempt 从大变小（如 103→1）
+            // 说明扫描表跑完一轮。旧版把它当"进度变化"重置计时，继续空转第二轮第三轮；
+            // 实测第一轮 attempt 101/102/103 每个卡 25 秒刷 8 次，回绕后又卡 1/2/3，
+            // 4 分钟全耗在这上面。这里记录上一次 attempt 号，回绕时给出提示但不重启
+            // （第二轮仍可能命中），主要用于日志可读性与停滞判断的重置。
+            var lastAttempt = -1
+            fun attemptOf(line: String): Int {
+                val m = Regex("attempt=(\\d+)").find(line) ?: return -1
+                return m.groupValues[1].toIntOrNull() ?: -1
+            }
             // 【2026-12-20】竞态命中后 Stage A 二次采样偶发读到 0x42 poison 会触发
             // QUARANTINE "stage A leak invalid"。这说明竞态参数正确、只是采样时序偶发
             // 不对，有限次自动重启重试比直接判失败更有效（MAA 18:34 日志实证：
@@ -1083,6 +1093,12 @@ object RootEngine {
                     "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
                 ).trim()
                 if (latest != lastProgress) {
+                    val a = attemptOf(latest)
+                    if (a > 0 && lastAttempt > 0 && a < lastAttempt) {
+                        // attempt 号回绕（如 103→1）：扫描表跑完一轮仍未命中
+                        onProgress("全量扫描已跑完一轮（attempt $lastAttempt→$a）未命中，继续下一轮…")
+                    }
+                    if (a > 0) lastAttempt = a
                     lastProgress = latest
                     lastChange = System.currentTimeMillis()
                 }
@@ -1129,9 +1145,12 @@ object RootEngine {
                 crowWin,
                 profile("1,5,4,6", "80,84,88", "荣耀100 {1,5,4,6} delay=80/84/88")
             )
-            // 90GT/PGT-AN10：8 Gen2 上另有 delay=56 成功样本。
+            // 90GT/PGT-AN10（kalama，8 Gen2）：{2,3,6,4} delay=84 是本机实测成功点
+            // （12:57 全量扫描 attempt=51 stage=2 → PWN_SUCCESS，仅 15 秒命中）。
+            // 旧版只有 52/56/60，不含 84，导致每次都空跑到全量扫描才命中。
+            // delay=84/88 覆盖成功点及邻近抖动，只跑本机组合，不再拼其它机型。
             val p90 = listOf(
-                profile("2,3,6,4", "52,56,60", "90GT {2,3,6,4} delay=52/56/60")
+                profile("2,3,6,4", "84,88", "90GT {2,3,6,4} delay=84/88 (本机 12:57 成功点)")
             )
             // 5.10（ALI-AN00/parrot，骁龙 6 Gen 1 = 4×A78@2.2G + 4×A55@1.8G，
             // cpu0-3 小核 / cpu4-7 大核，无超大核）：143204 竞态从未命中过，
@@ -1155,13 +1174,21 @@ object RootEngine {
             )
             val info = deviceInfo()
             val board = try { android.os.Build.BOARD } catch (_: Throwable) { "" }
+            // 【2026-12-20 按用户要求改为「严格只跑本机」】
+            // 旧版每个机型都把其它机型的列表拼在后面兜底（如 kalama = p90+p200+p100），
+            // 导致 MAG-AN00 跑 7 组、其中 crow(MAA/ELI 专用)重复两次，既慢又无效。
+            // 现在每台设备只跑自己已验证成功的组合；不命中就快速进全量扫描兜底。
             val known = when {
-                info.model == "ALI-AN00" || board == "parrot" -> p510 + p200 + p90
-                info.model == "MAA-AN00" -> p100 + p200 + p90
-                info.model == "ELI-AN00" -> p200 + p100 + p90
-                info.model in setOf("MAG-AN00", "PGT-AN10") || board == "kalama" ->
-                    p90 + p200 + p100
-                else -> p200 + p100 + p90
+                info.model == "ALI-AN00" || board == "parrot" -> p510
+                info.model == "MAA-AN00" -> p100
+                info.model == "ELI-AN00" -> p200
+                info.model in setOf("MAG-AN00", "PGT-AN10") || board == "kalama" -> p90
+                // 未知机型没有专属已验证组合，用最通用的 90GT/200 各一组快速试，
+                // 仍不命中就进全量，避免拼一长串别人的列表。
+                else -> listOf(
+                    profile("0,5,6,4", "80", "通用 {0,5,6,4} delay=80"),
+                    profile("2,3,6,4", "88", "通用 {2,3,6,4} delay=88")
+                )
             }
             val fastProfiles = known.mapIndexed { i, (env, note) ->
                 env to "快速模式 ${i + 1}/${known.size}：$note，轮转 8 组时序…"
@@ -1170,17 +1197,19 @@ object RootEngine {
                 if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
             }
             onProgress("快速模式未命中，切换全量扫描…")
-            // 硬上限 4 分钟（5.15 成功样本是 3.5 分钟命中，够用）；停滞 60 秒即止损，
-            // 避免卡死时空转数分钟拖到系统 watchdog 重启。
+            // 硬上限 4 分钟；停滞阈值 60s→20s（2026-12-20）：
+            // 正常单次 attempt 约 0.3s，偶发卡顿时约 25s/attempt；60s 阈值会让
+            // 单个 attempt 卡 25s 反复刷 8 次也不触发，白耗到 4 分钟硬超时。
+            // 20s 仍有 60 倍冗余，能及时止损并提示重启，避免拖到看门狗整机重启。
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                "全量扫描：自动适配 CPU 组合…", 4 * 60 * 1000L, 60_000L, fatalOnMiss = true
+                "全量扫描：自动适配 CPU 组合…", 4 * 60 * 1000L, 20_000L, fatalOnMiss = true
             )
         } else {
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…",
-                4 * 60 * 1000L, 60_000L, fatalOnMiss = true
+                4 * 60 * 1000L, 20_000L, fatalOnMiss = true
             )
         }
     }
