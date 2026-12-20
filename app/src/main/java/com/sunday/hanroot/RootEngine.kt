@@ -1147,10 +1147,17 @@ object RootEngine {
             )
             // 90GT/PGT-AN10（kalama，8 Gen2）：{2,3,6,4} delay=84 是本机实测成功点
             // （12:57 全量扫描 attempt=51 stage=2 → PWN_SUCCESS，仅 15 秒命中）。
-            // 旧版只有 52/56/60，不含 84，导致每次都空跑到全量扫描才命中。
-            // delay=84/88 覆盖成功点及邻近抖动，只跑本机组合，不再拼其它机型。
+            // 【2026-12-20 关键修复】delay 必须是奇数个！pwn_stage 里
+            //   total_attempt = pwn_pass * delay_count + attempt_index;
+            //   ti = total_attempt % 8; lead/qlag = timing_table[ti]
+            // delay_count=2（偶数）时，delay=84（index 0）只能配到 ti=0/2/4/6，
+            // delay=88（index 1）只能配到 ti=1/3/5/7。而 12:57 成功点的真实参数是
+            // delay=84 + lead=2000/qlag=0（ti=3）——偶数 delay 配奇数 ti，
+            // 在当前 FAST 里根本不会被跑到，所以每次都空跑到全量才命中。
+            // 改成 3 个 delay（奇数）后，每个 delay 都能轮遍全部 8 组 lead/qlag，
+            // 成功点 delay=84 + ti=3 在 pass=1 即被覆盖。
             val p90 = listOf(
-                profile("2,3,6,4", "84,88", "90GT {2,3,6,4} delay=84/88 (本机 12:57 成功点)")
+                profile("2,3,6,4", "84,88,92", "90GT {2,3,6,4} delay=84/88/92 (本机 12:57 成功点 84+lead2000)")
             )
             // 5.10（ALI-AN00/parrot，骁龙 6 Gen 1 = 4×A78@2.2G + 4×A55@1.8G，
             // cpu0-3 小核 / cpu4-7 大核，无超大核）：143204 竞态从未命中过，
