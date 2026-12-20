@@ -718,20 +718,16 @@ class MainActivity : AppCompatActivity() {
             shizukuReady = apiReady
             lspAuthReady = shellReady
             runOnUiThread {
-                // 设备信息不依赖 Shizuku，直接显示（同 ReSukiSU）
-                val fullyReady = apiReady && shellReady
+                // 状态行只反映 Shizuku 本身授权态，不掺 su：一键 Root（临时 Root）
+                // 只需要 Shizuku 的 shell 权限跑 pwn_stage，su 是 Root 成功后才有的，
+                // 未 Root 时 su 不可用属正常，不该显示成「需要处理」迷惑用户。
                 valShizuku.text = getString(
-                    when {
-                        !apiReady -> R.string.shizuku_no
-                        !shellReady -> R.string.shizuku_shell_lost
-                        else -> R.string.shizuku_ok
-                    }
+                    if (apiReady) R.string.shizuku_ok else R.string.shizuku_no
                 )
-                // 已完全授权（应用权限 + Shell su）时隐藏箭头并禁用整行点击；
-                // 只有未授权或 su 不可用时才允许点击处理。
-                chevronShizuku.visibility = if (fullyReady) View.GONE else View.VISIBLE
-                rowShizuku.isClickable = !fullyReady
-                rowShizuku.isFocusable = !fullyReady
+                // 已授权即隐藏箭头并禁用整行点击；只有未授权时才允许点击去授权。
+                chevronShizuku.visibility = if (apiReady) View.GONE else View.VISIBLE
+                rowShizuku.isClickable = !apiReady
+                rowShizuku.isFocusable = !apiReady
                 applyRootButtonState()
                 applyLsposedButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
@@ -1507,17 +1503,13 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** LSPosed 按钮状态：Shizuku/Shell 授权 > 就绪 > 未 Root > 可修复 */
+    /** LSPosed 按钮状态：Shizuku 未授权时隐藏 > 就绪 > 未 Root > 可修复 */
     private fun applyLsposedButtonState() {
+        // 一键 Root（临时 Root）只需要 Shizuku 授权；Shizuku 未就绪时隐藏修复按钮，
+        // 避免和主按钮同时提示「请先授权 Shizuku」造成重复。su 只影响修复 LSPosed。
+        btnFixLsposed.visibility = if (shizukuReady) View.VISIBLE else View.GONE
+        if (!shizukuReady) return
         when {
-            !shizukuReady -> {
-                btnFixLsposed.apply {
-                    isEnabled = true
-                    text = getString(R.string.lsposed_need_shizuku)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
-                }
-            }
             lsposedActive -> {
                 btnFixLsposed.apply {
                     isEnabled = false
