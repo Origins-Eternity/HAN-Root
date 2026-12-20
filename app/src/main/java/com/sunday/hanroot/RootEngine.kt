@@ -763,7 +763,11 @@ object RootEngine {
         val supportedKernel: Boolean
             get() = kernelMode != KernelMode.UNSUPPORTED
         val pwnAsset: String
-            get() = if (kernelMode == KernelMode.TARGET_515180) "pwn_stage_180" else "pwn_stage"
+            get() = when (kernelMode) {
+                KernelMode.TARGET_515180 -> "pwn_stage_180"
+                KernelMode.KSU_510 -> "pwn_stage_510"
+                else -> "pwn_stage"
+            }
         /**
          * vermagic 必须跟设备实际内核 release 完全一致，否则 insmod 报 "vermagic mismatch"。
          * 放宽哈希后不能再用内置常量，改用设备内核串 + 固定的 SMP/modversions 后缀。

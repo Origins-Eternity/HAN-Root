@@ -742,7 +742,7 @@ class MainActivity : AppCompatActivity() {
                 val chainRes = when (info.kernelMode) {
                     RootEngine.KernelMode.TARGET_515194,
                     RootEngine.KernelMode.TARGET_515180 -> R.string.chain_143204
-                    RootEngine.KernelMode.KSU_510,
+                    RootEngine.KernelMode.KSU_510 -> R.string.chain_510
                     RootEngine.KernelMode.KSU_61 -> R.string.chain_98260
                     else -> R.string.compat_bad
                 }
@@ -1700,16 +1700,32 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[2/7] OK")
 
                 if (info.kernelMode == RootEngine.KernelMode.KSU_510 || info.kernelMode == RootEngine.KernelMode.KSU_61) {
-                    // 5.10 / 6.1：143204 链不适用（5.10 二进制不兼容，6.1 缺 .cfi_jt）。
-                    // 走 98260 链：timer UAF -> fake cred -> ksu_stage late-load。
+                    // 5.10 / 6.1：先走 98260 链（timer UAF -> fake cred -> ksu_stage late-load）。
+                    // 5.10 额外内置 143204 竞态链（pwn_stage_510，参数由 5.10 ELF 反推）；
+                    // 98260 被 SELinux/tracefs 挡住时回退 143204。6.1 缺 .cfi_jt，仅 98260。
                     step = 3
                     setPhase(2)
-                    appendLog("[3/7] 98260 提权链（${if (info.kernelMode == RootEngine.KernelMode.KSU_61) "6.1" else "5.10"}）")
+                    val kLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_61) "6.1" else "5.10"
+                    appendLog("[3/7] 98260 提权链（$kLabel）")
                     val res510 = RootEngine.runTest98260(RootEngine.Test98260Mode.FAKE) { line ->
                         appendLog(line)
                         updateRaceProgress(line)
                     }.getOrThrow()
-                    if (!res510.contains("rooted: true")) {
+                    if (res510.contains("rooted: true")) {
+                        appendLog("[3/7] OK 98260 uid=0")
+
+                        step = 4
+                        setPhase(3)
+                        appendLog("[4/7] KernelSU 模块已由 ksu_stage 加载")
+
+                        step = 5
+                        setPhase(4)
+                        appendLog("[5/7] 98260 提权链完成")
+
+                        step = 6
+                        setPhase(5)
+                        appendLog("[6/7] 流程完成")
+                    } else {
                         val why = when {
                             res510.contains("no_trace_records") ->
                                 "tracefs 被 SELinux 限制，拿不到 kmem 记录"
@@ -1717,21 +1733,35 @@ class MainActivity : AppCompatActivity() {
                                 res510.substringAfter("CHAIN_STOP:").substringBefore("\n").trim()
                             else -> "未取得 root"
                         }
-                        throw IllegalStateException("98260 提权失败：$why")
+                        if (info.kernelMode == RootEngine.KernelMode.KSU_61) {
+                            throw IllegalStateException("98260 提权失败：$why")
+                        }
+                        // 5.10 回退：143204 竞态链（pwn_stage_510）
+                        appendLog("[3/7] 98260 未取得 root（$why），回退 143204 竞态链 pwn_stage_510")
+                        RootEngine.runExploit({ line ->
+                            appendLog(line)
+                            updateRaceProgress(line)
+                        }, mode = RootEngine.RaceMode.FULL_SCAN).getOrThrow()
+                        appendLog("[3/7] OK PWN_SUCCESS")
+
+                        step = 4
+                        setPhase(3)
+                        appendLog("[4/7] 导出本次开机 kallsyms")
+                        val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
+                        appendLog("[4/7] OK ${firstNonBlank(symbols)}")
+
+                        step = 5
+                        setPhase(4)
+                        appendLog("[5/7] 修补 ko 符号与 vermagic")
+                        val patched = RootEngine.patchKo().getOrThrow().trim()
+                        appendLog("[5/7] OK ${firstNonBlank(patched)}")
+
+                        step = 6
+                        setPhase(5)
+                        appendLog("[6/7] 加载 KernelSU 模块")
+                        val loaded = RootEngine.loadKo().getOrThrow().trim()
+                        appendLog("[6/7] OK ${firstNonBlank(loaded)}")
                     }
-                    appendLog("[3/7] OK 98260 uid=0")
-
-                    step = 4
-                    setPhase(3)
-                    appendLog("[4/7] KernelSU 模块已由 ksu_stage 加载")
-
-                    step = 5
-                    setPhase(4)
-                    appendLog("[5/7] 98260 提权链完成")
-
-                    step = 6
-                    setPhase(5)
-                    appendLog("[6/7] 流程完成")
                 } else {
                     step = 3
                     setPhase(2)

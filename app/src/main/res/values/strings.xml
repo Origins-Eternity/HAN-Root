@@ -36,12 +36,13 @@
     <string name="compat_pending">待检测</string>
     <string name="compat_ok">5.15.194 目标内核</string>
     <string name="compat_ok_515180">5.15.180 目标内核</string>
-    <string name="compat_ok_510">5.10 内核 · 测试 98260</string>
+    <string name="compat_ok_510">5.10 内核 · 98260/143204</string>
     <string name="compat_ok_61">6.1 内核 · 测试 98260</string>
     <string name="compat_menu_title">兼容内核</string>
     <string name="compat_bad">不支持</string>
     <string name="chain_143204">143204 竞态链</string>
     <string name="chain_98260">98260 链</string>
+    <string name="chain_510">98260/143204 链</string>
     <string name="ksu_loaded">已加载</string>
     <string name="ksu_not_loaded">未加载</string>
     <string name="label_system">MagicOS</string>
