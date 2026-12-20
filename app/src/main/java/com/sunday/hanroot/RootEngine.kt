@@ -991,7 +991,12 @@ object RootEngine {
             killPwn()
             startStage(env)
             val deadline = System.currentTimeMillis() + timeoutMs
-            var lastSize = -1L
+            // 【坑 2026-12-20】旧版用"日志文件字节数是否增长"判断是否有进展。但 payload
+            // 卡死时会在同一 attempt 上反复刷 STEP 行，文件大小持续增长，size 判据永远
+            // 认为"还活着"→ 无限空转到系统 watchdog / 温度保护重启（X50 实测卡在 attempt
+            // 53/88 反复刷 6 分半后整机重启）。改为看"最新进度行内容是否变化"：attempt 号
+            // 或时序参数不变即判定卡死，配合全量扫描的硬时长上限，双保险。
+            var lastProgress = ""
             var lastChange = System.currentTimeMillis()
             while (System.currentTimeMillis() < deadline) {
                 val terminal = execSafe(
@@ -1011,16 +1016,16 @@ object RootEngine {
                 val latest = execSafe(
                     "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA' $DEV/pwn_auto.log | tail -1"
                 ).trim()
-                val size = execSafe("stat -c %s $DEV/pwn_auto.log 2>/dev/null").trim().toLongOrNull() ?: 0L
-                if (size != lastSize) {
-                    lastSize = size
+                if (latest != lastProgress) {
+                    lastProgress = latest
                     lastChange = System.currentTimeMillis()
                 }
-                if (System.currentTimeMillis() - lastChange > stallLimitMs) {
+                if (lastProgress.isNotEmpty() && System.currentTimeMillis() - lastChange > stallLimitMs) {
                     killPwn()
                     val tail = execSafe("tail -n 20 $DEV/pwn_auto.log 2>/dev/null").trim()
+                    onProgress("进度停滞诊断:\n$tail")
                     throw IllegalStateException(
-                        "提权无进展超过 ${stallLimitMs / 1000} 秒，已终止" +
+                        "提权进度停滞超过 ${stallLimitMs / 1000} 秒（停在 $lastProgress），已终止，避免卡死导致重启" +
                         if (tail.isNotEmpty()) "\n--- pwn_auto.log 尾部 ---\n$tail" else ""
                     )
                 }
@@ -1028,7 +1033,7 @@ object RootEngine {
                 Thread.sleep(3000)
             }
             killPwn()
-            if (fatalOnMiss) throw IllegalStateException("提权超时，建议重启后重试")
+            if (fatalOnMiss) throw IllegalStateException("提权超时（${timeoutMs / 60_000} 分钟），建议重启后重试")
             return false
         }
 
@@ -1083,15 +1088,17 @@ object RootEngine {
                 if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
             }
             onProgress("快速模式未命中，切换全量扫描…")
+            // 硬上限 4 分钟（5.15 成功样本是 3.5 分钟命中，够用）；停滞 60 秒即止损，
+            // 避免卡死时空转数分钟拖到系统 watchdog 重启。
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                "全量扫描：自动适配 CPU 组合…", 10 * 60 * 1000L, 120_000L, fatalOnMiss = true
+                "全量扫描：自动适配 CPU 组合…", 4 * 60 * 1000L, 60_000L, fatalOnMiss = true
             )
         } else {
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…",
-                12 * 60 * 1000L, 120_000L, fatalOnMiss = true
+                4 * 60 * 1000L, 60_000L, fatalOnMiss = true
             )
         }
     }
