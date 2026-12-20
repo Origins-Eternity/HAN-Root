@@ -670,20 +670,31 @@ object RootEngine {
 
     data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
-        /** 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走管理器 ksud late-load；其他内核拦截 */
+        /**
+         * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走管理器 ksud late-load；其他内核拦截。
+         * 【放宽哈希】同一安卓大版本的内核是同一份 GKI 构建，末尾 g<hash> 只是不同厂商/分支的构建号，
+         * 结构体偏移不变；旧版写死完整哈希导致 5.15.180 其它构建被误判不兼容。改为按主版本前缀匹配。
+         */
         val kernelMode: KernelMode
             get() = when {
-                kernel.startsWith("5.15.194-android13-8-gd1cdcc28f0f7") -> KernelMode.TARGET_515194
-                kernel.startsWith("5.15.180-android13-8-g1c54d617912d") -> KernelMode.TARGET_515180
+                kernel.startsWith("5.15.194-") -> KernelMode.TARGET_515194
+                kernel.startsWith("5.15.180-") -> KernelMode.TARGET_515180
                 kernel.startsWith("5.10.") -> KernelMode.KSU_510
                 else -> KernelMode.UNSUPPORTED
             }
+        /** 兼容行展示用：完整内核版本串（含构建哈希），便于反馈时定位具体构建 */
+        val kernelDisplay: String
+            get() = kernel.ifEmpty { "-" }
         val supportedKernel: Boolean
             get() = kernelMode != KernelMode.UNSUPPORTED
         val pwnAsset: String
             get() = if (kernelMode == KernelMode.TARGET_515180) "pwn_stage_180" else "pwn_stage"
+        /**
+         * vermagic 必须跟设备实际内核 release 完全一致，否则 insmod 报 "vermagic mismatch"。
+         * 放宽哈希后不能再用内置常量，改用设备内核串 + 固定的 SMP/modversions 后缀。
+         */
         val koVermagic: String
-            get() = if (kernelMode == KernelMode.TARGET_515180) VERMAGIC_180 else VERMAGIC_194
+            get() = "$kernel SMP preempt mod_unload modversions aarch64"
     }
 
     /**
@@ -870,15 +881,18 @@ object RootEngine {
         }
 
         if (mode == RaceMode.FAST) {
-            // delay 取两份成功日志的实测值；REBIRTH_TIMING=1 + PASSES=8 让同一组合跑满 8 组 lead/qlag。
+            // 同一组合在不同次成功里命中的 delay 不同：{0,5,6,4} 既有 delay=80（223404）
+            // 也有 delay=112（20261220-102145），各跑满 8 组 lead/qlag，避免写死单值错过窗口。
             val fastProfiles = listOf(
                 "env REBIRTH_CPUS=0,5,6,4 REBIRTH_DELAYS=80 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
-                    "快速模式 1/2：{0,5,6,4} delay=80，轮转 8 组时序…",
+                    "快速模式 1/3：{0,5,6,4} delay=80，轮转 8 组时序…",
+                "env REBIRTH_CPUS=0,5,6,4 REBIRTH_DELAYS=112 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
+                    "快速模式 2/3：{0,5,6,4} delay=112，轮转 8 组时序…",
                 "env REBIRTH_CPUS=2,3,6,4 REBIRTH_DELAYS=88 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
-                    "快速模式 2/2：{2,3,6,4} delay=88，轮转 8 组时序…"
+                    "快速模式 3/3：{2,3,6,4} delay=88，轮转 8 组时序…"
             )
             for ((env, label) in fastProfiles) {
-                if (runStage(env, label, 90_000L, 60_000L, fatalOnMiss = false)) return@runCatching
+                if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
             }
             onProgress("快速模式未命中，切换全量扫描…")
             runStage(

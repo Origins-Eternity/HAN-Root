@@ -739,14 +739,10 @@ class MainActivity : AppCompatActivity() {
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
-                valCompat.text = getString(
-                    when (info.kernelMode) {
-                        RootEngine.KernelMode.TARGET_515194 -> R.string.compat_ok
-                        RootEngine.KernelMode.TARGET_515180 -> R.string.compat_ok_515180
-                        RootEngine.KernelMode.KSU_510 -> R.string.compat_ok_510
-                        else -> R.string.compat_bad
-                    }
-                )
+                // 兼容行展示完整内核版本串（含构建哈希），便于用户反馈时精确定位构建；
+                // 前缀匹配已放宽，同一 5.15.194/5.15.180 的不同构建哈希都判兼容。
+                valCompat.text = if (info.supportedKernel) info.kernelDisplay
+                                 else getString(R.string.compat_bad) + " " + info.kernelDisplay
                 valUptime.text = formatUptime(currentUptimeSec())
             }
         }
