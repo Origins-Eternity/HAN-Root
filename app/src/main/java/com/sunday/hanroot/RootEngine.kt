@@ -21,12 +21,6 @@ object RootEngine {
     private const val TAG = "RootEngine"
     private const val DEV = "/data/local/tmp"
 
-    /** 内核真实异常特征。刻意排除 payload 自身打印的 panic_on_warn/panic_on_oops 文本。 */
-    private val regexKernelFault = Regex(
-        "(?i)(kernel\\s+panic|oops:|fatal\\s+exception|AP_S_PANIC|" +
-            "sys\\.resettype=abnormal|unable\\s+to\\s+handle\\s+kernel\\s+NULL\\s+pointer)"
-    )
-
     /**
      * 日志汇聚：由 MainActivity 注入 appendLog，把所有底层命令执行细节写进日志页，
      * 方便测试新功能时一键抓取完整信息。为 null 时不记录。
@@ -207,8 +201,8 @@ object RootEngine {
      * disable 令 vdev 销毁→芯片进 idle→psoc shutdown→hif_pci_disable_bus(PCIe 物理断电)，
      * 2~3 秒后的 enable 撞进半关不关的中间态(Modules not enabled, Present status:2)，
      * 随后 MHI 上电超时/fallback firmware -110，芯片卡死在 Firmware Download Error→DISABLE。
-     * 因此改为：先探测 wlan0 已有 IP 就直接返回；没有 IP 只做温和重连
-     * (ip link up + cmd wifi reconnect)，不碰 svc wifi disable/enable 开关。
+     * 因此改为：无论是否已有 IP 都只做一次温和重连（ip link up + cmd wifi reconnect），
+     * 不碰 svc wifi disable/enable 开关；已有 IP 时记 HAD_IP_BEFORE 供 UI 提示。
      *
      * 必须走 su context：14444 socket 的 ueventd context 跑不了 svc/am/settings。
      * 刷入模块后临时 payload 已随重启消失，本就只能靠 su，故直接走 su 通道。
@@ -218,18 +212,14 @@ object RootEngine {
             echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             echo BEFORE_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
             echo BEFORE_WLAN0_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
-            # 0) wlan0 已经有 IP 就无需任何复位，直接成功返回（避免制造不必要的上下电）
+            # 0) 即使已有 IP 也要做一次温和重连：DORMANT 省电态下 IP 还在但实际可能不通，
+            #    直接短路会让用户觉得「点了没效果」。仍然绝不 disable/enable，避免固件竞态。
             CUR_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
             if [ -n "${'$'}CUR_IP" ]; then
-              echo ALREADY_CONNECTED=1
-              echo AFTER_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
-              echo AFTER_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
-              echo AFTER_WLAN0_IP=${'$'}CUR_IP
-              echo WIFI_REPAIR_DONE
-              exit 0
+              echo HAD_IP_BEFORE=${'$'}CUR_IP
             fi
             # 1) 温和重连：只把网卡拉 up + 主动重连，绝不 svc wifi disable/enable
-            #    （开关=1 但无 IP 时 framework 已经认为 WiFi 开着，不需要再切开关）
+            #    （开关=1 时 framework 已认为 WiFi 开着，不需要切开关）
             ip link set wlan0 up >/dev/null 2>&1
             WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             if [ "${'$'}WIFI_ON" != "1" ]; then
@@ -852,12 +842,12 @@ object RootEngine {
         return DeviceInfo(model, system, uname, uptime, ksuLoaded)
     }
 
-    enum class KernelMode { TARGET_515194, TARGET_515180, KSU_510, KSU_61, UNSUPPORTED }
+    enum class KernelMode { TARGET_515194, TARGET_515180, KSU_510, UNSUPPORTED }
 
     data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
         /**
-         * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走 143204 竞态链（pwn_stage_510 + ko_patch）；6.1.* 走 98260；其他内核拦截。
+         * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走 143204 竞态链（pwn_stage_510 + ko_patch）；其他内核拦截。
          * 【放宽哈希】同一安卓大版本的内核是同一份 GKI 构建，末尾 g<hash> 只是不同厂商/分支的构建号，
          * 结构体偏移不变；旧版写死完整哈希导致 5.15.180 其它构建被误判不兼容。改为按主版本前缀匹配。
          */
@@ -866,7 +856,6 @@ object RootEngine {
                 kernel.startsWith("5.15.194-") -> KernelMode.TARGET_515194
                 kernel.startsWith("5.15.180-") -> KernelMode.TARGET_515180
                 kernel.startsWith("5.10.") -> KernelMode.KSU_510
-                kernel.startsWith("6.1.") -> KernelMode.KSU_61
                 else -> KernelMode.UNSUPPORTED
             }
         /** 兼容行展示用：完整内核版本串（含构建哈希），便于反馈时定位具体构建 */
@@ -1356,162 +1345,6 @@ object RootEngine {
         add("flags", "ls -l /data/local/tmp/SLIDE_FLAG /data/local/tmp/ROOTED_FLAG /data/local/tmp/pwn_auto.log 2>/dev/null")
         return lines.joinToString("\n")
     }
-
-    // ====================================================================
-    // 98260 测试链（荣耀 200 Pro / 6.1.157 适配实验）
-    //
-    // 背景：6.1 内核开了 CONFIG_HIDESYMS_CFI_JT，143204 链依赖的 5 个 .cfi_jt
-    // 跳板被隐藏，无法复用。ExtractKit 的 CVE-2026-98260（POSIX timer UAF →
-    // fake cred → ksud late-load）不依赖 CFI 跳板，作为独立测试链集成进来。
-    // 这里只做「执行 + 抓日志」，不改动主提权流程。
-    // ====================================================================
-
-    /** 98260 测试链工作目录（与 ExtractKit 保持一致，payload 内嵌路径写死） */
-    private const val EK_DIR = "/data/local/tmp/extract-kit"
-    private const val EK_LOG = "/data/local/tmp/extract-kit/extract98260.log"
-
-    enum class Test98260Mode(val arg: String, val label: String, val successMarkers: List<String>, val timeoutMs: Long) {
-        CHECK("check", "只读自检", listOf("[check] READY"), 90_000),
-        LEAK("leak", "信息泄漏", listOf("leak-only run complete"), 180_000),
-        SELFTEST("selftest", "写原语自测", listOf("SELFTEST"), 240_000),
-        FAKE("fake", "提取 root（会驻留）", listOf("child report uid=0", "KSU_LOADED"), 420_000),
-    }
-
-    /**
-     * 运行 98260 测试链。释放 payload + device.cfg 到 extract-kit 目录，
-     * 后台 setsid 启动，轮询日志回报进度，最后返回完整日志（供导出）。
-     *
-     * 只认定 su -c id 返回 uid=0 为真成功；payload 自报成功标记仅作参考。
-     */
-    fun runTest98260(
-        mode: Test98260Mode,
-        onProgress: (String) -> Unit,
-    ): Result<String> = runCatching {
-        if (!shizukuAvailable()) {
-            throw IllegalStateException("Shizuku 未授权，无法执行 shell 通道")
-        }
-        onProgress("准备 98260 测试环境（${mode.label}）…")
-
-        // 1) 建目录 + 按内核分支释放 payload 与 device.cfg。
-        //    releaseAssets() 已把 assets/bin 下所有文件放到 /data/local/tmp，
-        //    这里只需从那里复制到 extract-kit 目录并 chmod。
-        //    - 5.10 / 6.1：用 fam payload（含 5.10/6.1 KMI 分支；两文件字节相同）
-        //      + 对应 device.cfg（5.10 → device-5.10.cfg，6.1 → device.cfg 200 Pro）
-        //    - 其他：通用 payload + device.cfg
-        val kernel = deviceInfo().kernel
-        val fam = kernel.startsWith("5.10.") || kernel.startsWith("6.1.")
-        val payloadName = if (fam) "cve-2026-98260-uid0-6.1" else "cve-2026-98260-uid0"
-        val cfgName = if (kernel.startsWith("5.10.")) "device-5.10.cfg" else "device.cfg"
-        val res = exec(
-            "mkdir -p $EK_DIR && " +
-            "cp -f $DEV/$payloadName $EK_DIR/$payloadName 2>/dev/null && " +
-            "chmod 755 $EK_DIR/$payloadName && " +
-            "cp -f $DEV/$cfgName $EK_DIR/device.cfg 2>/dev/null; " +
-            "ls -l $EK_DIR/$payloadName $EK_DIR/device.cfg 2>&1",
-            timeoutMs = 20_000,
-        )
-        onProgress("deploy: exit=${res.exitCode} ${res.stdout.trim().take(200)}")
-        if (!res.stdout.contains(payloadName)) {
-            throw IllegalStateException("payload 释放失败：${res.stdout.trim()}")
-        }
-
-        // 2) 确认 device.cfg 就位（336B / EXKCFG01）。缺失会让 payload 回落到 6.6 编译期常量，必失败。
-        val cfgCheck = execSafe("stat -c %s $EK_DIR/device.cfg 2>/dev/null; head -c 8 $EK_DIR/device.cfg 2>/dev/null")
-        onProgress("device.cfg: $cfgCheck")
-
-        // 2.5) tracefs 权限探测：98260 依赖 kmem trace 事件拿 k_itimer/cred 地址与 KASLR slide。
-        //      部分机型 SELinux 会把 shell 的 tracefs 读写全挡掉（日志表现为 no_trace_records），
-        //      先探测并写进日志，便于直接定位是读还是写被拒。
-        val trProbe = execSafe(
-            "TR=/sys/kernel/tracing; " +
-            "echo \"selinux=\$(getenforce 2>/dev/null)\"; " +
-            "for f in trace tracing_on per_cpu/cpu0/trace_pipe_raw " +
-            "events/kmem/mm_page_alloc/format events/kmem/rss_stat/trigger " +
-            "events/kmem/mm_page_alloc/enable; do " +
-            "echo \"\$f r=\$([ -r \$TR/\$f ] && echo 1 || echo 0) w=\$([ -w \$TR/\$f ] && echo 1 || echo 0)\"; done"
-        ).trim()
-        onProgress("tracefs 探测:\n$trProbe")
-
-        // 3) 后台 setsid 启动。FAKE 模式会驻留，绝不能在前台 waitFor。
-        //    EXTRACTKIT_MGR 默认 com.sukisu.ultra（payload 内默认值），与项目行为一致。
-        val cmd = "cd $EK_DIR && rm -f $EK_LOG && " +
-            "(setsid ./$payloadName ${mode.arg} > $EK_LOG 2>&1 < /dev/null &)"
-        exec(cmd, timeoutMs = 15_000)
-        onProgress("已启动：$payloadName ${mode.arg}")
-
-        // 4) 轮询日志：回报新行、检测成功标记 / 内核异常 / 进程驻留。
-        val deadline = System.currentTimeMillis() + mode.timeoutMs
-        var printed = 0
-        var lastSize = -1L
-        var lastChange = System.currentTimeMillis()
-        var hitMarker: String? = null
-        var kernelFault = false
-        while (System.currentTimeMillis() < deadline) {
-            val full = execSafe("cat $EK_LOG 2>/dev/null")
-            val lines = full.lineSequence().toList()
-            if (lines.size > printed) {
-                for (i in printed until lines.size) onProgress(lines[i])
-                printed = lines.size
-            }
-            for (m in mode.successMarkers) {
-                if (full.contains(m)) { hitMarker = m; break }
-            }
-            // 只认真正的内核异常行，不能泛化匹配 "panic"/"oops"：
-            // payload 自己会打印 "[ksu] panic_on_warn=-1"、"stage panic_on_warn ..."，
-            // 泛化匹配会把这些正常日志误判成内核崩溃并提前停止轮询（200pro/6.1 实测踩过）。
-            // 真正的崩溃特征：Kernel panic / Oops: / Fatal exception / 高通 AP_S_PANIC。
-            if (regexKernelFault.containsMatchIn(full)) {
-                kernelFault = true
-            }
-            val size = execSafe("stat -c %s $EK_LOG 2>/dev/null").trim().toLongOrNull() ?: 0L
-            if (size != lastSize) { lastSize = size; lastChange = System.currentTimeMillis() }
-
-            if (hitMarker != null) {
-                onProgress("命中成功标记：$hitMarker（是否 root 需下面 su -c id 确认）")
-                break
-            }
-            if (kernelFault) {
-                onProgress("!! 日志出现内核异常特征，设备可能重启")
-                break
-            }
-            // 非 FAKE 模式：进程正常退出且日志不再增长即结束
-            val alive = execSafe("pgrep -x $payloadName | head -1").trim().isNotEmpty()
-            if (!alive && size > 0 && System.currentTimeMillis() - lastChange > 3000) {
-                onProgress("payload 已退出")
-                break
-            }
-            // FAKE 驻留后日志停更：让轮询再宽限 8 秒收集 late-load 结果
-            if (mode == Test98260Mode.FAKE && alive && System.currentTimeMillis() - lastChange > 8_000) {
-                onProgress("payload 已驻留（进程按住），停止轮询；清理只能重启设备")
-                break
-            }
-            Thread.sleep(1500)
-        }
-
-        // 5) 最终判定：只认 su -c id。
-        val su = execSafe("su -c id 2>&1").trim()
-        val rooted = su.contains("uid=0")
-        onProgress("校验 su -c id → ${su.ifEmpty { "(无输出)" }}")
-        onProgress(
-            if (rooted) "98260 测试：已确认 uid=0"
-            else "98260 测试：未取得 root（标记${if (hitMarker != null) "命中 $hitMarker 但" else "未命中"}）"
-        )
-
-        // 6) 返回完整日志（含一行总结）供导出
-        val finalLog = execSafe("cat $EK_LOG 2>/dev/null")
-        buildString {
-            appendLine("=== 98260 测试 · ${mode.label} ===")
-            appendLine("kernel: ${execSafe("cat /proc/version").trim()}")
-            appendLine("marker: ${hitMarker ?: "(none)"}")
-            appendLine("su -c id: ${su.ifEmpty { "(无输出)" }}")
-            appendLine("rooted: $rooted")
-            appendLine("=== payload 日志 ===")
-            append(finalLog)
-        }
-    }
-
-    /** 读取 98260 最近一次完整日志（供导出按钮使用） */
-    fun readTest98260Log(): String = runCatching { execSafe("cat $EK_LOG 2>/dev/null") }.getOrDefault("")
 
     data class ExecResult(val exitCode: Int, val stdout: String, val stderr: String)
 }

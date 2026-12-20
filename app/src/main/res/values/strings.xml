@@ -37,11 +37,9 @@
     <string name="compat_ok">5.15.194 目标内核</string>
     <string name="compat_ok_515180">5.15.180 目标内核</string>
     <string name="compat_ok_510">5.10 内核 · 143204 竞态链</string>
-    <string name="compat_ok_61">6.1 内核 · 测试 98260</string>
     <string name="compat_menu_title">兼容内核</string>
     <string name="compat_bad">不支持</string>
     <string name="chain_143204">143204 竞态链</string>
-    <string name="chain_98260">98260 链</string>
     <string name="chain_510">143204 竞态链</string>
     <string name="ksu_loaded">已加载</string>
     <string name="ksu_not_loaded">未加载</string>
@@ -116,7 +114,7 @@
     <string name="btn_history_log">查看历史日志</string>
     <string name="history_log_title">历史日志</string>
     <string name="history_log_empty">暂无历史日志</string>
-    <string name="history_log_loaded">已加载：%1$s</string>
+    <string name="history_log_loaded">已加载该日志</string>
     <string name="history_view">查看</string>
     <string name="history_share">分享</string>
     <string name="btn_copy">复制日志</string>
@@ -182,7 +180,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="row_fix_wifi">修复 WiFi</string>
     <string name="wifi_repair_starting">正在检测并修复 WiFi…</string>
     <string name="wifi_repair_ok">网络已重建，WiFi 已连上</string>
-    <string name="wifi_already_ok">WiFi 已正常（%1$s），无需修复</string>
+    <string name="wifi_reconnected">WiFi 已重新连接（%1$s）</string>
     <string name="wifi_repair_failed">修复失败：%1$s</string>
     <string name="wifi_repair_retry">授权已就绪，请重试修复 WiFi</string>
     <string name="update_ok">确定</string>

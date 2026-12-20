@@ -522,14 +522,15 @@
             <TextView
                 android:id="@+id/btnHistoryBack"
                 android:text="‹"
-                android:textSize="30sp"
-                android:textColor="@color/text_primary"
+                android:textSize="26sp"
+                android:textColor="@color/primary"
+                android:gravity="center"
+                android:background="@drawable/bg_nav_container"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingStart="4dp"
-                android:paddingEnd="14dp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:layout_marginEnd="12dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
             <TextView
                 android:text="@string/history_log_title"
                 android:textSize="24sp"

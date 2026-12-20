@@ -361,14 +361,13 @@ class MainActivity : AppCompatActivity() {
                     result.onSuccess { out ->
                         appendLog("=== WIFI REPAIR ===")
                         out.split('\n').forEach { appendLog(it) }
-                        // wlan0 本就有 IP 时修复脚本直接返回，没有做任何动作。
-                        // 此时不能再弹「网络已重建」误导用户以为发生了修复，
-                        // 明确告知「已正常、无需修复」，否则用户会觉得点了没反应。
-                        if (out.contains("ALREADY_CONNECTED=1")) {
-                            val ip = out.lineSequence()
-                                .firstOrNull { it.startsWith("AFTER_WLAN0_IP=") }
-                                ?.removePrefix("AFTER_WLAN0_IP=")?.trim().orEmpty()
-                            toastAndLog(getString(R.string.wifi_already_ok, ip), Toast.LENGTH_LONG)
+                        // 修复脚本现在无论是否已有 IP 都做一次温和重连（不再短路），
+                        // 有旧 IP 时输出 HAD_IP_BEFORE：提示「已重新连接」并带上 IP。
+                        val hadIp = out.lineSequence()
+                            .firstOrNull { it.startsWith("HAD_IP_BEFORE=") }
+                            ?.removePrefix("HAD_IP_BEFORE=")?.trim().orEmpty()
+                        if (!hadIp.isNullOrEmpty()) {
+                            toastAndLog(getString(R.string.wifi_reconnected, hadIp), Toast.LENGTH_LONG)
                         } else {
                             toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
                         }
@@ -385,7 +384,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // 98260 测试链入口已移除；6.1 在主流程走 98260，5.10 直接走 143204 竞态链，兼容菜单已标注。
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
@@ -623,29 +621,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 胶囊最右三个点的悬浮菜单：查看 / 分享 */
+    /** 胶囊最右三个点的悬浮菜单：查看 / 分享（样式与主页电源菜单一致） */
     private fun showHistoryItemMenu(anchor: View, file: File) {
         optionsPopup?.dismiss()
-        val view = layoutInflater.inflate(R.layout.popup_options, null, false)
-        val optView = view.findViewById<TextView>(R.id.opt0)
-        val optShare = view.findViewById<TextView>(R.id.opt1)
-        view.findViewById<View>(R.id.opt2).visibility = View.GONE
-        optView.text = getString(R.string.history_view)
-        optShare.text = getString(R.string.history_share)
-        optView.setOnClickListener {
-            optionsPopup?.dismiss()
-            viewHistoryFile(file)
-        }
-        optShare.setOnClickListener {
-            optionsPopup?.dismiss()
-            shareLogFile(file)
-        }
+        val view = layoutInflater.inflate(R.layout.popup_history_item, null, false)
         val d = resources.displayMetrics.density
-        val w = (140 * d).toInt()
+        val w = (150 * d).toInt()
         val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
         popup.setBackgroundDrawable(null)
         popup.isOutsideTouchable = true
         popup.elevation = 8f
+        view.findViewById<TextView>(R.id.optHistoryView).setOnClickListener {
+            popup.dismiss()
+            viewHistoryFile(file)
+        }
+        view.findViewById<TextView>(R.id.optHistoryShare).setOnClickListener {
+            popup.dismiss()
+            shareLogFile(file)
+        }
         popup.showAsDropDown(anchor, -w + anchor.width, (4 * d).toInt())
         optionsPopup = popup
     }
@@ -667,7 +660,7 @@ class MainActivity : AppCompatActivity() {
         logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
         closeHistoryPage()
         switchPage(1)
-        toast(getString(R.string.history_log_loaded, file.name))
+        toast(getString(R.string.history_log_loaded))
     }
 
     /** 分享指定历史日志文件 */
@@ -867,7 +860,6 @@ class MainActivity : AppCompatActivity() {
                     RootEngine.KernelMode.TARGET_515194,
                     RootEngine.KernelMode.TARGET_515180,
                     RootEngine.KernelMode.KSU_510 -> R.string.chain_143204
-                    RootEngine.KernelMode.KSU_61 -> R.string.chain_98260
                     else -> R.string.compat_bad
                 }
                 valCompat.text = "${info.kernelShort}（${getString(chainRes)}）"
@@ -1233,8 +1225,7 @@ class MainActivity : AppCompatActivity() {
         val items = listOf(
             Triple(view.findViewById<TextView>(R.id.optCompat194), RootEngine.KernelMode.TARGET_515194, R.string.compat_ok),
             Triple(view.findViewById<TextView>(R.id.optCompat180), RootEngine.KernelMode.TARGET_515180, R.string.compat_ok_515180),
-            Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510),
-            Triple(view.findViewById<TextView>(R.id.optCompat61), RootEngine.KernelMode.KSU_61, R.string.compat_ok_61)
+            Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510)
         )
         items.forEach { (tv, mode, labelRes) ->
             // 当前内核可点（主色）；其他内核灰色且不可点，点击不响应。
@@ -1822,77 +1813,40 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.waitForIdle { appendLog(it) }
                 appendLog("[2/7] OK")
 
-                if (info.kernelMode == RootEngine.KernelMode.KSU_61) {
-                    // 6.1：只有 98260 链（timer UAF -> fake cred -> ksu_stage late-load）。
-                    // 6.1 缺 .cfi_jt 跳板，143204 竞态链不可用，只能走 98260。
-                    // 5.10 的 98260 被 SELinux/tracefs 挡死（errno=13/recs=0），
-                    // 已改为直接走 143204 竞态链（见下方 else 分支，pwn_stage_510）。
-                    step = 3
-                    setPhase(2)
-                    appendLog("[3/7] 98260 提权链（6.1）")
-                    val res510 = RootEngine.runTest98260(RootEngine.Test98260Mode.FAKE) { line ->
-                        appendLog(line)
-                        updateRaceProgress(line)
-                    }.getOrThrow()
-                    if (res510.contains("rooted: true")) {
-                        appendLog("[3/7] OK 98260 uid=0")
+                // 竞态提权（5.15.194 / 5.15.180 / 5.10 全走 143204 链）；6.1 测试链已移除。
+                step = 3
+                setPhase(2)
+                // 5.10 有两个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
+                // 日志标签直接用实际选中的名字，便于反馈时定位是哪个 5.10 构建。
+                val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
+                    "${info.pwnAsset}（143204）" else "pwn_stage"
+                appendLog("[3/7] 竞态提权 $pwnLabel")
+                // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
+                val raceMode = if (prefs.getBoolean("race_fast_mode", true))
+                    RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
+                RootEngine.runExploit({ line ->
+                    appendLog(line)
+                    updateRaceProgress(line)
+                }, mode = raceMode).getOrThrow()
+                appendLog("[3/7] OK PWN_SUCCESS")
 
-                        step = 4
-                        setPhase(3)
-                        appendLog("[4/7] KernelSU 模块已由 ksu_stage 加载")
+                step = 4
+                setPhase(3)
+                appendLog("[4/7] 导出本次开机 kallsyms")
+                val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
+                appendLog("[4/7] OK ${firstNonBlank(symbols)}")
 
-                        step = 5
-                        setPhase(4)
-                        appendLog("[5/7] 98260 提权链完成")
+                step = 5
+                setPhase(4)
+                appendLog("[5/7] 修补 ko 符号与 vermagic")
+                val patched = RootEngine.patchKo().getOrThrow().trim()
+                appendLog("[5/7] OK ${firstNonBlank(patched)}")
 
-                        step = 6
-                        setPhase(5)
-                        appendLog("[6/7] 流程完成")
-                    } else {
-                        val why = when {
-                            res510.contains("no_trace_records") ->
-                                "tracefs 被 SELinux 限制，拿不到 kmem 记录"
-                            res510.contains("CHAIN_STOP:") ->
-                                res510.substringAfter("CHAIN_STOP:").substringBefore("\n").trim()
-                            else -> "未取得 root"
-                        }
-                        throw IllegalStateException("98260 提权失败：$why")
-                    }
-                } else {
-                    step = 3
-                    setPhase(2)
-                    // 5.10 有两个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
-                    // 日志标签直接用实际选中的名字，便于反馈时定位是哪个 5.10 构建。
-                    val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
-                        "${info.pwnAsset}（143204）" else "pwn_stage"
-                    appendLog("[3/7] 竞态提权 $pwnLabel")
-                    // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
-                    val raceMode = if (prefs.getBoolean("race_fast_mode", true))
-                        RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
-                    RootEngine.runExploit({ line ->
-                        appendLog(line)
-                        updateRaceProgress(line)
-                    }, mode = raceMode).getOrThrow()
-                    appendLog("[3/7] OK PWN_SUCCESS")
-
-                    step = 4
-                    setPhase(3)
-                    appendLog("[4/7] 导出本次开机 kallsyms")
-                    val symbols = RootEngine.dumpKallsyms().getOrThrow().trim()
-                    appendLog("[4/7] OK ${firstNonBlank(symbols)}")
-
-                    step = 5
-                    setPhase(4)
-                    appendLog("[5/7] 修补 ko 符号与 vermagic")
-                    val patched = RootEngine.patchKo().getOrThrow().trim()
-                    appendLog("[5/7] OK ${firstNonBlank(patched)}")
-
-                    step = 6
-                    setPhase(5)
-                    appendLog("[6/7] 加载 KernelSU 模块")
-                    val loaded = RootEngine.loadKo().getOrThrow().trim()
-                    appendLog("[6/7] OK ${firstNonBlank(loaded)}")
-                }
+                step = 6
+                setPhase(5)
+                appendLog("[6/7] 加载 KernelSU 模块")
+                val loaded = RootEngine.loadKo().getOrThrow().trim()
+                appendLog("[6/7] OK ${firstNonBlank(loaded)}")
 
                 step = 7
                 setPhase(6)
