@@ -1779,9 +1779,15 @@ class MainActivity : AppCompatActivity() {
                 appendLog("DONE")
             } catch (e: Throwable) {
                 flowFailed = true
-                failReason = e.message
-                appendLog("FAILED at step $step/7: ${e.message}")
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: "竞态未命中，请重启后再试"
+                failReason = reason
+                appendLog("FAILED at step $step/7: $reason")
                 appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请开启快速模式并附日志反馈。")
+                // 失败后若 14444 仍有 root shell，说明是此前成功留下的残留，
+                // 避免用户把日志末尾的 uid=0(root) 误认为本次提权成功。
+                if (runCatching { RootEngine.isRooted() }.getOrDefault(false)) {
+                    appendLog("设备已有 Root 残留：本次失败不代表当前无 Root，日志末尾的 uid=0(root) 可能来自此前成功的 root_payload。")
+                }
             } finally {
                 // 所有 appendLog 已结束，此时按最终结果给日志改名（型号-时间-成功/失败-原因）
                 finalizeLogName(!flowFailed, failReason)
