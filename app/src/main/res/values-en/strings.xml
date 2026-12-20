@@ -161,6 +161,9 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="row_race_mode">Fast mode</string>
     <string name="race_mode_fast">On</string>
     <string name="race_mode_full">Off</string>
+    <string name="row_fix_wifi">Repair WiFi</string>
+    <string name="wifi_repair_ok">Network rebuilt, check your WiFi connection</string>
+    <string name="wifi_repair_failed">Repair failed: %1$s</string>
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Update check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>

@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
+    private lateinit var rowFixWifi: View
     private lateinit var rowRaceModeValue: TextView
     private lateinit var switchRaceMode: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
@@ -123,6 +124,8 @@ class MainActivity : AppCompatActivity() {
     private val logBuf = StringBuilder()
     private val logLock = Any()
     private lateinit var logFile: File
+    private var logModel = "UNKNOWN"
+    private var logTimeTag = ""
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
@@ -243,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
+        rowFixWifi = findViewById(R.id.rowFixWifi)
         rowRaceModeValue = findViewById(R.id.rowRaceModeValue)
         switchRaceMode = findViewById(R.id.switchRaceMode)
         rowThemeValue = findViewById(R.id.rowThemeValue)
@@ -347,6 +351,26 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
+        rowFixWifi.setOnClickListener {
+            if (busy) {
+                Toast.makeText(this, getString(R.string.busy_no_switch), Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            rowFixWifi.isEnabled = false
+            thread {
+                acquireWakeLock()
+                val result = RootEngine.repairWifi()
+                releaseWakeLock()
+                runOnUiThread { rowFixWifi.isEnabled = true }
+                result.onSuccess { out ->
+                    appendLog("=== WIFI REPAIR ===")
+                    out.lineSequence().forEach { appendLog(it) }
+                    toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
+                }.onFailure { e ->
+                    toastAndLog(getString(R.string.wifi_repair_failed, e.message ?: ""), Toast.LENGTH_LONG)
+                }
+            }
+        }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
@@ -464,21 +488,69 @@ class MainActivity : AppCompatActivity() {
         return File(base, "logs").apply { mkdirs() }
     }
 
-    private fun newLogFile() {
-        val ts = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
-        logFile = File(logDir(), "root-$ts.txt")
+    /** 文件名安全化：去掉机型/原因里不能进文件名的字符，限长 */
+    private fun safeNamePart(raw: String): String =
+        raw.trim().replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(48).ifEmpty { "UNKNOWN" }
+
+    /** 建日志临时文件：先用型号-时间，流程结束后再按结果改名（成功/失败原因当时未知）。 */
+    private fun newLogFile(model: String = "UNKNOWN") {
+        logModel = safeNamePart(model)
+        logTimeTag = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
+        logFile = File(logDir(), "$logModel-$logTimeTag-RUNNING.txt")
+    }
+
+    /**
+     * 流程结束后把临时日志改名为「型号-时间-成功/失败-原因.txt」。
+     * 成功原因取 PWN_SUCCESS，失败原因从异常信息里抽取关键短语（如 STEP_ALL_FAILED / QUARANTINE）。
+     */
+    private fun finalizeLogName(success: Boolean, reason: String?) {
+        if (!::logFile.isInitialized) return
+        val status = if (success) "成功" else "失败"
+        val cause = if (success) "PWN_SUCCESS" else extractFailCause(reason)
+        val target = File(logDir(), "$logModel-$logTimeTag-$status-$cause.txt")
+        val ok = try {
+            if (logFile.exists() && !target.exists()) logFile.renameTo(target) else false
+        } catch (_: Exception) { false }
+        if (ok) logFile = target
+        else appendLog("日志改名失败，保留文件名：${logFile.name}")
+    }
+
+    /** 从失败原因里抽一个能进文件名的短标识 */
+    private fun extractFailCause(reason: String?): String {
+        if (reason.isNullOrBlank()) return "UNKNOWN"
+        val known = listOf(
+            "STAGEA_INVALID", "QUARANTINE", "STEP_ALL_FAILED", "PWN_FAILED",
+            "提权超时", "提权无进展", "pwn_stage 启动失败", "kernel mismatch",
+            "无本地 Root 通道", "Shizuku not ready"
+        )
+        for (k in known) {
+            if (reason.contains(k, ignoreCase = true)) {
+                if ((k == "QUARANTINE" || k == "STAGEA_INVALID") && reason.contains("reason=")) {
+                    val detail = reason.substringAfter("reason=").trim()
+                    return safeNamePart("$k-${detail.take(28)}")
+                }
+                return k
+            }
+        }
+        return safeNamePart(reason).take(32)
     }
 
     /** 启动时加载最后一次日志；日志文件在应用外部目录，重启后仍保留。 */
     private fun loadLastLog() {
         val latest = logDir().listFiles { f ->
-            f.isFile && f.name.startsWith("root-") && f.name.endsWith(".txt")
+            f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
         }?.maxByOrNull { it.lastModified() }
         if (latest == null) {
-            newLogFile()
+            newLogFile(RootEngine.deviceInfo().model)
             return
         }
         logFile = latest
+        // 从文件名还原型号/时间，保证后续改名不会用错前缀
+        val parts = latest.nameWithoutExtension.split("-")
+        if (parts.size >= 2) {
+            logModel = parts[0]
+            logTimeTag = parts[1]
+        }
         val text = try { latest.readText() } catch (_: Exception) { "" }
         synchronized(logLock) {
             logBuf.clear()
@@ -1558,7 +1630,7 @@ class MainActivity : AppCompatActivity() {
             tipHandler.postDelayed(tipRunnable, 1500)
             startShimmer()
         }
-        newLogFile()
+        newLogFile(info.model)
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
         appendLog("START")
@@ -1643,6 +1715,8 @@ class MainActivity : AppCompatActivity() {
                 appendLog("FAILED at step $step/7: ${e.message}")
                 appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请开启快速模式并附日志反馈。")
             } finally {
+                // 所有 appendLog 已结束，此时按最终结果给日志改名（型号-时间-成功/失败-原因）
+                finalizeLogName(!flowFailed, failReason)
                 busy = false
                 releaseWakeLock()
                 runOnUiThread {

@@ -154,6 +154,47 @@ object RootEngine {
         return !execDenied(r)
     }
 
+    /**
+     * 修复刷入第三方 KSU 模块后 WiFi 连不上：framework 认为 WiFi 已开，
+     * 但 wlan0 停在 NO-CARRIER/DORMANT，wpa_supplicant 状态机与 HAL 不同步。
+     * 手段：切一次飞行模式强制 framework 重建 ConnectivityService/WifiService，
+     * 再停 wpa_supplicant 让 svc wifi enable 重新拉起，最后回读状态校验。
+     *
+     * 必须走 su context：14444 socket 的 ueventd context 跑不了 svc/am/settings。
+     * 刷入模块后临时 payload 已随重启消失，本就只能靠 su，故直接走 su 通道。
+     */
+    fun repairWifi(): Result<String> = runCatching {
+        val script = """
+            echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+            echo BEFORE_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
+            settings put global airplane_mode_on 1
+            am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1
+            sleep 3
+            settings put global airplane_mode_on 0
+            am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1
+            sleep 2
+            svc wifi disable >/dev/null 2>&1
+            sleep 1
+            setprop ctl.stop wpa_supplicant >/dev/null 2>&1
+            sleep 1
+            svc wifi enable >/dev/null 2>&1
+            sleep 5
+            echo AFTER_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+            echo AFTER_WLAN0=${'$'}(ip link show wlan0 2>/dev/null | head -n1)
+            echo WIFI_REPAIR_DONE
+        """.trimIndent()
+        var r = execLocalRoot(script, 45_000)
+        if (execDenied(r)) r = execSu(script, 45_000)
+        val out = (r.stdout + r.stderr).trim()
+        if (execDenied(r)) {
+            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
+        }
+        if (!out.contains("WIFI_REPAIR_DONE")) {
+            throw IllegalStateException("修复脚本未完成：$out")
+        }
+        out
+    }
+
     private fun issuePower(flag: String, powerctl: String) {
         val rebootCmd = "reboot$flag".trim()
         var lastError = ""
