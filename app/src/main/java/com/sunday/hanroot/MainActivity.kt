@@ -362,7 +362,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        // 98260 测试链入口已移除；5.10 分支直接在主流程走 98260 链，兼容菜单对应分支已标注。
+        // 98260 测试链入口已移除；6.1 在主流程走 98260，5.10 直接走 143204 竞态链，兼容菜单已标注。
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()

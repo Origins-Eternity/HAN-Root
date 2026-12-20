@@ -748,7 +748,7 @@ object RootEngine {
     data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
         /**
-         * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走管理器 ksud late-load；其他内核拦截。
+         * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走 143204 竞态链（pwn_stage_510 + ko_patch）；6.1.* 走 98260；其他内核拦截。
          * 【放宽哈希】同一安卓大版本的内核是同一份 GKI 构建，末尾 g<hash> 只是不同厂商/分支的构建号，
          * 结构体偏移不变；旧版写死完整哈希导致 5.15.180 其它构建被误判不兼容。改为按主版本前缀匹配。
          */
@@ -1059,60 +1059,6 @@ object RootEngine {
         val mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
         if (!mod.contains("kernelsu")) throw IllegalStateException("insmod 失败: ${r.stderr}")
         mod
-    }
-
-    /**
-     * 5.10 内核兼容路径：复用管理器的 ksud，按 KMI android12-5.10 执行 late-load。
-     * 需要设备已安装 KernelSU/SukiSU 管理器；不依赖内置 5.15.194 ko。
-     */
-    fun loadKernelSu510(onProgress: (String) -> Unit): Result<String> = runCatching {
-        val script = """
-            KSUD=""
-            MGR=""
-            BEST=-1
-            BESTSZ=0
-            for d in /data/app/*/*/lib/arm64 /data/app/*/lib/arm64; do
-              [ -d "${'$'}d" ] || continue
-              b=${'$'}(basename ${'$'}(dirname ${'$'}(dirname "${'$'}d")))
-              pkg=${'$'}{b%%-*}
-              for f in "${'$'}d"/*.so; do
-                [ -f "${'$'}f" ] || continue
-                grep -qa 'late-load' "${'$'}f" 2>/dev/null || continue
-                grep -qa 'package-name' "${'$'}f" 2>/dev/null || continue
-                s=0
-                grep -qa 'KernelSU version' "${'$'}f" 2>/dev/null && s=${'$'}((s+10))
-                grep -qa 'uapi:' "${'$'}f" 2>/dev/null && s=${'$'}((s+3))
-                case "${'$'}pkg" in *sukisu*|*kernelsu*) s=${'$'}((s+5)) ;; esac
-                z=${'$'}(wc -c < "${'$'}f" 2>/dev/null | tr -d ' ')
-                [ -z "${'$'}z" ] && z=0
-                if [ "${'$'}s" -gt "${'$'}BEST" ] || { [ "${'$'}s" -eq "${'$'}BEST" ] && [ "${'$'}z" -gt "${'$'}BESTSZ" ]; }; then
-                  BEST=${'$'}s; BESTSZ=${'$'}z; KSUD="${'$'}f"; MGR="${'$'}pkg"
-                fi
-              done
-            done
-            if [ -z "${'$'}KSUD" ]; then echo "NO_KSUD_FOUND"; exit 2; fi
-            echo "ksud=${'$'}KSUD package=${'$'}MGR"
-            cp "${'$'}KSUD" $DEV/han_ksud
-            chmod 755 $DEV/han_ksud
-            SIGF=/sys/module/module/parameters/sig_enforce
-            SIGV=""
-            if [ -w "${'$'}SIGF" ]; then SIGV=${'$'}(cat "${'$'}SIGF" 2>/dev/null); echo 0 > "${'$'}SIGF" 2>/dev/null; fi
-            $DEV/han_ksud late-load --kmi android12-5.10 --allow-shell --package-name "${'$'}MGR" > $DEV/ksu_510.out 2>&1 || true
-            tail -8 $DEV/ksu_510.out
-            [ -n "${'$'}SIGV" ] && echo "${'$'}SIGV" > "${'$'}SIGF" 2>/dev/null
-            i=0
-            while [ ${'$'}i -lt 20 ]; do
-              grep -q '^kernelsu ' /proc/modules && { grep kernelsu /proc/modules; exit 0; }
-              i=${'$'}((i+1)); sleep 0.3
-            done
-            echo "KSU_MISSING"; exit 4
-        """.trimIndent()
-        onProgress("查找管理器 ksud，执行 late-load --kmi android12-5.10…")
-        val r = rootExec(script, timeoutMs = 120_000)
-        if (r.exitCode != 0) {
-            throw IllegalStateException("ksud late-load 失败: ${(r.stdout + r.stderr).trim().takeLast(300)}")
-        }
-        r.stdout
     }
 
     /** 通过 14444 root shell 执行（提权成功后监听） */
