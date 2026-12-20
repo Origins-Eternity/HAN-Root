@@ -293,6 +293,17 @@
 
                 <LinearLayout android:orientation="horizontal" android:layout_marginTop="10dp" android:layout_width="match_parent" android:layout_height="wrap_content">
                     <Button
+                        android:id="@+id/btnHistoryLog"
+                        android:text="@string/btn_history_log"
+                        android:textColor="@color/primary"
+                        android:textSize="13sp"
+                        android:background="@drawable/bg_btn_secondary"
+                        app:backgroundTint="@null"
+                        android:stateListAnimator="@null"
+                        android:layout_weight="1"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp" />
+                    <Button
                         android:id="@+id/btnCopyLog"
                         android:text="@string/btn_copy"
                         android:textColor="@color/primary"
@@ -300,6 +311,7 @@
                         android:background="@drawable/bg_btn_secondary"
                         app:backgroundTint="@null"
                         android:stateListAnimator="@null"
+                        android:layout_marginStart="8dp"
                         android:layout_weight="1"
                         android:layout_width="0dp"
                         android:layout_height="46dp" />

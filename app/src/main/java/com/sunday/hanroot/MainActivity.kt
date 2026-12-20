@@ -25,6 +25,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import android.app.Dialog
+import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
@@ -112,6 +113,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnStart: Button
     private lateinit var btnFixLsposed: Button
+    private lateinit var btnHistoryLog: Button
     private lateinit var btnCopyLog: Button
     private lateinit var btnShareLog: Button
 
@@ -234,6 +236,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
+        btnHistoryLog = findViewById(R.id.btnHistoryLog)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
 
@@ -311,6 +314,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        btnHistoryLog.setOnClickListener { showHistoryLogDialog() }
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }
 
@@ -348,7 +352,17 @@ class MainActivity : AppCompatActivity() {
                     result.onSuccess { out ->
                         appendLog("=== WIFI REPAIR ===")
                         out.split('\n').forEach { appendLog(it) }
-                        toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
+                        // wlan0 本就有 IP 时修复脚本直接返回，没有做任何动作。
+                        // 此时不能再弹「网络已重建」误导用户以为发生了修复，
+                        // 明确告知「已正常、无需修复」，否则用户会觉得点了没反应。
+                        if (out.contains("ALREADY_CONNECTED=1")) {
+                            val ip = out.lineSequence()
+                                .firstOrNull { it.startsWith("AFTER_WLAN0_IP=") }
+                                ?.removePrefix("AFTER_WLAN0_IP=")?.trim().orEmpty()
+                            toastAndLog(getString(R.string.wifi_already_ok, ip), Toast.LENGTH_LONG)
+                        } else {
+                            toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
+                        }
                     }.onFailure { e ->
                         val msg = e.message ?: ""
                         appendLog("=== WIFI REPAIR FAILED === $msg")
@@ -556,6 +570,41 @@ class MainActivity : AppCompatActivity() {
         }
         tvLog.text = text
         logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    /** 历史日志：列出 logs/ 下所有已完成日志，选中后只读加载到日志页。
+     *  下次点「一键 Root」会 newLogFile 建新文件，不会往历史文件追加。 */
+    private fun showHistoryLogDialog() {
+        val files = logDir().listFiles { f ->
+            f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
+        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        if (files.isEmpty()) {
+            toast(getString(R.string.history_log_empty))
+            return
+        }
+        val names = files.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.history_log_title))
+            .setItems(names) { _, which ->
+                val picked = files[which]
+                val text = try { picked.readText() } catch (_: Exception) { "" }
+                logFile = picked
+                // 从文件名还原型号/时间前缀
+                val parts = picked.nameWithoutExtension.split("-")
+                if (parts.size >= 2) {
+                    logModel = parts[0]
+                    logTimeTag = parts[1]
+                }
+                synchronized(logLock) {
+                    logBuf.clear()
+                    logBuf.append(text)
+                }
+                tvLog.text = text
+                logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                toast(getString(R.string.history_log_loaded, picked.name))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun openOrRequestShizuku() {
@@ -1503,12 +1552,10 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** LSPosed 按钮状态：Shizuku 未授权时隐藏 > 就绪 > 未 Root > 可修复 */
+    /** LSPosed 按钮状态：就绪 > 未 Root / 未授权 > 可修复 */
     private fun applyLsposedButtonState() {
-        // 一键 Root（临时 Root）只需要 Shizuku 授权；Shizuku 未就绪时隐藏修复按钮，
-        // 避免和主按钮同时提示「请先授权 Shizuku」造成重复。su 只影响修复 LSPosed。
-        btnFixLsposed.visibility = if (shizukuReady) View.VISIBLE else View.GONE
-        if (!shizukuReady) return
+        // 修复 LSPosed 的前提是「已有临时 Root」（Shizuku 授权 + su 都依赖它）。
+        // 未授权或未 Root 时统一提示「请先获取临时 Root」，不与主按钮的 Shizuku 文案重复。
         when {
             lsposedActive -> {
                 btnFixLsposed.apply {
@@ -1518,20 +1565,14 @@ class MainActivity : AppCompatActivity() {
                     background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
                 }
             }
-            !rootDone -> {
+            !rootDone || !shizukuReady || !lspAuthReady -> {
+                // 未 Root / Shizuku 未授权 / su 不可用：统一走「请先获取临时 Root」禁用态，
+                // 不再单独提示 Shizuku，避免和主按钮文案重复。
                 btnFixLsposed.apply {
                     isEnabled = false
                     text = getString(R.string.lsposed_need_root)
                     setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
                     background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
-                }
-            }
-            !lspAuthReady -> {
-                btnFixLsposed.apply {
-                    isEnabled = true
-                    text = getString(R.string.lsposed_need_shizuku)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
                 }
             }
             else -> {
