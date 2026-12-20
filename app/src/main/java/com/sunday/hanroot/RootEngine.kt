@@ -784,8 +784,8 @@ object RootEngine {
     enum class RaceMode { FAST, FULL_SCAN }
 
     /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果。
-     *  FAST：先对两个已验证成功组合各跑 8 组时序（覆盖 lead/qlag 全部档位），
-     *        未命中再退回全量扫描；避免"成功组合跑过但时序错过"后长期漂在后面组合。
+     *  FAST：按机型把已验证成功组合排前（荣耀100/200 各自优先），每组跑满 8 组 lead/qlag；
+     *        未命中再退回全量扫描，避免成功组合因时序错过后长期漂在后面组合。
      *  FULL_SCAN：原有自动扫描模式，遍历所有 CPU 组合 + 时序。 */
     fun runExploit(onProgress: (String) -> Unit, mode: RaceMode = RaceMode.FULL_SCAN): Result<Unit> = runCatching {
         fun killPwn() {
@@ -881,16 +881,32 @@ object RootEngine {
         }
 
         if (mode == RaceMode.FAST) {
-            // 同一组合在不同次成功里命中的 delay 不同：{0,5,6,4} 既有 delay=80（223404）
-            // 也有 delay=112（20261220-102145），各跑满 8 组 lead/qlag，避免写死单值错过窗口。
-            val fastProfiles = listOf(
-                "env REBIRTH_CPUS=0,5,6,4 REBIRTH_DELAYS=80 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
-                    "快速模式 1/3：{0,5,6,4} delay=80，轮转 8 组时序…",
-                "env REBIRTH_CPUS=0,5,6,4 REBIRTH_DELAYS=112 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
-                    "快速模式 2/3：{0,5,6,4} delay=112，轮转 8 组时序…",
-                "env REBIRTH_CPUS=2,3,6,4 REBIRTH_DELAYS=88 REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to
-                    "快速模式 3/3：{2,3,6,4} delay=88，轮转 8 组时序…"
+            fun profile(cpus: String, delay: Int, note: String): Pair<String, String> =
+                "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delay REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
+
+            // 荣耀200（ELI-AN00）：同一组合不同次命中的 delay 不同，全部保留。
+            val p200 = listOf(
+                profile("0,5,6,4", 80, "荣耀200 {0,5,6,4} delay=80"),
+                profile("0,5,6,4", 112, "荣耀200 {0,5,6,4} delay=112"),
+                profile("3,4,6,5", 64, "荣耀200 {3,4,6,5} delay=64"),
+                profile("2,3,6,4", 88, "荣耀200 {2,3,6,4} delay=88")
             )
+            // 荣耀100（MAA-AN00）：已验证成功组合，之前快扫没有覆盖，导致空跑到全量。
+            val p100 = listOf(
+                profile("1,5,4,6", 84, "荣耀100 {1,5,4,6} delay=84")
+            )
+            // 90GT/PGT-AN10：8 Gen2 上另有 delay=56 成功样本。
+            val p90 = listOf(
+                profile("2,3,6,4", 56, "90GT {2,3,6,4} delay=56")
+            )
+            val known = when (deviceInfo().model) {
+                "MAA-AN00" -> p100 + p200 + p90
+                "ELI-AN00" -> p200 + p100 + p90
+                else -> p200 + p100 + p90
+            }
+            val fastProfiles = known.mapIndexed { i, (env, note) ->
+                env to "快速模式 ${i + 1}/${known.size}：$note，轮转 8 组时序…"
+            }
             for ((env, label) in fastProfiles) {
                 if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
             }
