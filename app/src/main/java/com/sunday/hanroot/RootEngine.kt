@@ -737,7 +737,7 @@ object RootEngine {
         return DeviceInfo(model, system, uname, uptime, ksuLoaded)
     }
 
-    enum class KernelMode { TARGET_515194, TARGET_515180, KSU_510, UNSUPPORTED }
+    enum class KernelMode { TARGET_515194, TARGET_515180, KSU_510, KSU_61, UNSUPPORTED }
 
     data class DeviceInfo(val model: String, val systemVersion: String, val kernel: String,
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
@@ -751,6 +751,7 @@ object RootEngine {
                 kernel.startsWith("5.15.194-") -> KernelMode.TARGET_515194
                 kernel.startsWith("5.15.180-") -> KernelMode.TARGET_515180
                 kernel.startsWith("5.10.") -> KernelMode.KSU_510
+                kernel.startsWith("6.1.") -> KernelMode.KSU_61
                 else -> KernelMode.UNSUPPORTED
             }
         /** 兼容行展示用：完整内核版本串（含构建哈希），便于反馈时定位具体构建 */

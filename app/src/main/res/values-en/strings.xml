@@ -35,6 +35,7 @@
     <string name="compat_ok">5.15.194 target kernel</string>
     <string name="compat_ok_515180">5.15.180 target kernel</string>
     <string name="compat_ok_510">5.10 kernel · test 98260</string>
+    <string name="compat_ok_61">6.1 kernel · test 98260</string>
     <string name="compat_menu_title">Compatible kernels</string>
     <string name="compat_bad">Incompatible kernel, blocked</string>
     <string name="ksu_loaded">Loaded</string>

@@ -1095,7 +1095,8 @@ class MainActivity : AppCompatActivity() {
         val items = listOf(
             Triple(view.findViewById<TextView>(R.id.optCompat194), RootEngine.KernelMode.TARGET_515194, R.string.compat_ok),
             Triple(view.findViewById<TextView>(R.id.optCompat180), RootEngine.KernelMode.TARGET_515180, R.string.compat_ok_515180),
-            Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510)
+            Triple(view.findViewById<TextView>(R.id.optCompat510), RootEngine.KernelMode.KSU_510, R.string.compat_ok_510),
+            Triple(view.findViewById<TextView>(R.id.optCompat61), RootEngine.KernelMode.KSU_61, R.string.compat_ok_61)
         )
         items.forEach { (tv, mode, labelRes) ->
             // 当前内核可点（主色）；其他内核灰色且不可点，点击不响应。
@@ -1692,12 +1693,12 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.waitForIdle { appendLog(it) }
                 appendLog("[2/7] OK")
 
-                if (info.kernelMode == RootEngine.KernelMode.KSU_510) {
-                    // 5.10：143204 链二进制是 5.15 专用，在 5.10 上必崩（rc=11）。
-                    // 改走 98260 链：timer UAF -> fake cred -> ksu_stage late-load。
+                if (info.kernelMode == RootEngine.KernelMode.KSU_510 || info.kernelMode == RootEngine.KernelMode.KSU_61) {
+                    // 5.10 / 6.1：143204 链不适用（5.10 二进制不兼容，6.1 缺 .cfi_jt）。
+                    // 走 98260 链：timer UAF -> fake cred -> ksu_stage late-load。
                     step = 3
                     setPhase(2)
-                    appendLog("[3/7] 98260 提权链（5.10）")
+                    appendLog("[3/7] 98260 提权链（${if (info.kernelMode == RootEngine.KernelMode.KSU_61) "6.1" else "5.10"}）")
                     val res510 = RootEngine.runTest98260(RootEngine.Test98260Mode.FAKE) { line ->
                         appendLog(line)
                         updateRaceProgress(line)
@@ -1713,11 +1714,11 @@ class MainActivity : AppCompatActivity() {
 
                     step = 5
                     setPhase(4)
-                    appendLog("[5/7] 5.10 提权链完成")
+                    appendLog("[5/7] 98260 提权链完成")
 
                     step = 6
                     setPhase(5)
-                    appendLog("[6/7] 5.10 流程完成")
+                    appendLog("[6/7] 流程完成")
                 } else {
                     step = 3
                     setPhase(2)
