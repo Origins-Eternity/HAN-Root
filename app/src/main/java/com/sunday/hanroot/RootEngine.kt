@@ -433,6 +433,7 @@ object RootEngine {
             "su"
         )
         var lastError: Throwable? = null
+        var lastResult: ExecResult? = null
         for (su in candidates) {
             val p = try {
                 ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
@@ -454,9 +455,12 @@ object RootEngine {
             reader.join(1000)
             val result = ExecResult(p.exitValue(), out.toString(), "")
             logExec(cmd, result, "su:local:$su")
-            return result
+            // 【坑】/data/adb/ksu/bin/su 对 App 常不可读，会先返回 Permission denied；
+            // 旧逻辑在这里直接 return，根本不会试 /system/bin/su，导致已授权仍判无 Root。
+            if (!execDenied(result)) return result
+            lastResult = result
         }
-        throw IllegalStateException("未找到 su：${lastError?.message ?: "路径均不可用"}")
+        return lastResult ?: throw IllegalStateException("未找到 su：${lastError?.message ?: "路径均不可用"}")
     }
 
     /**
