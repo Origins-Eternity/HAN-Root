@@ -740,33 +740,15 @@ object RootEngine {
                         execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
                     if (hitRaceButSampleFailed && quarantineRetries < 2) {
                         quarantineRetries++
-                        // 【2026-12-21 MAG-AN00 10:55 日志】全量扫描 attempt=106 delay=84 已
-                        // STEP_ROOT stage=1，但 Stage A 采样读到 poison 触发 QUARANTINE。旧逻辑
-                        // 直接用原 env 重启，full scan 从头开始，要再跑 ~110 次 attempt（约 6 分钟）
-                        // 才能重回命中点，4 分钟硬超时必然失败。这里从 pwn_auto.log 抓命中前的
-                        // CPU 组合与 delay，改成单组合单 delay + 8 pass 定向重试，8 组 lead/qlag
-                        // 全部覆盖，通常 30 秒内就能复现同一竞态窗口。
-                        val hitStep = execSafe(
-                            "grep -aE 'STEP attempt=.*cpus old=' $DEV/pwn_auto.log | tail -1"
-                        ).trim()
-                        val combo = Regex("old=(\\d+) morph=(\\d+) v=(\\d+) q=(\\d+)").find(hitStep)
-                        val delay = Regex("delay=(\\d+)").find(hitStep)
-                        val retryEnv = if (combo != null && delay != null) {
-                            "REBIRTH_CPUS=${combo.groupValues[1]},${combo.groupValues[2]}," +
-                                "${combo.groupValues[3]},${combo.groupValues[4]} " +
-                                "REBIRTH_DELAYS=${delay.groupValues[1]} " +
-                                "REBIRTH_TIMING=1 REBIRTH_PASSES=8 "
-                        } else env
-                        onProgress(
-                            if (retryEnv == env) {
-                                "竞态已命中但二次采样偶发失效，自动重启重试 $quarantineRetries/2…"
-                            } else {
-                                "竞态已命中但二次采样偶发失效，按命中组合定向重试 $quarantineRetries/2…"
-                            }
-                        )
+                        // 【2026-12-21 实测纠错】不要把 QUARANTINE 的“最后一次 STEP”当成成功点。
+                        // MAG 17:15/19:19 与 ELI 10:21/11:30 的真实成功都来自全量扫描原表，
+                        // 而 QUARANTINE 前一行常是半命中（pooo=1 rmem=1344），缩成单组合单 delay
+                        // 只会反复半命中。这里改为重启完整全量扫描：成功组合仍前置，delay/端口映射不变，
+                        // 多数成功点在 attempt=12/29/55/61，重启成本很低。
+                        onProgress("竞态已命中但二次采样偶发失效，自动重启全量扫描重试 $quarantineRetries/2…")
                         killPwn()
                         Thread.sleep(500)
-                        startStage(retryEnv)
+                        startStage(env)
                         stageAReady = false
                         lastProgress = ""
                         lastAttempt = -1
