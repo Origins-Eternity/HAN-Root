@@ -17,8 +17,8 @@
 
 ## 兼容范围
 
-- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列、荣耀 200（ELI-AN00）、MAA-AN00
-- 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`
+- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列、荣耀 200（ELI-AN00）、MAA-AN00；新增适配荣耀 300（AMM-AN00，11.0.0.112），**尚待实机验证**
+- 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`（MAG-AN00 等）与 `5.15.194-android13-8-gef70c8ac1ab0`（AMM-AN00）。两者虽同主版本，但符号地址整体偏移、`sk_buff` / `io_ring_ctx` / `task_struct` 布局不同，已按完整构建串分流 payload（`pwn_stage` / `pwn_stage_amm`）；AMM 的参数表由官方 OTA 的 `boot.img` 提取 vmlinux 符号 + 内嵌 BTF 重新标定
 - 荣耀 200 注意：出厂的 10.0.0.175（内核 5.15.180）不在支持范围；升级到 11.0.0.112/125 后内核变为上述 5.15.194，即可用同一方案 Root
 - 竞态提权属概率命中，没有"一组参数必成"的保证。设置页「快速模式」默认开启：按机型把已验证成功组合排前（荣耀100/200/90GT 各自优先），每组轮转全部 8 组 lead/qlag，未命中再退回全量扫描；关闭则直接遍历所有 CPU 组合 × delay × lead/qlag。已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=5 v=6 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，全量扫描也已把这些组合前置；但同一机型不同次运行命中的 delay/时序并不相同
 - 5.10.*：走 143204 竞态链（`pwn_stage_510`，参数由 5.10 ELF 反推），默认按机型轮转已验证组合再退回全量扫描。原 98260 测试链在部分 5.10 机型（如 ALI-AN00 / 荣耀 X50）被 SELinux 挡住 tracefs（`errno=13`、`no_trace_records`）而不可用，现已整体移除，5.10 直接走竞态链。已离线标定 `5.10.236-android12-9-g4b262e5255ed` 与 `5.10.236-android12-9-g3f22bda13048`（按完整构建串自动选择 payload），其他 5.10 构建需用 ExtractKit 标定对应 boot.img；竞态命中属概率，5.10 实机成功率仍待验证

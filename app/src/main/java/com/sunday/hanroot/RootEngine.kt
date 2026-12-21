@@ -848,8 +848,9 @@ object RootEngine {
                           val uptimeSec: Long, val ksuLoaded: Boolean) {
         /**
          * 5.15.194/5.15.180 走各自内置 payload + ko_patch；5.10.* 走 143204 竞态链（pwn_stage_510 + ko_patch）；其他内核拦截。
-         * 【放宽哈希】同一安卓大版本的内核是同一份 GKI 构建，末尾 g<hash> 只是不同厂商/分支的构建号，
-         * 结构体偏移不变；旧版写死完整哈希导致 5.15.180 其它构建被误判不兼容。改为按主版本前缀匹配。
+         * 【放宽哈希】同一安卓大版本的内核通常是同一份 GKI 构建，但实测 5.15.194 的不同构建
+         * （MAG-AN00 gd1cdcc28f0f7 vs AMM-AN00 gef70c8ac1ab0）符号地址整体偏移且
+         * sk_buff/io_ring_ctx/task_struct 布局不同，必须按完整构建串分流 payload。
          */
         val kernelMode: KernelMode
             get() = when {
@@ -869,6 +870,10 @@ object RootEngine {
         val pwnAsset: String
             get() = when (kernelMode) {
                 KernelMode.TARGET_515180 -> "pwn_stage_180"
+                KernelMode.TARGET_515194 ->
+                    // 荣耀300 AMM-AN00 的 5.15.194-gef70c8ac1ab0 与 90GT 的 gd1cdcc28f0f7
+                    // 虽同主版本但符号地址与 BTF 结构布局不同，专用参数表重新标定过。
+                    if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm" else "pwn_stage"
                 KernelMode.KSU_510 ->
                     // 两个 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads），
                     // 按完整构建串分流，避免用错 slide 基准导致提权失败。
@@ -1182,6 +1187,14 @@ object RootEngine {
                 profile("0,5,6,4", "52,56,60,64,68", "PGT-AN10 {0,5,6,4} delay=52/56/60/64/68 (08:01 Stage A 命中 56+lead5000)"),
                 profile("2,3,6,4", "84,88,92", "90GT {2,3,6,4} delay=84/88/92 (12:57 成功点)")
             )
+            // 荣耀300（AMM-AN00）：5.15.194 但构建串 gef70c8ac1ab0，已用其 boot.img 重标
+            // 15 个符号地址与全部 BTF 结构偏移，专属 payload=pwn_stage_amm。暂无实机命中
+            // 样本，先用同主版本已验证的 90GT / crow / 200 组合各一组，未命中即进全量。
+            val p300 = listOf(
+                profile("2,3,6,4", "84,88,92", "荣耀300 90GT 组合 {2,3,6,4} delay=84/88/92"),
+                crowWin,
+                profile("3,4,6,5", "52,56,60,64,68", "荣耀300 200 组合 {3,4,6,5} delay=52/56/60/64/68")
+            )
             // 5.10（ALI-AN00/parrot，骁龙 6 Gen 1 = 4×A78@2.2G + 4×A55@1.8G，
             // cpu0-3 小核 / cpu4-7 大核，无超大核）：143204 竞态从未命中过，
             // 但 16:37 全量日志里 combo 23 {2,3,4,7} + delay=52 + qlag=2000 曾到
@@ -1213,6 +1226,7 @@ object RootEngine {
                 info.model == "MAA-AN00" -> p100
                 info.model == "ELI-AN00" -> p200
                 info.model == "PGT-AN10" -> pgt
+                info.model == "AMM-AN00" -> p300
                 info.model == "MAG-AN00" || board == "kalama" -> p90
                 // 未知机型没有专属已验证组合，用最通用的 90GT/200 各一组快速试，
                 // 仍不命中就进全量，避免拼一长串别人的列表。
