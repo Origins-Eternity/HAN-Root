@@ -113,6 +113,9 @@
     <string name="history_log_loaded">Log loaded</string>
     <string name="history_sort_newest">Newest first</string>
     <string name="history_sort_oldest">Oldest first</string>
+    <string name="history_filter_all">All logs</string>
+    <string name="history_filter_success">Success only</string>
+    <string name="history_filter_failed">Failed only</string>
     <string name="history_view">View</string>
     <string name="history_share">Share</string>
     <string name="btn_copy">Copy</string>

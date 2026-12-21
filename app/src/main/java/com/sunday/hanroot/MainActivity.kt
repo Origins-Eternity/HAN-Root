@@ -325,13 +325,7 @@ class MainActivity : AppCompatActivity() {
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }
         findViewById<View>(R.id.btnHistoryBack).setOnClickListener { closeHistoryPage() }
-        btnHistorySort.setOnClickListener {
-            val newest = !prefs.getBoolean("history_newest_first", true)
-            prefs.edit().putBoolean("history_newest_first", newest).apply()
-            updateHistorySortLabel()
-            refreshHistoryList()
-        }
-        updateHistorySortLabel()
+        btnHistorySort.setOnClickListener { showHistoryFilterPopup(btnHistorySort) }
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
@@ -611,18 +605,67 @@ class MainActivity : AppCompatActivity() {
         pageHistory.visibility = View.GONE
     }
 
-    /** 排序按钮显示当前顺序，点一下切换，偏好持久化 */
-    private fun updateHistorySortLabel() {
-        val newest = prefs.getBoolean("history_newest_first", true)
-        btnHistorySort.text = getString(
-            if (newest) R.string.history_sort_newest else R.string.history_sort_oldest
+    /** 右上角图标：弹出排序/筛选菜单，样式与主题/语言选项一致 */
+    private fun showHistoryFilterPopup(anchor: View) {
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_history_filter, null, false)
+        val opts = arrayOf(
+            view.findViewById<TextView>(R.id.optSortNewest),
+            view.findViewById<TextView>(R.id.optSortOldest),
+            view.findViewById<TextView>(R.id.optFilterAll),
+            view.findViewById<TextView>(R.id.optFilterSuccess),
+            view.findViewById<TextView>(R.id.optFilterFailed)
         )
+        opts[0].text = getString(R.string.history_sort_newest)
+        opts[1].text = getString(R.string.history_sort_oldest)
+        opts[2].text = getString(R.string.history_filter_all)
+        opts[3].text = getString(R.string.history_filter_success)
+        opts[4].text = getString(R.string.history_filter_failed)
+
+        val newest = prefs.getBoolean("history_newest_first", true)
+        val filter = prefs.getString("history_filter", "all") ?: "all"
+        val sortSel = if (newest) 0 else 1
+        val filterSel = when (filter) {
+            "success" -> 3
+            "failed" -> 4
+            else -> 2
+        }
+        styleOptions(opts, sortSel, filterSel)
+
+        for (i in opts.indices) {
+            opts[i].setOnClickListener {
+                when (i) {
+                    0 -> prefs.edit().putBoolean("history_newest_first", true).apply()
+                    1 -> prefs.edit().putBoolean("history_newest_first", false).apply()
+                    2 -> prefs.edit().putString("history_filter", "all").apply()
+                    3 -> prefs.edit().putString("history_filter", "success").apply()
+                    4 -> prefs.edit().putString("history_filter", "failed").apply()
+                }
+                optionsPopup?.dismiss()
+                refreshHistoryList()
+            }
+        }
+
+        val d = resources.displayMetrics.density
+        val w = (168 * d).toInt()
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.showAsDropDown(anchor, anchor.width - w, (4 * d).toInt())
+        optionsPopup = popup
     }
 
     private fun refreshHistoryList() {
         val newest = prefs.getBoolean("history_newest_first", true)
+        val filter = prefs.getString("history_filter", "all") ?: "all"
         val files = logDir().listFiles { f ->
-            f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
+            val statusOk = when (filter) {
+                "success" -> f.name.contains("成功")
+                "failed" -> f.name.contains("失败")
+                else -> true
+            }
+            f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt") && statusOk
         }?.let { list ->
             if (newest) list.sortedByDescending { it.lastModified() }
             else list.sortedBy { it.lastModified() }
@@ -1560,11 +1603,11 @@ class MainActivity : AppCompatActivity() {
         rowRaceModeValue.text = getString(if (fastMode) R.string.race_mode_fast else R.string.race_mode_full)
     }
 
-    private fun styleOptions(opts: Array<TextView>, selected: Int) {
+    private fun styleOptions(opts: Array<TextView>, selected: Int, selected2: Int = -1) {
         val active = ContextCompat.getColor(this, R.color.nav_active_text)
         val inactive = ContextCompat.getColor(this, R.color.text_primary)
         for (i in opts.indices) {
-            val on = i == selected
+            val on = i == selected || i == selected2
             opts[i].setBackgroundResource(if (on) R.drawable.bg_nav_active else 0)
             opts[i].setTextColor(if (on) active else inactive)
             opts[i].typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
