@@ -101,7 +101,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowCheckUpdate: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
-    private lateinit var rowFixWifi: View
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -230,7 +229,6 @@ class MainActivity : AppCompatActivity() {
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
-        rowFixWifi = findViewById(R.id.rowFixWifi)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -359,51 +357,6 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
-        rowFixWifi.setOnClickListener {
-            if (busy) {
-                toast(getString(R.string.busy_no_switch))
-                return@setOnClickListener
-            }
-            rowFixWifi.isEnabled = false
-            // 【2026-12-20】即时反馈：脚本可能跑 20+ 秒（su 检测 + 轮询 IP），
-            // 点击后到结果弹窗之间没有任何提示，用户会以为「点了没反应」。
-            toast(getString(R.string.wifi_repair_starting))
-            thread {
-                // 【坑】Toast 必须在主线程 show()，在后台线程直接 toastAndLog 会抛
-                // "Can't toast on a thread that has not called Looper.prepare()" 导致闪退。
-                // 这里后台只取结果，日志与 Toast 全部切回主线程。
-                val result = runCatching {
-                    acquireWakeLock()
-                    try { RootEngine.repairWifi().getOrThrow() } finally { releaseWakeLock() }
-                }
-                runOnUiThread {
-                    rowFixWifi.isEnabled = true
-                    result.onSuccess { out ->
-                        appendLog("=== WIFI REPAIR ===")
-                        out.split('\n').forEach { appendLog(it) }
-                        // 修复脚本现在无论是否已有 IP 都做一次温和重连（不再短路），
-                        // 有旧 IP 时输出 HAD_IP_BEFORE：提示「已重新连接」并带上 IP。
-                        val hadIp = out.lineSequence()
-                            .firstOrNull { it.startsWith("HAD_IP_BEFORE=") }
-                            ?.removePrefix("HAD_IP_BEFORE=")?.trim().orEmpty()
-                        if (!hadIp.isNullOrEmpty()) {
-                            toastAndLog(getString(R.string.wifi_reconnected, hadIp), Toast.LENGTH_LONG)
-                        } else {
-                            toastAndLog(getString(R.string.wifi_repair_ok), Toast.LENGTH_LONG)
-                        }
-                    }.onFailure { e ->
-                        val msg = e.message ?: ""
-                        appendLog("=== WIFI REPAIR FAILED === $msg")
-                        // 授权类失败：引导用户去赋权，而不是只弹一句干巴巴的「修复失败」
-                        if (msg.contains("Root 通道") || msg.contains("授权")) {
-                            guideRootAuthForWifi()
-                        } else {
-                            toastAndLog(getString(R.string.wifi_repair_failed, msg), Toast.LENGTH_LONG)
-                        }
-                    }
-                }
-            }
-        }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
@@ -1195,11 +1148,6 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!busy) showRootedState()
                 }
-                // 电源菜单软重启后：App 重启时消费标记，自动恢复网络栈。
-                // 此时 framework / wpa_supplicant 可能仍在重建，延时重试保证命令生效。
-                if (RootEngine.consumeNetResetFlag()) {
-                    restoreNetworkAfterSoftReboot()
-                }
             } else {
                 // 【2026-12-20】失败锁按 boot_id 持久化：同一次开机内 root 失败过就锁死，
                 // 退出应用重开也绕不过去（旧版 flowFailed 只是内存变量，重开即解锁）。
@@ -1210,28 +1158,6 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
                 lsposedActive = false
                 runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
-            }
-        }
-    }
-
-    /**
-     * 软重启后自动恢复网络栈。
-     * 【坑】软重启后 framework 反复重建，App 进程被反复拉起又杀死——实测标记被消费
-     * 9 次，但跑在 App 线程里的 Thread.sleep(6000) 一次都没走完（0 条 svc 命令）。
-     * 所以改为把带内部延时的恢复脚本交给 root 后台进程（setsid），不依赖 App 存活。
-     * VPN 隧道由第三方 app 持有，软重启会杀掉其进程，无法代为重连，仅提示用户。
-     */
-    private fun restoreNetworkAfterSoftReboot() {
-        thread {
-            val scheduled = RootEngine.scheduleNetworkRestore()
-            runOnUiThread {
-                if (scheduled) {
-                    toast(getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG)
-                } else {
-                    toastAndLog(getString(R.string.net_restore_failed_after_soft_reboot), Toast.LENGTH_LONG)
-                }
-                // VPN 需手动重连，与网络恢复结果无关，统一提示
-                toast(getString(R.string.vpn_reconnect_hint), Toast.LENGTH_LONG)
             }
         }
     }
@@ -1253,52 +1179,6 @@ class MainActivity : AppCompatActivity() {
         tvPhaseInline.text = getString(R.string.phase_rooted)
         tvTips.text = getString(R.string.tip_rooted)
         applyRootButtonState()
-    }
-
-    /**
-     * 修复 WiFi 因权限失败时，引导用户去赋予 Root/Shell 权限。
-     * 区分「临时 Root 未加载」与「Shell 被拒绝」，复用已有的授权引导弹窗。
-     */
-    private fun guideRootAuthForWifi() {
-        thread {
-            // 【坑】先判 Shizuku 授权：Shizuku 掉授权后 su 探测必然失败，
-            // 旧逻辑直接落到 showShizukuReauthDialog()，误导成「Shell 没有 Root 授权」。
-            // 实机 Shell 的 Root 授权仍在，只是 HAN Root 的 Shizuku 授权没了。
-            if (!RootEngine.shizukuAvailable()) {
-                runOnUiThread { showShizukuAuthDialogForWifi() }
-                return@thread
-            }
-            val state = RootEngine.shellSuState()
-            runOnUiThread {
-                when (state) {
-                    RootEngine.SuState.OK -> toast(getString(R.string.wifi_repair_retry))
-                    RootEngine.SuState.NO_ROOT -> showShizukuNoRootDialog()
-                    else -> showShizukuReauthDialog()
-                }
-            }
-        }
-    }
-
-    /** WiFi 修复专用：Shizuku 授权丢失时提示重新授权 App，而不是去管理器重复授权 Shell */
-    private fun showShizukuAuthDialogForWifi() {
-        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
-        val dialog = Dialog(this)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.7f)
-        dialog.setCanceledOnTouchOutside(true)
-        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
-            getString(R.string.shizuku_dialog_title)
-        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.wifi_need_shizuku_message))
-        view.findViewById<View>(R.id.btnConfirmCancel).visibility = View.GONE
-        view.findViewById<Button>(R.id.btnConfirmOk).apply {
-            text = getString(R.string.shizuku_open)
-            setOnClickListener {
-                dialog.dismiss()
-                openOrRequestShizuku()
-            }
-        }
-        dialog.show()
     }
 
     /** 二次确认弹窗 */

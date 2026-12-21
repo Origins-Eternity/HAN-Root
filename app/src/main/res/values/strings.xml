@@ -74,9 +74,6 @@
     <string name="soft_restart_confirm_title">确认软重启</string>
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
-    <string name="net_restored_after_soft_reboot">网络已恢复</string>
-    <string name="net_restore_failed_after_soft_reboot">网络恢复未确认，请检查 WiFi 或手动修复</string>
-    <string name="vpn_reconnect_hint">请手动重连 VPN</string>
     <string name="power_action_failed">电源操作失败</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>
@@ -184,13 +181,6 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_notes_omitted">…（已省略部分内容，完整说明请前往发布页查看）</string>
     <string name="row_auto_update">启动时自动检查更新</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
-    <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="wifi_repair_starting">正在检测并修复 WiFi…</string>
-    <string name="wifi_need_shizuku_message">Shizuku 授权已失效，无法执行 su。设备上的 Shell 仍已获得 Root，无需去管理器重新授权；请重新授权 HAN Root 的 Shizuku 后重试。</string>
-    <string name="wifi_repair_ok">网络已重建，WiFi 已连上</string>
-    <string name="wifi_reconnected">WiFi 已重新连接（%1$s）</string>
-    <string name="wifi_repair_failed">修复失败：%1$s</string>
-    <string name="wifi_repair_retry">授权已就绪，请重试修复 WiFi</string>
     <string name="update_ok">确定</string>
     <string name="update_check_failed">检查失败：%1$s</string>
     <string name="row_github">GitHub 仓库</string>

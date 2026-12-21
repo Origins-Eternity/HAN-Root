@@ -72,9 +72,6 @@
     <string name="soft_restart_confirm_title">Confirm soft reboot</string>
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
-    <string name="net_restored_after_soft_reboot">Network restored</string>
-    <string name="net_restore_failed_after_soft_reboot">Network restore not confirmed; check WiFi or repair manually</string>
-    <string name="vpn_reconnect_hint">Reconnect VPN manually</string>
     <string name="power_action_failed">Power action failed</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
     <string name="risk_title">Risk notice</string>
@@ -177,13 +174,6 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_notes_omitted">… (some details omitted; see the release page for the full notes)</string>
     <string name="row_auto_update">Check for updates on startup</string>
     <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
-    <string name="row_fix_wifi">Repair WiFi</string>
-    <string name="wifi_repair_starting">Checking and repairing WiFi…</string>
-    <string name="wifi_need_shizuku_message">Shizuku authorization was lost, so su cannot run. Shell still has root on your device - no need to re-authorize it in the manager. Re-authorize HAN Root in Shizuku, then retry.</string>
-    <string name="wifi_repair_ok">Network rebuilt, WiFi connected</string>
-    <string name="wifi_reconnected">WiFi reconnected (%1$s)</string>
-    <string name="wifi_repair_failed">Repair failed: %1$s</string>
-    <string name="wifi_repair_retry">Authorization ready, retry WiFi repair</string>
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Check failed: %1$s</string>
     <string name="row_github">GitHub repo</string>
