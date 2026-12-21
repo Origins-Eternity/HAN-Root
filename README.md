@@ -59,13 +59,23 @@ v1.0.5 针对该问题做了以下改善：
 
 1. 打开 KernelSU / SukiSU Nova 管理器，在模块或设置里**关闭或卸载内置 Zygisk（NyaZygisk）**。它和独立 Zygisksu 同时开启时，手机可能会完整重启并丢失 Root。
 2. 确认独立 Zygisksu / ZygiskNext 已启用，LSPosed（Zygisk 版）模块也已启用。刚改过的话，先用管理器里的软重启让设置生效。
-3. 回到 HAN Root，确认首页 Shizuku 一行显示「已授权」。如果显示「未就绪」，点这一行，在弹窗里选「始终允许」；如果显示「Shell 权限失效」，按提示到管理器里重新给 Shell 授权。
+3. 在 SukiSU Nova / KernelSU 管理器里给 HAN Root 本体授权 Root。仅 Shell/Shizuku 有 Root 不够；Root 后 LSP 修复、软重启和完整重启都走 HAN Root 自己的本地 su。
 4. 在首页点「修复 LSPosed」。App 会自动完成剩下的操作，期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
 5. 恢复后回到 App，按钮显示「LSPosed 已就绪」且不能点击，说明已经成功；也可以打开 LSPosed 管理器确认模块列表正常。
 
-如果按钮提示「请先获取 Shizuku 授权」，回到第 3 步重新授权；如果提示「LSPosed 注入暂未恢复」，稍等一会儿再点一次；仍失败的话，重新执行一键 Root 并从第 1 步开始。
+如果按钮提示「需要 Root 授权」，回到第 3 步给 HAN Root 授权；如果提示「LSPosed 注入暂未恢复」，按提示先软重启一次，再回来重试；仍失败的话，重新执行一键 Root 并从第 1 步开始。
 
 注意：完整重启后临时 Root 和 LSPosed 都会失效，需要重新一键 Root 并按本节重新启用。
+
+## WiFi 说明
+
+WiFi 异常属于概率性问题，主要出现在软重启或 zygote 重启后：系统开关可能显示已开启，但 QCA6490 驱动/固件卡在 recovering，表现为 `wlan0` DOWN、拿不到 IP。v1.0.6 已移除 App 内所有 WiFi 修复逻辑，App 不会自动拉起或重置 WiFi。
+
+处理顺序：
+
+1. 先完整重启手机（不是软重启）。完整重启会让 WiFi 芯片彻底断电复位，通常即可恢复；临时 Root 会失效，需重新一键 Root。
+2. 若完整重启后仍未恢复，可尝试重装模块流程：在 SukiSU Nova / KernelSU 管理器中禁用或卸载近期安装的第三方模块（尤其 WiFi、HAL、Zygisk 相关），完整重启后再逐个重新启用必要模块；必要时重装 KernelSU / LSPosed 模块后重试。
+3. 仍异常时，请导出 App 日志与 `dmesg` 中 `qca6490 / Driver Loading Timed-out` 相关信息反馈。
 
 ## 构建
 

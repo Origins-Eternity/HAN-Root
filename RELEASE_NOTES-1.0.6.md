@@ -39,10 +39,19 @@
 - 内核/兼容信息展示更完整，失败锁按 `boot_id` 持久化，进度动画更平滑。
 - 新增 native gate：构建时校验签名与 DEX 完整性，配套 `build-gate.sh` 生成正式包。
 
+## WiFi 说明
+
+WiFi 异常属于概率性问题，主要出现在软重启或 zygote 重启后：系统开关可能显示已开启，但 QCA6490 驱动/固件卡在 recovering，表现为 `wlan0` DOWN、拿不到 IP。v1.0.6 已按需求移除 App 内所有 WiFi 修复逻辑，App 不会自动拉起或重置 WiFi。
+
+处理顺序：
+
+1. **先完整重启手机**（不是软重启）。完整重启会让 WiFi 芯片彻底断电复位，通常即可恢复；临时 Root 会失效，需重新执行一键 Root。
+2. 若完整重启后仍未恢复，可尝试**重装模块流程**：在 SukiSU Nova / KernelSU 管理器中禁用或卸载近期安装的第三方模块（尤其 WiFi、HAL、Zygisk 相关），完整重启后再逐个重新启用必要模块；必要时重装 KernelSU / LSPosed 模块后重试。
+3. 仍异常时，请导出 App 日志与 `dmesg` 中 `qca6490 / Driver Loading Timed-out` 相关信息反馈。
+
 ## 使用注意
 
 - 首次 Root 前仍需安装并授权 Shizuku。
 - Root 成功后，请在 SukiSU Nova / KernelSU 管理器中给 HAN Root 本体授权 Root，否则 LSP 修复、软重启和完整重启仍会失败。
 - 竞态提权属概率命中；失败后建议完整重启设备、等待系统空闲后再试。
 - 临时 Root 在完整重启后失效，需要重新执行一键 Root。
-- 本版本不再提供 WiFi 修复入口；软重启后如 WiFi 固件卡死，需要完整重启设备。
