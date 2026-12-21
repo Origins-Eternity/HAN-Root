@@ -111,6 +111,7 @@
     <string name="history_log_title">History</string>
     <string name="history_log_empty">No past logs yet</string>
     <string name="history_log_loaded">Log loaded</string>
+    <string name="history_sort_title">Sort by time</string>
     <string name="history_sort_newest">Newest first</string>
     <string name="history_sort_oldest">Oldest first</string>
     <string name="history_filter_title">Filter logs</string>

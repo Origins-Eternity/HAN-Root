@@ -119,8 +119,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyList: LinearLayout
     private lateinit var historyEmpty: TextView
     private lateinit var btnHistoryFilter: View
-    private lateinit var historySortLabel: TextView
-    private lateinit var btnHistorySortToggle: TextView
+    private lateinit var btnHistorySort: View
+    private lateinit var sortArrowUp: TextView
+    private lateinit var sortArrowDown: TextView
 
     private var busy = false
     // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
@@ -248,8 +249,9 @@ class MainActivity : AppCompatActivity() {
         historyList = findViewById(R.id.historyList)
         historyEmpty = findViewById(R.id.historyEmpty)
         btnHistoryFilter = findViewById(R.id.btnHistoryFilter)
-        historySortLabel = findViewById(R.id.historySortLabel)
-        btnHistorySortToggle = findViewById(R.id.btnHistorySortToggle)
+        btnHistorySort = findViewById(R.id.btnHistorySort)
+        sortArrowUp = findViewById(R.id.sortArrowUp)
+        sortArrowDown = findViewById(R.id.sortArrowDown)
 
         loadLastLog()
         // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
@@ -330,13 +332,13 @@ class MainActivity : AppCompatActivity() {
         btnShareLog.setOnClickListener { shareLog() }
         findViewById<View>(R.id.btnHistoryBack).setOnClickListener { closeHistoryPage() }
         btnHistoryFilter.setOnClickListener { showHistoryFilterPopup(btnHistoryFilter) }
-        btnHistorySortToggle.setOnClickListener {
+        btnHistorySort.setOnClickListener {
             val newest = !prefs.getBoolean("history_newest_first", true)
             prefs.edit().putBoolean("history_newest_first", newest).apply()
-            updateHistorySortLabel()
+            updateHistorySortArrows()
             refreshHistoryList()
         }
-        updateHistorySortLabel()
+        updateHistorySortArrows()
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
@@ -616,12 +618,14 @@ class MainActivity : AppCompatActivity() {
         pageHistory.visibility = View.GONE
     }
 
-    /** 列表上方排序标签：显示当前顺序，由 ⇅ 按钮切换 */
-    private fun updateHistorySortLabel() {
+    /** 排序整体控件：文字固定「按时间排序」，用 ↑↓ 箭头亮暗表示当前顺序。
+     *  最新优先 = ↑亮↓暗；最早优先 = ↑暗↓亮。 */
+    private fun updateHistorySortArrows() {
         val newest = prefs.getBoolean("history_newest_first", true)
-        historySortLabel.text = getString(
-            if (newest) R.string.history_sort_newest else R.string.history_sort_oldest
-        )
+        val on = ContextCompat.getColor(this, R.color.primary)
+        val off = ContextCompat.getColor(this, R.color.text_hint)
+        sortArrowUp.setTextColor(if (newest) on else off)
+        sortArrowDown.setTextColor(if (newest) off else on)
     }
 
     /** 右上角筛选图标：弹出筛选菜单，样式与主题/语言选项一致 */

@@ -564,33 +564,48 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
 
+        <!-- 排序作为一个整体控件放在列表左上角：文字固定「按时间排序」，
+             末尾 ↑↓ 两个箭头用亮暗表示当前顺序，点击整块即切换。 -->
         <LinearLayout
+            android:id="@+id/btnHistorySort"
             android:orientation="horizontal"
             android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="@drawable/bg_nav_container"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
             android:layout_marginTop="12dp"
-            android:layout_width="match_parent"
+            android:layout_gravity="start"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content">
 
             <TextView
-                android:id="@+id/historySortLabel"
-                android:text="@string/history_sort_newest"
+                android:text="@string/history_sort_title"
                 android:textSize="13sp"
                 android:textColor="@color/text_secondary"
-                android:layout_weight="1"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
 
             <TextView
-                android:id="@+id/btnHistorySortToggle"
-                android:text="⇅"
-                android:textSize="20sp"
+                android:id="@+id/sortArrowUp"
+                android:text="↑"
+                android:textSize="14sp"
                 android:textColor="@color/primary"
-                android:gravity="center"
-                android:background="@drawable/bg_nav_container"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_width="42dp"
-                android:layout_height="42dp" />
+                android:layout_marginStart="8dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/sortArrowDown"
+                android:text="↓"
+                android:textSize="14sp"
+                android:textColor="@color/text_hint"
+                android:layout_marginStart="2dp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
         </LinearLayout>
 
         <ScrollView
