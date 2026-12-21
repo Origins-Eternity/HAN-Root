@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 5.15.194 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列与荣耀 200（ELI-AN00，升级至 11.0.0.125 后内核同为 5.15.194）上验证可用。
+一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 / 300 系列，以及 MAA-AN00（荣耀 100，5.15.180）上验证可用。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -17,14 +17,15 @@
 
 ## 兼容范围
 
-- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列、荣耀 200（ELI-AN00）、MAA-AN00；新增适配荣耀 300（AMM-AN00，11.0.0.112），**尚待实机验证**
+- 5.15.194：已验证 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 系列、荣耀 200（ELI-AN00）、MAA-AN00；新增适配荣耀 300（AMM-AN00，11.0.0.112），已实机 `PWN_SUCCESS`
 - 目标内核：`5.15.194-android13-8-gd1cdcc28f0f7`（MAG-AN00 等）与 `5.15.194-android13-8-gef70c8ac1ab0`（AMM-AN00）。两者虽同主版本，但符号地址整体偏移、`sk_buff` / `io_ring_ctx` / `task_struct` 布局不同，已按完整构建串分流 payload（`pwn_stage` / `pwn_stage_amm`）；AMM 的参数表由官方 OTA 的 `boot.img` 提取 vmlinux 符号 + 内嵌 BTF 重新标定
-- 荣耀 200 注意：出厂的 10.0.0.175（内核 5.15.180）不在支持范围；升级到 11.0.0.112/125 后内核变为上述 5.15.194，即可用同一方案 Root
+- 5.15.180：已支持，按 `5.15.180-` 前缀统一走 `pwn_stage_180`；已验证 MAA-AN00（荣耀 100）`5.15.180-android13-8-g8a5665422aad` 实机 `PWN_SUCCESS`。参数表来源为 `5.15.180-android13-8-g1c54d617912d`，竞态命中属概率，首次失败后可重试
+- 荣耀 200 注意：出厂的 10.0.0.175（内核 5.15.180）未单独验证；升级到 11.0.0.112/125 后内核变为上述 5.15.194，可用同一方案 Root
 - 竞态提权属概率命中，没有"一组参数必成"的保证。设置页「快速模式」默认开启：按机型把已验证成功组合排前（荣耀100/200/90GT 各自优先），每组轮转全部 8 组 lead/qlag，未命中再退回全量扫描；关闭则直接遍历所有 CPU 组合 × delay × lead/qlag。已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=5 v=6 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，全量扫描也已把这些组合前置；但同一机型不同次运行命中的 delay/时序并不相同
 - 5.10.*：走 143204 竞态链（`pwn_stage_510`，参数由 5.10 ELF 反推），默认按机型轮转已验证组合再退回全量扫描。原 98260 测试链在部分 5.10 机型（如 ALI-AN00 / 荣耀 X50）被 SELinux 挡住 tracefs（`errno=13`、`no_trace_records`）而不可用，现已整体移除，5.10 直接走竞态链。已离线标定 `5.10.236-android12-9-g4b262e5255ed` 与 `5.10.236-android12-9-g3f22bda13048`（按完整构建串自动选择 payload），其他 5.10 构建需用 ExtractKit 标定对应 boot.img；竞态命中属概率，5.10 实机成功率仍待验证
 - 6.1.*（如荣耀 200 Pro `6.1.157-android14-11-g0f4e54826dcc`）：暂不支持。6.1 缺 `.cfi_jt` 跳板、无法复用 143204 竞态链，原 98260 测试链已移除
 - Magic4 / LGE-AN00 的 `5.10.66` 已纳入 5.10 适配目标，待实机验证
-- 其他内核或构建暂不支持
+- 其他内核或未经标定的构建暂不支持
 
 ## 第三步 `STEP_ALL_FAILED` 排查（Issue #1）
 
@@ -98,25 +99,11 @@ keyPassword=CHANGE_ME
 bash build-gate.sh
 ```
 
-> **不要用普通 `./gradlew assembleRelease` 出正式包**：App 内置 native gate（`libnativegate.so`），
-> 里面写死了签名证书 SHA-256 和 `classes.dex` 的 SHA-256/CRC32。Kotlin 源码一改，DEX 哈希就会变，
-> 直接单遍构建会让校验失败、Root 流程被静默拦截。`build-gate.sh` 自动做两遍构建：
-> 第一遍拿到最终 DEX → 回填哈希并重编 `.so` → 第二遍产出正式包，并校验两遍 DEX 一致。
-> 脚本需要 NDK（默认 `C:/Users/Sunday/WorkBuddy AI/2026-12-10-15-43-52/tools/android-ndk-r28c`，
-> 或设置 `ANDROID_NDK_HOME`）与 Python。
+> 正式包请使用 `build-gate.sh`，不要直接用 `./gradlew assembleRelease`。脚本会按项目既定流程完成两遍构建并产出正式包。
+> 脚本需要 NDK 与 Python；可通过 `ANDROID_NDK_HOME` 指定 NDK 路径。
 
 产物位于 `app/build/outputs/apk/release/app-release.apk`。
 `keystore.properties` 与 `*.jks` 已加入 `.gitignore`，请勿提交真实密钥或密码。
-
-## 反篡改（native gate）
-
-免费/反倒卖声明是否弹出、签名与 DEX 完整性校验都在 native 层（`app/src/main/cpp/native_gate.cpp`）完成，
-Kotlin/smali 侧只剩一个 JNI 调用，看不到判断分支或明文哈希：改 smali 无效，攻击者必须分析 `.so` 或动态 Hook native 函数。
-
-- 免费声明标记写在 app 私有目录的 `.hanroot_gate` 文件（token 由包名派生），不再用明文 SharedPreferences 布尔值。
-- 一键 Root 前 native 校验：APK 签名证书 DER 的 SHA-256 必须为官方值，且 `classes.dex` 的 SHA-256/CRC32 与写死值一致。
-- 任一校验失败则静默跳过 Root 流程，不弹提示、不写日志，避免暴露检查点。
-- 基准值在 `app/src/main/cpp/gate_hashes.h`，由 `build-gate.sh` 自动维护，一般无需手改。
 
 ## 工程结构
 
@@ -126,15 +113,13 @@ HAN-Root/
 │   ├── java/com/sunday/hanroot/
 │   │   ├── MainActivity.kt     # UI、流程编排、弹窗、日志
 │   │   ├── RootEngine.kt       # Shizuku 执行、提权、patch、insmod
-│   │   ├── NativeGate.kt       # native 完整性闸门 JNI 封装
 │   │   └── AboutActivity.kt
-│   ├── cpp/native_gate.cpp     # native 弹窗判断 + 签名/DEX 校验
-│   ├── cpp/gate_hashes.h       # 写死的证书/DEX 基准哈希（脚本维护）
-│   ├── jniLibs/arm64-v8a/      # 预编译 libnativegate.so
+│   ├── cpp/                    # native 辅助模块
+│   ├── jniLibs/arm64-v8a/      # 预编译 native 库
 │   ├── c/ko_patch.c            # ELF64 符号重定位工具源码
 │   ├── res/                    # 布局、主题、图标
 │   └── assets/bin/             # arm64 原生程序与 KernelSU ko
-├── build-gate.sh               # 两遍构建脚本（自动回填 DEX 哈希）
+├── build-gate.sh               # 正式包构建脚本
 ├── art/ic_launcher_1024.png    # 启动图标高清源图
 ├── NOTICE.md                   # 第三方组件与许可证说明
 └── keystore.properties.example # Release 签名配置模板
