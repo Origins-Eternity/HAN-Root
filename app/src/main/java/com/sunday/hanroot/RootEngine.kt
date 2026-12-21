@@ -129,19 +129,36 @@ object RootEngine {
         throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
     }
 
+    /** 电源命令即使 exit=0，也可能在 stdout 里打印 Failed to set property；必须识别为失败。 */
+    private fun powerFailed(r: ExecResult): Boolean {
+        val text = r.stdout + r.stderr
+        return execDenied(r) || text.contains("Failed to set property", ignoreCase = true) ||
+                text.contains("failed to set", ignoreCase = true) ||
+                text.contains("operation not permitted", ignoreCase = true)
+    }
+
     private fun issuePower(flag: String, powerctl: String) {
         val rebootCmd = "reboot$flag".trim()
         var lastError = ""
 
-        // 先走 root 通道：14444 socket → 本地 su → Shizuku su（关闭 Shell 授权时 socket 仍可用）
-        val rootCandidates = listOf(
+        val commands = listOf(
             "/system/bin/setprop sys.powerctl $powerctl",
             "/system/bin/$rebootCmd"
         )
-        for (cmd in rootCandidates) {
+
+        // Root 后优先本地 KernelSU su；14444 socket 的 ueventd context 可能无权写 sys.powerctl。
+        for (cmd in commands) {
+            val r = runCatching { execSu(cmd, 10_000) }.getOrNull() ?: continue
+            val text = (r.stdout + r.stderr).trim()
+            if (!powerFailed(r)) return
+            lastError = text
+        }
+
+        // 本地 su 失败再尝试 14444 socket / shizuku su 组合通道。
+        for (cmd in commands) {
             val r = runCatching { execRoot(cmd, 10_000) }.getOrNull() ?: continue
             val text = (r.stdout + r.stderr).trim()
-            if (!execDenied(r)) return
+            if (!powerFailed(r)) return
             lastError = text
         }
 
@@ -153,7 +170,7 @@ object RootEngine {
         for (cmd in shellCandidates) {
             val r = runCatching { exec(cmd, 10_000) }.getOrNull() ?: continue
             val text = (r.stdout + r.stderr).trim()
-            if (!execDenied(r)) return
+            if (!powerFailed(r)) return
             lastError = text
         }
         throw IllegalStateException(lastError.ifBlank { "所有重启方式均失败" })
