@@ -273,6 +273,17 @@ class MainActivity : AppCompatActivity() {
             // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
             btnFixLsposed.isEnabled = false
             thread {
+                // 必须先确认 HAN Root 本体在 KernelSU 授权名单里；仅 Shell/Shizuku 有 root 不算。
+                if (!RootEngine.isRootedViaSu()) {
+                    runOnUiThread {
+                        btnFixLsposed.isEnabled = true
+                        showConfirmDialog(
+                            getString(R.string.root_auth_needed_title),
+                            getString(R.string.root_auth_needed_message)
+                        ) { openRootManager() }
+                    }
+                    return@thread
+                }
                 acquireWakeLock()
                 var fixResult: Result<String>? = null
                 try {
@@ -307,7 +318,16 @@ class MainActivity : AppCompatActivity() {
                         }
                     } else {
                         val msg = result.exceptionOrNull()?.message ?: ""
-                        toastAndLog(getString(R.string.lsposed_fix_failed, msg))
+                        appendLog("=== LSP REPAIR FAILED === $msg")
+                        if (msg.contains("Root 通道") || msg.contains("授权") ||
+                            msg.contains("未找到 ksud") || msg.contains("daemon 启动失败")) {
+                            showConfirmDialog(
+                                getString(R.string.root_auth_needed_title),
+                                getString(R.string.root_auth_needed_message)
+                            ) { openRootManager() }
+                        } else {
+                            toastAndLog(getString(R.string.lsposed_fix_failed, msg), Toast.LENGTH_LONG)
+                        }
                     }
                 }
             }
@@ -690,6 +710,22 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             toast(getString(R.string.log_share_fail))
         }
+    }
+
+    /** 打开 KernelSU / SukiSU 管理器，让用户给 HAN Root 本体授权 Root。 */
+    private fun openRootManager() {
+        val candidates = arrayOf(
+            "com.sukisu.nova",
+            "com.sukisu.ultra",
+            "me.weishu.kernelsu",
+            "me.weishu.kernelsu.nova"
+        )
+        for (pkg in candidates) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            startActivity(intent)
+            return
+        }
+        toast(getString(R.string.root_manager_not_found), Toast.LENGTH_LONG)
     }
 
     private fun openOrRequestShizuku() {
