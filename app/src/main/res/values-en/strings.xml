@@ -19,16 +19,6 @@
     <string name="uptime_lt1">%1$ds</string>
     <string name="shizuku_ok">Authorized</string>
     <string name="shizuku_no">Not ready (tap Shizuku)</string>
-    <string name="shizuku_shell_lost">Authorized (su unavailable, tap to fix)</string>
-    <string name="shizuku_reauth_title">Shell has no root access</string>
-    <string name="shizuku_reauth_message">KernelSU / SukiSU has not granted root to Shell (com.android.shell), so Shizuku cannot run su. Open the manager, grant root to Shell, then come back and retry.</string>
-    <string name="shizuku_reauth_action">Open manager</string>
-    <string name="shizuku_no_root_title">Temporary root is not loaded</string>
-    <string name="shizuku_no_root_message">su is currently unavailable, usually because temporary root was lost after a reboot or kernel panic. Go back to Home and complete one-tap Root first, then authorize Shizuku.</string>
-    <string name="root_manager_not_found">Manager not found</string>
-    <string name="shizuku_dialog_title">Shizuku authorization</string>
-    <string name="shizuku_dialog_message">HAN Root needs Shizuku to run the exploit as shell. Open Shizuku, authorize HAN Root, then come back and retry.</string>
-    <string name="shizuku_open">Open Shizuku</string>
     <string name="model_hidden">— (after authorization)</string>
     <string name="dash">—</string>
     <string name="compat_pending">Pending</string>
@@ -48,7 +38,6 @@
     <string name="btn_rooted">Rooted</string>
     <string name="btn_fix_lsposed">Fix LSPosed</string>
     <string name="lsposed_need_root">Acquire temporary root first</string>
-    <string name="lsposed_need_shizuku">Grant Shizuku first</string>
     <string name="lsposed_fixing">Fixing…</string>
     <string name="lsposed_fix_ok">Fixed, restarting UI</string>
     <string name="lsposed_fix_failed">Fix failed: %1$s</string>

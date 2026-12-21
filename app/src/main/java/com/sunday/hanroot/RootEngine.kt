@@ -188,16 +188,19 @@ object RootEngine {
     }
 
     /**
-     * 强制走 Shizuku 的 `su -c` 执行命令。
-     * 【坑】14444 root socket 的 context 是 u:r:ueventd:s0，PATH 里没有 /data/adb/ksu/bin，
-     * 执行 lspctl/ksud/znctl 会 "inaccessible or not found" 或空输出；而这些 LSP 相关命令
-     * 必须在 ksu 的 su context 下才能跑。凡涉及 lspctl/ksud/znctl/daemon/zygote 都用本方法。
+     * 执行需要 ksu su context 的命令（ksud / znctl / lspctl / daemon / zygote）。
+     * Root 后优先使用 KernelSU 给 HAN Root 本体的本地 su，不再依赖 Shizuku；
+     * 本地 su 不可用时才回退 Shizuku（用于提权前/尚未给 HAN Root 授权的过渡场景）。
      */
     private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
+        val local = runCatching { execLocalRoot(cmd, timeoutMs) }.getOrNull()
+        if (local != null && !execDenied(local)) return local
         val viaShizuku = runCatching { exec("su -c '$quoted'", timeoutMs) }.getOrNull()
-        if (viaShizuku != null && (viaShizuku.stdout + viaShizuku.stderr).isNotBlank()) return viaShizuku
-        return execLocalRoot(cmd, timeoutMs)
+        if (viaShizuku != null && !execDenied(viaShizuku) &&
+            (viaShizuku.stdout + viaShizuku.stderr).isNotBlank()) return viaShizuku
+        if (viaShizuku != null && !execDenied(viaShizuku)) return viaShizuku
+        return local ?: viaShizuku ?: throw IllegalStateException("无可用 Root 通道")
     }
 
     /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入）。
@@ -233,10 +236,16 @@ object RootEngine {
      * - UNKNOWN：其他错误。
      */
     fun shellSuState(): SuState {
+        // Root 后优先检测 HAN Root 自己的本地 KernelSU su，不再要求 Shizuku。
+        val local = runCatching { execLocalRoot("id", 8_000) }.getOrNull()
+        val localOut = local?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+        if (local != null && local.exitCode == 0 && localOut.contains("uid=0(root)")) {
+            return SuState.OK
+        }
         val r = runCatching { exec("su -c id", timeoutMs = 8_000) }.getOrNull() ?: return SuState.UNKNOWN
         val out = (r.stdout + r.stderr).trim()
         if (r.exitCode == 0 && out.contains("uid=0(root)")) return SuState.OK
-        val lower = out.lowercase()
+        val lower = (localOut + "\n" + out).lowercase()
         return when {
             lower.contains("inaccessible") || lower.contains("not found") ||
                 lower.contains("no such file") ->
@@ -247,7 +256,7 @@ object RootEngine {
         }
     }
 
-    /** 修复 LSPosed 专用：仅通过 Shizuku 的 su 判定是否已获 KernelSU 授权 */
+    /** 修复 LSPosed 专用：优先本地 KernelSU su，Shizuku 仅作回退 */
     fun isRootedViaSu(): Boolean = shellSuState() == SuState.OK
 
     /**

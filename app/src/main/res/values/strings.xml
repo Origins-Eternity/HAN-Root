@@ -21,16 +21,6 @@
     <string name="uptime_lt1">%1$d秒</string>
     <string name="shizuku_ok">已授权</string>
     <string name="shizuku_no">未就绪（点 Shizuku 授权）</string>
-    <string name="shizuku_shell_lost">已授权（su 不可用，点此处理）</string>
-    <string name="shizuku_reauth_title">Shell 没有 Root 授权</string>
-    <string name="shizuku_reauth_message">KernelSU / SukiSU 没有给 Shell（com.android.shell）授权 Root，Shizuku 无法执行 su。请打开管理器授权 Shell，然后返回重试。</string>
-    <string name="shizuku_reauth_action">打开管理器</string>
-    <string name="shizuku_no_root_title">临时 Root 未加载</string>
-    <string name="shizuku_no_root_message">当前 su 不可用，通常是重启或内核 panic 后临时 Root 已丢失。请先回主页完成一键 Root，成功后再授权 Shizuku。</string>
-    <string name="root_manager_not_found">未找到管理器</string>
-    <string name="shizuku_dialog_title">Shizuku 授权</string>
-    <string name="shizuku_dialog_message">本工具需要通过 Shizuku 以 shell 权限运行提权程序。请打开 Shizuku，授权 HAN Root 后返回重试。</string>
-    <string name="shizuku_open">打开 Shizuku</string>
     <string name="model_hidden">—（授权后可见）</string>
     <string name="dash">—</string>
     <string name="compat_pending">待检测</string>
@@ -50,7 +40,6 @@
     <string name="btn_rooted">已 Root</string>
     <string name="btn_fix_lsposed">修复 LSPosed</string>
     <string name="lsposed_need_root">请先获取临时 Root</string>
-    <string name="lsposed_need_shizuku">请先获取 Shizuku 授权</string>
     <string name="lsposed_fixing">正在修复…</string>
     <string name="lsposed_fix_ok">已修复，界面重启中</string>
     <string name="lsposed_fix_failed">修复失败：%1$s</string>

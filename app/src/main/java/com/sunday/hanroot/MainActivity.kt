@@ -70,8 +70,6 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lastRaceRound = -1
     @Volatile private var flowFailed = false
     @Volatile private var shizukuReady = false
-    // Shizuku 应用授权 + Shell 的 su 授权都可用，才算 LSP 修复链路就绪。
-    @Volatile private var lspAuthReady = false
     @Volatile private var failReason: String? = null
     @Volatile private var rootDone = false
     @Volatile private var lsposedActive = false
@@ -256,10 +254,9 @@ class MainActivity : AppCompatActivity() {
         navStatus.setOnClickListener { switchPage(0) }
         navRun.setOnClickListener { switchPage(1) }
         navSettings.setOnClickListener { switchPage(2) }
-        // Shizuku 应用权限 + Shell su 均就绪时不再响应点击（箭头也会隐藏），
-        // 只有未授权/授权失效时才弹原生授权框重新获取
+        // 提权前仍需要 Shizuku 授权；Root 后该行显示为已 Root，不再引导 Shizuku。
         rowShizuku.setOnClickListener {
-            if (shizukuReady && lspAuthReady) return@setOnClickListener
+            if (rootDone || shizukuReady) return@setOnClickListener
             openOrRequestShizuku()
         }
         btnPower.setOnClickListener { showPowerPopup(it) }
@@ -272,27 +269,13 @@ class MainActivity : AppCompatActivity() {
             showRiskDialog { checkAndStartFlow() }
         }
         btnFixLsposed.setOnClickListener {
-            if (busy) return@setOnClickListener
-            // 修复按钮走 Shizuku 的 su 通道；Shizuku 或 Shell 授权失效都先引导授权
-            if (!shizukuReady || !lspAuthReady) {
-                openOrRequestShizuku()
-                return@setOnClickListener
-            }
+            if (busy || !rootDone) return@setOnClickListener
+            // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
             btnFixLsposed.isEnabled = false
             thread {
                 acquireWakeLock()
                 var fixResult: Result<String>? = null
                 try {
-                    if (!RootEngine.isRootedViaSu()) {
-                        runOnUiThread {
-                            lspAuthReady = false
-                            btnFixLsposed.isEnabled = true
-                            applyLsposedButtonState()
-                            // Shell 的 su 授权被撤销：弹确认框引导重新授权
-                            openOrRequestShizuku()
-                        }
-                        return@thread
-                    }
                     runOnUiThread {
                         toast(getString(R.string.lsposed_fixing))
                     }
@@ -739,97 +722,9 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        // Shizuku 权限已授予，但还要确认 su 可用；区分“临时 Root 未加载”和“Shell 被拒绝”。
-        thread {
-            val state = RootEngine.shellSuState()
-            runOnUiThread {
-                lspAuthReady = state == RootEngine.SuState.OK
-                if (lspAuthReady) {
-                    appendLog(getString(R.string.shizuku_ok))
-                    applyLsposedButtonState()
-                    refresh()
-                } else {
-                    appendLog("Shizuku granted, but su state=$state")
-                    when (state) {
-                        RootEngine.SuState.NO_ROOT -> showShizukuNoRootDialog()
-                        else -> showShizukuReauthDialog()
-                    }
-                }
-            }
-        }
-    }
-
-    /** 重启/panic 后临时 Root 丢失，su 不存在：不要误导成“Shell 授权失效”，直接提示先 Root */
-    private fun showShizukuNoRootDialog() {
-        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
-        val dialog = Dialog(this)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.7f)
-        dialog.setCanceledOnTouchOutside(true)
-        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
-            getString(R.string.shizuku_no_root_title)
-        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.shizuku_no_root_message))
-        view.findViewById<View>(R.id.btnConfirmCancel).visibility = View.GONE
-        view.findViewById<Button>(R.id.btnConfirmOk).apply {
-            text = getString(R.string.update_ok)
-            setOnClickListener { dialog.dismiss() }
-        }
-        dialog.show()
-    }
-
-    /** KernelSU/SukiSU 拒绝了 Shell 的 su：直接引导打开管理器授权 Shell */
-    private fun showShizukuReauthDialog() {
-        val view = layoutInflater.inflate(R.layout.dialog_confirm, null, false)
-        val dialog = Dialog(this)
-        dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.7f)
-        dialog.setCanceledOnTouchOutside(true)
-        view.findViewById<TextView>(R.id.dialogConfirmTitle).text =
-            getString(R.string.shizuku_reauth_title)
-        setDialogText(view.findViewById(R.id.dialogConfirmMessage), getString(R.string.shizuku_reauth_message))
-        view.findViewById<Button>(R.id.btnConfirmCancel).apply {
-            text = getString(R.string.update_ok)
-            setOnClickListener { dialog.dismiss() }
-        }
-        view.findViewById<Button>(R.id.btnConfirmOk).apply {
-            text = getString(R.string.shizuku_reauth_action)
-            setOnClickListener {
-                dialog.dismiss()
-                openRootManager()
-            }
-        }
-        dialog.show()
-    }
-
-    private fun openRootManager() {
-        val candidates = arrayOf(
-            "com.sukisu.nova",
-            "com.sukisu.ultra",
-            "me.weishu.kernelsu",
-            "me.weishu.kernelsu.nova"
-        )
-        for (pkg in candidates) {
-            val intent = packageManager.getLaunchIntentForPackage(pkg)
-            if (intent != null) {
-                startActivity(intent)
-                return
-            }
-        }
-        // Android 11+ 包可见性可能仍拦截 PackageManager；已 Root 时直接走 root 通道拉起
-        appendLog("Root manager not visible via PackageManager, trying root launch")
-        thread {
-            val ok = candidates.any { pkg ->
-                runCatching { RootEngine.launchAppAsRoot(pkg) }.getOrElse { false }
-            }
-            if (!ok) {
-                runOnUiThread {
-                    appendLog("Root manager not found")
-                    toast(getString(R.string.root_manager_not_found))
-                }
-            }
-        }
+        // Shizuku 仅用于提权前启动 payload；授权完成即可，不再要求 Shell 的 su 状态。
+        appendLog(getString(R.string.shizuku_ok))
+        refresh()
     }
 
     private fun launchShizukuApp(pkg: String) {
@@ -849,12 +744,13 @@ class MainActivity : AppCompatActivity() {
     private fun refresh() {
         thread {
             val apiReady = RootEngine.shizukuAvailable()
-            // 只有 Shizuku 应用权限 + Shell 的 su 权限都可用，LSP 修复链路才真的就绪。
-            val shellReady = apiReady && RootEngine.isRootedViaSu()
+            val rooted = rootDone
+            // Root 后 LSP 修复直接使用 KernelSU 给 HAN Root 的本地 su，不再依赖 Shizuku。
+            val rootReady = rooted && RootEngine.isRootedViaSu()
             val info = RootEngine.deviceInfo()
             // LSPosed 状态必须实时检测：软重启 boot_id 不变，但 LSP 可能已经掉线，
             // 不能用 lsp_done 缓存直接判定“已就绪”，否则修复按钮会永久禁用。
-            if (shellReady) {
+            if (rootReady) {
                 val active = RootEngine.lsposedActive()
                 lsposedActive = active
                 if (active) {
@@ -867,18 +763,22 @@ class MainActivity : AppCompatActivity() {
                 lsposedActive = false
             }
             shizukuReady = apiReady
-            lspAuthReady = shellReady
             runOnUiThread {
-                // 状态行只反映 Shizuku 本身授权态，不掺 su：一键 Root（临时 Root）
-                // 只需要 Shizuku 的 shell 权限跑 pwn_stage，su 是 Root 成功后才有的，
-                // 未 Root 时 su 不可用属正常，不该显示成「需要处理」迷惑用户。
-                valShizuku.text = getString(
-                    if (apiReady) R.string.shizuku_ok else R.string.shizuku_no
-                )
-                // 已授权即隐藏箭头并禁用整行点击；只有未授权时才允许点击去授权。
-                chevronShizuku.visibility = if (apiReady) View.GONE else View.VISIBLE
-                rowShizuku.isClickable = !apiReady
-                rowShizuku.isFocusable = !apiReady
+                if (rootDone) {
+                    // Root 后不再提示 Shizuku：直接显示已 Root，且该行不可点击。
+                    valShizuku.text = getString(R.string.phase_rooted)
+                    chevronShizuku.visibility = View.GONE
+                    rowShizuku.isClickable = false
+                    rowShizuku.isFocusable = false
+                } else {
+                    // 提权前仍需 Shizuku 启动 payload。
+                    valShizuku.text = getString(
+                        if (apiReady) R.string.shizuku_ok else R.string.shizuku_no
+                    )
+                    chevronShizuku.visibility = if (apiReady) View.GONE else View.VISIBLE
+                    rowShizuku.isClickable = !apiReady
+                    rowShizuku.isFocusable = !apiReady
+                }
                 applyRootButtonState()
                 applyLsposedButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
@@ -1607,10 +1507,8 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** LSPosed 按钮状态：就绪 > 未 Root / 未授权 > 可修复 */
+    /** LSPosed 按钮状态：就绪 > 未 Root > 可修复（Root 后不再要求 Shizuku） */
     private fun applyLsposedButtonState() {
-        // 修复 LSPosed 的前提是「已有临时 Root」（Shizuku 授权 + su 都依赖它）。
-        // 未授权或未 Root 时统一提示「请先获取临时 Root」，不与主按钮的 Shizuku 文案重复。
         when {
             lsposedActive -> {
                 btnFixLsposed.apply {
@@ -1620,9 +1518,7 @@ class MainActivity : AppCompatActivity() {
                     background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
                 }
             }
-            !rootDone || !shizukuReady || !lspAuthReady -> {
-                // 未 Root / Shizuku 未授权 / su 不可用：统一走「请先获取临时 Root」禁用态，
-                // 不再单独提示 Shizuku，避免和主按钮文案重复。
+            !rootDone -> {
                 btnFixLsposed.apply {
                     isEnabled = false
                     text = getString(R.string.lsposed_need_root)
