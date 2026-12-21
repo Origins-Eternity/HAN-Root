@@ -648,7 +648,10 @@ object RootEngine {
         fun startStage(env: String) {
             // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
             // 会让 setsid 把 "REBIRTH_SCAN=1" 当作可执行文件名，报 No such file 后什么都没跑。
-            exec("cd $DEV && rm -f pwn_auto.log && (setsid ${env}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
+            // 这里的 env 可能由全量扫描分支传入（已含 env），也可能由 QUARANTINE 定向重试分支传入
+            // （只有 KEY=VALUE），统一补齐 env 前缀，避免重试分支再次踩坑。
+            val finalEnv = if (env.trimStart().startsWith("env ")) env else "env $env"
+            exec("cd $DEV && rm -f pwn_auto.log && (setsid ${finalEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
             Thread.sleep(1500)
             val alive = execSafe("pgrep -x pwn_stage | head -1").trim()
             if (alive.isEmpty()) {
