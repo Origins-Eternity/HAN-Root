@@ -937,6 +937,19 @@ object RootEngine {
     ) {
         // 兼容 "93%idle" / "93% idle" / "93.0%idle" 等 toybox top 输出格式
         val idleRe = Regex("""(\d+(?:\.\d+)?)%?\s*idle""", RegexOption.IGNORE_CASE)
+
+        // 【2026-12-21】开机太久会显著降低 143204 竞态命中率：90GT 本机 21:58 在
+        // uptime=143s 时全量 5 秒命中；11:24 uptime=997s 时 FAST 三组门限全恶化、
+        // 拖到全量才半命中并触发内核重启。成功样本 uptime 最高 842s（MAA），故阈值
+        // 取 900s——只提示不阻断（666s/842s 都成功过，硬拦会误伤）。
+        val bootUptime = execSafe("cat /proc/uptime").trim().split(" ")
+            .firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0L
+        if (bootUptime >= 900L) {
+            val mins = bootUptime / 60
+            onProgress("提示：本次开机已 ${mins} 分钟，竞态命中率会随开机时长下降；" +
+                       "若本次失败，建议重启手机后再试（成功案例多在开机 15 分钟内）")
+        }
+
         var stable = 0
         var firstEligibleRound = 0
         for (round in 1..maxRounds) {
@@ -1132,10 +1145,9 @@ object RootEngine {
                     lastProgress = latest
                     lastChange = System.currentTimeMillis()
                 }
-                // Stage A 已就绪时至少给到全量判据（120s）：这段要准备 Stage B 的
-                // holder / aux、churn、spray，全程不打印进度行，固定 60s 会把整条链
-                // 最难的成果误杀。取 max 确保 FAST(60s) 下也不会比全量判据更紧。
-                val effectiveStallMs = if (stageAReady) maxOf(60_000L, stallLimitMs) else stallLimitMs
+                // Stage A 已就绪时放宽到 60 秒：这段在准备 Stage B 的 holder / aux，
+                // 不打印进度行，20 秒误杀会丢掉整条链最难的成果。
+                val effectiveStallMs = if (stageAReady) 60_000L else stallLimitMs
                 if (lastProgress.isNotEmpty() && System.currentTimeMillis() - lastChange > effectiveStallMs) {
                     killPwn()
                     val tail = execSafe("tail -n 30 $DEV/pwn_auto.log 2>/dev/null").trim()
@@ -1283,25 +1295,23 @@ object RootEngine {
                 env to "快速模式 ${i + 1}/${known.size}：$note，轮转 8 组时序…"
             }
             for ((env, label) in fastProfiles) {
-                // 【2026-12-21 恢复 1.0.5 容错】此前为"更快出结果"把单组砍到 75s/45s，
-                // 但竞态窗口随 uptime/负载漂移，成功点可能落在后段 attempt；45s 停滞
-                // 判据会把还没跑完 8 组时序的组合误杀。恢复 1.0.5 的 90s/60s。
-                if (runStage(env, label, 90_000L, 60_000L, fatalOnMiss = false)) return@runCatching
+                // 竞态成功靠窗口命中而非耗时：90GT 本机 21:58 全量 5 秒、MAA 24 秒、
+                // ELI 37 秒均命中，超时上限从没成为瓶颈。保持 75s/45s 及时止损。
+                if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
             }
             onProgress("快速模式未命中，切换全量扫描…")
-            // 【2026-12-21 恢复 1.0.5 容错】此前把全量砍到 4 分钟、停滞 20s，意图是
-            // 及时止损避免整机重启。但 11:24 日志证明成功点全量扫描第 70/75 次才命中，
-            // 且这次重启是 Stage B 半命中写坏内核（App 看门狗管不到），不是拖太久导致。
-            // 缩短窗口只会误杀还没跑到的成功窗口。恢复 1.0.5 的 10 分钟 / 120s。
+            // 【2026-12-21 回滚】曾尝试放宽到 10min/120s，但三份成功日志证明成功率与
+            // 超时无关（唯一接近上限的 AMM 也只 3分23秒，在 4 分钟内）。11:24 重启是
+            // Stage B 半命中写坏内核，看门狗管不到；放宽只会让失败多等 6 分钟。恢复 4min/20s。
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                "全量扫描：自动适配 CPU 组合…", 10 * 60 * 1000L, 120_000L, fatalOnMiss = true
+                "全量扫描：自动适配 CPU 组合…", 4 * 60 * 1000L, 20_000L, fatalOnMiss = true
             )
         } else {
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…",
-                10 * 60 * 1000L, 120_000L, fatalOnMiss = true
+                4 * 60 * 1000L, 20_000L, fatalOnMiss = true
             )
         }
     }
