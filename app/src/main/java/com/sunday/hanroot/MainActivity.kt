@@ -1227,6 +1227,8 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (scheduled) {
                     toast(getString(R.string.net_restored_after_soft_reboot), Toast.LENGTH_LONG)
+                } else {
+                    toastAndLog(getString(R.string.net_restore_failed_after_soft_reboot), Toast.LENGTH_LONG)
                 }
                 // VPN 需手动重连，与网络恢复结果无关，统一提示
                 toast(getString(R.string.vpn_reconnect_hint), Toast.LENGTH_LONG)

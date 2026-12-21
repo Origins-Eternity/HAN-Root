@@ -73,6 +73,7 @@
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
     <string name="net_restored_after_soft_reboot">Network restored</string>
+    <string name="net_restore_failed_after_soft_reboot">Network restore not confirmed; check WiFi or repair manually</string>
     <string name="vpn_reconnect_hint">Reconnect VPN manually</string>
     <string name="power_action_failed">Power action failed</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
