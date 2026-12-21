@@ -539,12 +539,13 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content" />
-            <TextView
-                android:id="@+id/btnHistorySort"
-                android:text="⋯"
-                android:textSize="20sp"
-                android:textColor="@color/primary"
-                android:gravity="center"
+            <ImageView
+                android:id="@+id/btnHistoryFilter"
+                android:src="@drawable/ic_filter"
+                android:tint="@color/primary"
+                android:scaleType="centerInside"
+                android:padding="10dp"
+                android:contentDescription="@string/history_filter_title"
                 android:background="@drawable/bg_nav_container"
                 android:clickable="true"
                 android:focusable="true"
@@ -562,6 +563,35 @@
             android:layout_gravity="center_horizontal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
+
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="12dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/historySortLabel"
+                android:text="@string/history_sort_newest"
+                android:textSize="13sp"
+                android:textColor="@color/text_secondary"
+                android:layout_weight="1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/btnHistorySortToggle"
+                android:text="⇅"
+                android:textSize="20sp"
+                android:textColor="@color/primary"
+                android:gravity="center"
+                android:background="@drawable/bg_nav_container"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
+        </LinearLayout>
 
         <ScrollView
             android:layout_marginTop="18dp"

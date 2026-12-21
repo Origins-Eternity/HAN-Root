@@ -118,7 +118,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageHistory: View
     private lateinit var historyList: LinearLayout
     private lateinit var historyEmpty: TextView
-    private lateinit var btnHistorySort: TextView
+    private lateinit var btnHistoryFilter: View
+    private lateinit var historySortLabel: TextView
+    private lateinit var btnHistorySortToggle: TextView
 
     private var busy = false
     // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
@@ -245,7 +247,9 @@ class MainActivity : AppCompatActivity() {
         pageHistory = findViewById(R.id.pageHistory)
         historyList = findViewById(R.id.historyList)
         historyEmpty = findViewById(R.id.historyEmpty)
-        btnHistorySort = findViewById(R.id.btnHistorySort)
+        btnHistoryFilter = findViewById(R.id.btnHistoryFilter)
+        historySortLabel = findViewById(R.id.historySortLabel)
+        btnHistorySortToggle = findViewById(R.id.btnHistorySortToggle)
 
         loadLastLog()
         // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
@@ -325,7 +329,14 @@ class MainActivity : AppCompatActivity() {
         btnCopyLog.setOnClickListener { copyLog() }
         btnShareLog.setOnClickListener { shareLog() }
         findViewById<View>(R.id.btnHistoryBack).setOnClickListener { closeHistoryPage() }
-        btnHistorySort.setOnClickListener { showHistoryFilterPopup(btnHistorySort) }
+        btnHistoryFilter.setOnClickListener { showHistoryFilterPopup(btnHistoryFilter) }
+        btnHistorySortToggle.setOnClickListener {
+            val newest = !prefs.getBoolean("history_newest_first", true)
+            prefs.edit().putBoolean("history_newest_first", newest).apply()
+            updateHistorySortLabel()
+            refreshHistoryList()
+        }
+        updateHistorySortLabel()
 
         // 设置页：外观行点击弹出浮层，不影响下方行位置
         rowTheme.setOnClickListener {
@@ -591,8 +602,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 进入独立历史日志页：用胶囊列表列出 logs/ 下所有已完成日志。
-     *  每行最右三个点弹悬浮菜单（查看/分享）；查看=只读加载到日志页，
-     *  下次点「一键 Root」会 newLogFile 建新文件，不会往历史文件追加。 */
+     *  每行最右三个点弹悬浮菜单（查看/分享）；查看=独立弹窗只读展示，
+     *  不影响当前日志窗口，也不会往历史文件追加。 */
     private fun showHistoryPage() {
         pageHistory.visibility = View.VISIBLE
         pageHistory.alpha = 0f
@@ -605,42 +616,41 @@ class MainActivity : AppCompatActivity() {
         pageHistory.visibility = View.GONE
     }
 
-    /** 右上角图标：弹出排序/筛选菜单，样式与主题/语言选项一致 */
+    /** 列表上方排序标签：显示当前顺序，由 ⇅ 按钮切换 */
+    private fun updateHistorySortLabel() {
+        val newest = prefs.getBoolean("history_newest_first", true)
+        historySortLabel.text = getString(
+            if (newest) R.string.history_sort_newest else R.string.history_sort_oldest
+        )
+    }
+
+    /** 右上角筛选图标：弹出筛选菜单，样式与主题/语言选项一致 */
     private fun showHistoryFilterPopup(anchor: View) {
         optionsPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_history_filter, null, false)
         val opts = arrayOf(
-            view.findViewById<TextView>(R.id.optSortNewest),
-            view.findViewById<TextView>(R.id.optSortOldest),
             view.findViewById<TextView>(R.id.optFilterAll),
             view.findViewById<TextView>(R.id.optFilterSuccess),
             view.findViewById<TextView>(R.id.optFilterFailed)
         )
-        opts[0].text = getString(R.string.history_sort_newest)
-        opts[1].text = getString(R.string.history_sort_oldest)
-        opts[2].text = getString(R.string.history_filter_all)
-        opts[3].text = getString(R.string.history_filter_success)
-        opts[4].text = getString(R.string.history_filter_failed)
+        opts[0].text = getString(R.string.history_filter_all)
+        opts[1].text = getString(R.string.history_filter_success)
+        opts[2].text = getString(R.string.history_filter_failed)
 
-        val newest = prefs.getBoolean("history_newest_first", true)
         val filter = prefs.getString("history_filter", "all") ?: "all"
-        val sortSel = if (newest) 0 else 1
         val filterSel = when (filter) {
-            "success" -> 3
-            "failed" -> 4
-            else -> 2
+            "success" -> 1
+            "failed" -> 2
+            else -> 0
         }
-        styleOptions(opts, sortSel, filterSel)
+        styleOptions(opts, filterSel)
 
         for (i in opts.indices) {
             opts[i].setOnClickListener {
-                when (i) {
-                    0 -> prefs.edit().putBoolean("history_newest_first", true).apply()
-                    1 -> prefs.edit().putBoolean("history_newest_first", false).apply()
-                    2 -> prefs.edit().putString("history_filter", "all").apply()
-                    3 -> prefs.edit().putString("history_filter", "success").apply()
-                    4 -> prefs.edit().putString("history_filter", "failed").apply()
-                }
+                prefs.edit().putString(
+                    "history_filter",
+                    arrayOf("all", "success", "failed")[i]
+                ).apply()
                 optionsPopup?.dismiss()
                 refreshHistoryList()
             }
@@ -707,24 +717,24 @@ class MainActivity : AppCompatActivity() {
         optionsPopup = popup
     }
 
-    /** 查看历史日志：只读加载到日志页并切回「执行」tab */
+    /** 查看历史日志：独立弹窗只读展示，不改当前日志窗口、不切换页面 */
     private fun viewHistoryFile(file: File) {
         val text = try { file.readText() } catch (_: Exception) { "" }
-        logFile = file
-        val parts = file.nameWithoutExtension.split("-")
-        if (parts.size >= 2) {
-            logModel = parts[0]
-            logTimeTag = parts[1]
-        }
-        synchronized(logLock) {
-            logBuf.clear()
-            logBuf.append(text)
-        }
-        tvLog.text = text
-        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
-        closeHistoryPage()
-        switchPage(1)
-        toast(getString(R.string.history_log_loaded))
+        val view = layoutInflater.inflate(R.layout.dialog_view_log, null, false)
+        view.findViewById<TextView>(R.id.viewLogTitle).text = file.name
+        view.findViewById<TextView>(R.id.viewLogText).text = text
+
+        val dialog = Dialog(this)
+        dialog.setContentView(view)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setDimAmount(0.65f)
+        dialog.setCanceledOnTouchOutside(true)
+        val dm = resources.displayMetrics
+        dialog.window?.setLayout((dm.widthPixels * 0.92f).toInt(), (dm.heightPixels * 0.82f).toInt())
+        view.findViewById<View>(R.id.btnViewLogClose).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        val logViewScroll = view.findViewById<ScrollView>(R.id.viewLogScroll)
+        logViewScroll.post { logViewScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     /** 分享指定历史日志文件 */

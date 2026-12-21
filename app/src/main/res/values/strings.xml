@@ -117,6 +117,7 @@
     <string name="history_log_loaded">已加载该日志</string>
     <string name="history_sort_newest">最新优先</string>
     <string name="history_sort_oldest">最早优先</string>
+    <string name="history_filter_title">筛选日志</string>
     <string name="history_filter_all">全部日志</string>
     <string name="history_filter_success">只看成功</string>
     <string name="history_filter_failed">只看失败</string>
