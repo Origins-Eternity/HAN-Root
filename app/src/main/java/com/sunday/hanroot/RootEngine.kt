@@ -1132,9 +1132,10 @@ object RootEngine {
                     lastProgress = latest
                     lastChange = System.currentTimeMillis()
                 }
-                // Stage A 已就绪时放宽到 60 秒：这段在准备 Stage B 的 holder / aux，
-                // 不打印进度行，20 秒误杀会丢掉整条链最难的成果。
-                val effectiveStallMs = if (stageAReady) 60_000L else stallLimitMs
+                // Stage A 已就绪时至少给到全量判据（120s）：这段要准备 Stage B 的
+                // holder / aux、churn、spray，全程不打印进度行，固定 60s 会把整条链
+                // 最难的成果误杀。取 max 确保 FAST(60s) 下也不会比全量判据更紧。
+                val effectiveStallMs = if (stageAReady) maxOf(60_000L, stallLimitMs) else stallLimitMs
                 if (lastProgress.isNotEmpty() && System.currentTimeMillis() - lastChange > effectiveStallMs) {
                     killPwn()
                     val tail = execSafe("tail -n 30 $DEV/pwn_auto.log 2>/dev/null").trim()
@@ -1200,15 +1201,19 @@ object RootEngine {
             // 在当前 FAST 里根本不会被跑到，所以每次都空跑到全量才命中。
             // 改成 3 个 delay（奇数）后，每个 delay 都能轮遍全部 8 组 lead/qlag，
             // 成功点 delay=84 + ti=3 在 pass=1 即被覆盖。
+            // 【2026-12-21 11:24 实机】全量扫描 attempt=70 delay=72（old=1 morph=3 v=6 q=4,
+            // lead=1000/qlag=1000=ti6）STEP_ROOT stage=1 + STAGEA_READY 全部拿到，是本机
+            // 最新、最可靠的 Stage A 命中点。10:55 的 delay=84 也是同一组合命中。把两者
+            // 合并成一组（奇数 3 个 delay，8 pass 内每个都轮遍全部 8 组 lead/qlag）放首位。
+            // 【刻意不加 delay=144】11:24 的 Stage B 是 attempt=75 delay=144 命中的，但写
+            // 落点不对导致内核崩溃重启（STEP_ROOT stage=2 后连 STEPBINFO 都没打出）。加进
+            // FAST 只会更快触发重启，收益为负——Stage B 命中是随机的，交给 payload 自己。
             val p90 = listOf(
+                profile("1,3,6,4", "72,84,88", "90GT {1,3,6,4} delay=72/84/88 (本机 11:24 + 10:55 Stage A 命中点)"),
                 profile("2,3,6,4", "84,88,92", "90GT {2,3,6,4} delay=84/88/92 (本机 12:57 成功点 84+lead2000)"),
                 // 【2026-12-20 21:58 实机】FAST 未命中，全量扫描 attempt=34 delay=136
                 // （old=2 morph=3 v=6 q=4, lead=0/qlag=2000）直接 PWN_SUCCESS。
-                profile("2,3,6,4", "136", "90GT {2,3,6,4} delay=136 (本机 21:58 全量成功点)"),
-                // 【2026-12-21 10:55 实机】全量扫描 attempt=106 delay=84（old=1 morph=3 v=6 q=4）
-                // 已 STEP_ROOT stage=1，但 Stage A 二次采样失败并 QUARANTINE。加入 FAST 让下次
-                // 快速复现该窗口；若再次采样失败，上面的定向重试会按命中组合再补 8 组时序。
-                profile("1,3,6,4", "84", "90GT {1,3,6,4} delay=84 (本机 10:55 Stage A 命中点)")
+                profile("2,3,6,4", "136", "90GT {2,3,6,4} delay=136 (本机 21:58 全量成功点)")
             )
             // 【2026-12-21 PGT-AN10 08:01 日志】全量扫描 attempt=44 首次跑通 Stage A：
             // old=0 morph=5 v=6 q=4 + delay=56 + lead=5000/qlag=0（RACEPOST root=1，
@@ -1278,22 +1283,25 @@ object RootEngine {
                 env to "快速模式 ${i + 1}/${known.size}：$note，轮转 8 组时序…"
             }
             for ((env, label) in fastProfiles) {
-                if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
+                // 【2026-12-21 恢复 1.0.5 容错】此前为"更快出结果"把单组砍到 75s/45s，
+                // 但竞态窗口随 uptime/负载漂移，成功点可能落在后段 attempt；45s 停滞
+                // 判据会把还没跑完 8 组时序的组合误杀。恢复 1.0.5 的 90s/60s。
+                if (runStage(env, label, 90_000L, 60_000L, fatalOnMiss = false)) return@runCatching
             }
             onProgress("快速模式未命中，切换全量扫描…")
-            // 硬上限 4 分钟；停滞阈值 60s→20s（2026-12-20）：
-            // 正常单次 attempt 约 0.3s，偶发卡顿时约 25s/attempt；60s 阈值会让
-            // 单个 attempt 卡 25s 反复刷 8 次也不触发，白耗到 4 分钟硬超时。
-            // 20s 仍有 60 倍冗余，能及时止损并提示重启，避免拖到看门狗整机重启。
+            // 【2026-12-21 恢复 1.0.5 容错】此前把全量砍到 4 分钟、停滞 20s，意图是
+            // 及时止损避免整机重启。但 11:24 日志证明成功点全量扫描第 70/75 次才命中，
+            // 且这次重启是 Stage B 半命中写坏内核（App 看门狗管不到），不是拖太久导致。
+            // 缩短窗口只会误杀还没跑到的成功窗口。恢复 1.0.5 的 10 分钟 / 120s。
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                "全量扫描：自动适配 CPU 组合…", 4 * 60 * 1000L, 20_000L, fatalOnMiss = true
+                "全量扫描：自动适配 CPU 组合…", 10 * 60 * 1000L, 120_000L, fatalOnMiss = true
             )
         } else {
             runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，可能需更久）…",
-                4 * 60 * 1000L, 20_000L, fatalOnMiss = true
+                10 * 60 * 1000L, 120_000L, fatalOnMiss = true
             )
         }
     }
