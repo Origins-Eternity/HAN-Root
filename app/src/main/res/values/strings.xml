@@ -56,6 +56,8 @@
     <string name="lsposed_fix_failed">修复失败：%1$s</string>
     <string name="lsposed_ready">LSPosed 已就绪</string>
     <string name="lsposed_need_reboot">LSPosed 未恢复，请重试</string>
+    <string name="lsposed_need_soft_reboot_title">需要先软重启</string>
+    <string name="lsposed_need_soft_reboot_message">Zygisk 尚未注入。安装模块后需要先软重启一次，重启后再回来修复 LSPosed。是否现在软重启？</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
     <string name="busy_no_switch">执行中，请勿切换</string>

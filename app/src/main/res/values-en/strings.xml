@@ -54,6 +54,8 @@
     <string name="lsposed_fix_failed">Fix failed: %1$s</string>
     <string name="lsposed_ready">LSPosed ready</string>
     <string name="lsposed_need_reboot">LSPosed not ready, retry</string>
+    <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
+    <string name="lsposed_need_soft_reboot_message">Zygisk is not injected yet. After installing modules, soft reboot once before fixing LSPosed. Soft reboot now?</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Busy, do not switch</string>

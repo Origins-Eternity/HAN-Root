@@ -307,7 +307,15 @@ class MainActivity : AppCompatActivity() {
                     btnFixLsposed.isEnabled = true
                     if (result.isSuccess) {
                         val state = result.getOrNull()
-                        if (state == "NEED_REBOOT") {
+                        if (state == "NEED_SOFT_REBOOT") {
+                            // 安装模块后必须先软重启，让 ZygiskNext 重新注入；未注入时不允许继续修复。
+                            showConfirmDialog(
+                                getString(R.string.lsposed_need_soft_reboot_title),
+                                getString(R.string.lsposed_need_soft_reboot_message)
+                            ) {
+                                performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
+                            }
+                        } else if (state == "NEED_REBOOT") {
                             // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
                             toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
                         } else {

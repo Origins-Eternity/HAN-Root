@@ -497,8 +497,17 @@ object RootEngine {
      * - daemon wrapper 会 segfault 但 lspd 能起；以 `lspctl status` 能读出版本为准，
      *   注入成功以 `System server: connected` 为准。
      *
-     * 返回状态前缀：OK / NEED_REBOOT（注入未恢复）
+     * 返回状态前缀：OK / NEED_SOFT_REBOOT（Zygisk 未注入，需先软重启） / NEED_REBOOT（注入未恢复）
      */
+    /** ZygiskNext 是否已注入当前 zygote；未注入时不允许直接执行 LSPosed 修复。 */
+    private fun isZygiskInjected(status: String): Boolean =
+        status.contains("inject_state:1", ignoreCase = true) &&
+                !status.contains("zygote_states:0", ignoreCase = true) &&
+                !status.contains("Last injection failed", ignoreCase = true) &&
+                !status.contains("User requested to exit", ignoreCase = true) &&
+                !status.contains("failed to connect", ignoreCase = true) &&
+                !status.contains("not running", ignoreCase = true)
+
     fun fixLsposed(): Result<String> = runCatching {
         val KSUD = "/data/adb/ksu/bin/ksud"
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
@@ -541,62 +550,13 @@ object RootEngine {
             execSu("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
         }
 
-        // 3) 确认独立 ZygiskNext 注入链已就绪（zygote 已注入 + 识别到 lsposed 模块）。
-        //    坏链有两种表现：①zygote_states:0 / inject_state≠1；②`Last injection failed!`
-        //    或 `failed to connect to server`（daemon 没连上、状态读不到）。两种都要重建。
-        //    实测（12-19 08:48）：内置 Zygisk 关闭时 `ksud soft-reboot` 不丢 ko，
-        //    且能把注入链恢复成 zygote_states:2 / inject_state:1。
+        // 3) 修复 LSP 前必须先确认 ZygiskNext 已真正注入当前 zygote。
+        //    安装模块后直接点修复会失败：必须先软重启一次让 zygiskd 重新注入。
+        //    未注入时直接返回 NEED_SOFT_REBOOT，不启动 lspd、不重启 zygote。
         val zn = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
         val znText = zn.stdout + zn.stderr
-        val znExited = znText.contains("User requested to exit", ignoreCase = true) ||
-                znText.contains("failed to connect", ignoreCase = true) ||
-                znText.contains("not running", ignoreCase = true)
-        val chainBroken = znText.contains("inject_state:1", ignoreCase = true).not() ||
-                znText.contains("zygote_states:0", ignoreCase = true) ||
-                znText.contains("Last injection failed", ignoreCase = true) ||
-                znExited
-        if (chainBroken) {
-            var ready = false
-            // Zygisk Next 界面显示 "User requested to exit!" 时 zygiskd 已退出。
-            // 先手动拉起 daemon，避免每次都要走 soft-reboot（有些环境 soft-reboot 不会重新拉起它）。
-            if (znExited) {
-                val startZn = "cd /data/adb/modules/zygisksu && " +
-                        "setsid ./bin/zygiskd daemon >/data/adb/zygisksu_daemon.log 2>&1 < /dev/null &"
-                val quotedStart = startZn.replace("'", "'\\''")
-                runCatching { exec("su -c '$quotedStart'", timeoutMs = 8_000) }
-                for (i in 0 until 12) {
-                    Thread.sleep(500)
-                    val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
-                    val t = st.stdout + st.stderr
-                    if (t.contains("inject_state:1", ignoreCase = true) &&
-                        !t.contains("zygote_states:0", ignoreCase = true) &&
-                        !t.contains("Last injection failed", ignoreCase = true) &&
-                        !t.contains("User requested to exit", ignoreCase = true)) {
-                        ready = true
-                        break
-                    }
-                }
-            }
-            if (!ready) {
-                frameworkRestarted = true
-                try {
-                    execSu("$KSUD soft-reboot >/dev/null 2>&1", timeoutMs = 10_000)
-                } catch (_: Throwable) {
-                }
-                // 软重启会让 framework 短暂离线，等待注入链恢复（最多 90s）。
-                for (i in 0 until 90) {
-                    Thread.sleep(1000)
-                    val st = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
-                    val t = st.stdout + st.stderr
-                    if (t.contains("inject_state:1", ignoreCase = true) &&
-                            !t.contains("zygote_states:0", ignoreCase = true) &&
-                            !t.contains("Last injection failed", ignoreCase = true)) {
-                        ready = true
-                        break
-                    }
-                }
-            }
-            if (!ready) throw IllegalStateException("Zygisk 注入链重建失败")
+        if (!isZygiskInjected(znText)) {
+            return@runCatching "NEED_SOFT_REBOOT"
         }
 
         // 4) 手动拉起 LSPosed daemon（成功路径的关键一步）。
