@@ -1164,42 +1164,39 @@ object RootEngine {
         }
 
         if (mode == RaceMode.FAST) {
-            // 单个固定 delay + 8 pass 时序轮转：timing_table 的 8 组 lead/qlag
-            // 各跑一遍，既覆盖实机成功时序，也不再跑邻域猜测值。
-            fun fixed(cpus: String, delay: Int, note: String): Pair<String, String> =
-                "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delay REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
+            // 固定成功 delay + 8 pass 时序轮转。delay 个数必须为奇数，
+            // 这样每组 delay 在 8 个 pass 内都能轮遍 timing_table 的 8 组 lead/qlag。
+            // 同一机型的所有成功 delay 放在同一个进程里跑，避免中途重启导致端口/内核状态重置。
+            fun fixed(cpus: String, delays: String, note: String): Pair<String, String> =
+                "env REBIRTH_CPUS=$cpus REBIRTH_DELAYS=$delays REBIRTH_TIMING=1 REBIRTH_PASSES=8 " to note
 
             // 90GT/MAG-AN00/PGT-AN00（kalama，5.15.194 gd1cdcc28f0f7）：
-            // 实机 PWN_SUCCESS 全部落在 {2,3,6,4}：
-            // 21:58 delay=136 lead=0/qlag=2000；12:57 delay=84 lead=2000/qlag=0；
-            // 22:10 delay=56 lead=2000/qlag=0；22:53 delay=104 lead=1000/qlag=1000。
+            // {2,3,6,4} 的 4 个实机成功 delay 全部放在同一个进程里跑，
+            // 列表末尾重复 136 凑成奇数个，保证每个 delay 都轮遍 8 组 lead/qlag。
+            // 21:58 delay=136；12:57 delay=84；22:10 delay=56；22:53 delay=104。
             val pKalama = listOf(
-                fixed("2,3,6,4", 136, "kalama {2,3,6,4} delay=136（21:58 成功）"),
-                fixed("2,3,6,4", 56, "kalama {2,3,6,4} delay=56（PGT 22:10 成功）"),
-                fixed("2,3,6,4", 84, "kalama {2,3,6,4} delay=84（12:57 成功）"),
-                fixed("2,3,6,4", 104, "kalama {2,3,6,4} delay=104（PGT 22:53 成功）")
+                fixed("2,3,6,4", "136,56,84,104,136", "kalama {2,3,6,4} 四个实机成功 delay（单进程 40 次）")
             )
             // 荣耀 Magic5/MAA-AN00（crow，5.15.180 g8a5665422aad）：
             // 实机 PWN_SUCCESS 参数是 {0,7,5,4} delay=160 lead=5000/qlag=0。
+            // 重复 5 次凑奇数列表，40 次机会提高 last-mile rmem 清零概率。
             val pCrow = listOf(
-                fixed("0,7,5,4", 160, "crow {0,7,5,4} delay=160（MAA 成功点）")
+                fixed("0,7,5,4", "160,160,160,160,160", "crow {0,7,5,4} delay=160（单进程 40 次）")
             )
             // 荣耀200/ELI-AN00（crow，5.15.180 e5d92b9375d9）：
-            // Stage A 命中 {2,3,6,4} delay=72 lead=1000/qlag=1000；
-            // 随后 Stage B 在 {0,5,6,4} delay=44 完成。两组都保留为固定组合。
+            // Stage A 命中 delay=72、Stage B 命中 delay=44；同一 CPU 组合单进程跑完。
             val pEli = listOf(
-                fixed("2,3,6,4", 72, "ELI {2,3,6,4} delay=72（10:14 Stage A 命中）"),
-                fixed("0,5,6,4", 44, "ELI {0,5,6,4} delay=44（10:15 Stage B 命中）")
+                fixed("2,3,6,4", "72,44,72,44,72", "ELI {2,3,6,4} delay=72/44（Stage A/B 命中点）")
             )
             // 荣耀300/AMM-AN00（5.15.194 gef70c8ac1ab0，专属 pwn_stage_amm）：
             // 09:49 实机 PWN_SUCCESS 出现在 {3,4,6,5} delay=80 lead=0/qlag=2000。
             val pAmm = listOf(
-                fixed("3,4,6,5", 80, "荣耀300 {3,4,6,5} delay=80（09:49 成功点）")
+                fixed("3,4,6,5", "80,80,80,80,80", "荣耀300 {3,4,6,5} delay=80（单进程 40 次）")
             )
             // 5.10/ALI-AN00（parrot）：目前只有 16:37 半命中（pooo=1，rmem 未清零），
             // 尚无 PWN_SUCCESS 样本；用该半命中点作为固定组合。
             val p510 = listOf(
-                fixed("0,7,5,4", 144, "5.10 {0,7,5,4} delay=144（16:37 唯一半命中）")
+                fixed("0,7,5,4", "144,144,144,144,144", "5.10 {0,7,5,4} delay=144（唯一半命中）")
             )
             val info = deviceInfo()
             val board = try { android.os.Build.BOARD } catch (_: Throwable) { "" }
@@ -1211,14 +1208,15 @@ object RootEngine {
                 info.model == "AMM-AN00" -> pAmm
                 info.model == "MAG-AN00" || info.model == "PGT-AN00" ||
                     info.model == "PGT-AN10" || board == "kalama" -> pKalama
-                else -> pKalama.take(2)
+                else -> pKalama
             }
             val fastProfiles = known.mapIndexed { i, (env, note) ->
                 env to "快速模式 ${i + 1}/${known.size}：$note，轮转 8 组时序…"
             }
             for ((env, label) in fastProfiles) {
-                // 固定组合的 8 个 pass 通常 30 秒内跑完，75s/45s 只作及时止损。
-                if (runStage(env, label, 75_000L, 45_000L, fatalOnMiss = false)) return@runCatching
+                // 单进程 5 个 delay × 8 pass 最多 40 次竞态，约 2 分钟；
+                // 给足 180s/60s，避免还没跑完固定组合就被看门狗掐掉。
+                if (runStage(env, label, 180_000L, 60_000L, fatalOnMiss = false)) return@runCatching
             }
             throw IllegalStateException(
                 "快速模式已跑完本机固定成功组合，未命中；如需全量扫描，请关闭快速模式后重试"
