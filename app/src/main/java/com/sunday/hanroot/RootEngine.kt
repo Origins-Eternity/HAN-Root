@@ -937,19 +937,6 @@ object RootEngine {
     ) {
         // 兼容 "93%idle" / "93% idle" / "93.0%idle" 等 toybox top 输出格式
         val idleRe = Regex("""(\d+(?:\.\d+)?)%?\s*idle""", RegexOption.IGNORE_CASE)
-
-        // 【2026-12-21】开机太久会显著降低 143204 竞态命中率：90GT 本机 21:58 在
-        // uptime=143s 时全量 5 秒命中；11:24 uptime=997s 时 FAST 三组门限全恶化、
-        // 拖到全量才半命中并触发内核重启。成功样本 uptime 最高 842s（MAA），故阈值
-        // 取 900s——只提示不阻断（666s/842s 都成功过，硬拦会误伤）。
-        val bootUptime = execSafe("cat /proc/uptime").trim().split(" ")
-            .firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0L
-        if (bootUptime >= 900L) {
-            val mins = bootUptime / 60
-            onProgress("提示：本次开机已 ${mins} 分钟，竞态命中率会随开机时长下降；" +
-                       "若本次失败，建议重启手机后再试（成功案例多在开机 15 分钟内）")
-        }
-
         var stable = 0
         var firstEligibleRound = 0
         for (round in 1..maxRounds) {
