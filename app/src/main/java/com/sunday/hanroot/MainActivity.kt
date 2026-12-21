@@ -102,8 +102,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowFixWifi: View
-    private lateinit var rowRaceModeValue: TextView
-    private lateinit var switchRaceMode: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
@@ -233,8 +231,6 @@ class MainActivity : AppCompatActivity() {
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowFixWifi = findViewById(R.id.rowFixWifi)
-        rowRaceModeValue = findViewById(R.id.rowRaceModeValue)
-        switchRaceMode = findViewById(R.id.switchRaceMode)
         rowThemeValue = findViewById(R.id.rowThemeValue)
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
@@ -403,11 +399,6 @@ class MainActivity : AppCompatActivity() {
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
-        }
-        switchRaceMode.setCheckedSilently(prefs.getBoolean("race_fast_mode", true))
-        switchRaceMode.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
-            prefs.edit().putBoolean("race_fast_mode", checked).apply()
-            updateSettingRows()
         }
         updateSettingRows()
         initUptimeBase()
@@ -1612,9 +1603,6 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.lang_follow)
         }
         rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
-
-        val fastMode = prefs.getBoolean("race_fast_mode", true)
-        rowRaceModeValue.text = getString(if (fastMode) R.string.race_mode_fast else R.string.race_mode_full)
     }
 
     private fun styleOptions(opts: Array<TextView>, selected: Int, selected2: Int = -1) {
@@ -1676,7 +1664,7 @@ class MainActivity : AppCompatActivity() {
     /** 第三步：按 payload 实际尝试轮数推进显示，严格单调，避免来回跳 */
     private fun updateRaceProgress(line: String) {
         // 新阶段开始：重置轮数基准，但进度条不回退
-        if (line.contains("快速模式") || line.contains("全量扫描") || line.contains("启动 pwn_stage")) {
+        if (line.contains("全量扫描") || line.contains("启动 pwn_stage")) {
             lastRaceRound = -1
             return
         }
@@ -1928,13 +1916,11 @@ class MainActivity : AppCompatActivity() {
                 val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
                     "${info.pwnAsset}（143204）" else "pwn_stage"
                 appendLog("[3/7] 竞态提权 $pwnLabel")
-                // 快速模式先轮转已验证成功组合的全部时序；未命中再退回全量扫描。
-                val raceMode = if (prefs.getBoolean("race_fast_mode", true))
-                    RootEngine.RaceMode.FAST else RootEngine.RaceMode.FULL_SCAN
+                // 统一全量扫描：payload 内部已把实机成功组合与 delay 前置。
                 RootEngine.runExploit({ line ->
                     appendLog(line)
                     updateRaceProgress(line)
-                }, mode = raceMode).getOrThrow()
+                }).getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
 
                 step = 4
@@ -1972,7 +1958,7 @@ class MainActivity : AppCompatActivity() {
                 val reason = e.message?.takeIf { it.isNotBlank() } ?: "竞态未命中，请重启后再试"
                 failReason = reason
                 appendLog("FAILED at step $step/7: $reason")
-                appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请开启快速模式并附日志反馈。")
+                appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请附日志反馈。")
                 // 失败后若 14444 仍有 root shell，说明是此前成功留下的残留，
                 // 避免用户把日志末尾的 uid=0(root) 误认为本次提权成功。
                 if (runCatching { RootEngine.isRooted() }.getOrDefault(false)) {

@@ -181,9 +181,6 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_notes_omitted">…（已省略部分内容，完整说明请前往发布页查看）</string>
     <string name="row_auto_update">启动时自动检查更新</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
-    <string name="row_race_mode">快速模式</string>
-    <string name="race_mode_fast">开启</string>
-    <string name="race_mode_full">关闭</string>
     <string name="row_fix_wifi">修复 WiFi</string>
     <string name="wifi_repair_starting">正在检测并修复 WiFi…</string>
     <string name="wifi_need_shizuku_message">Shizuku 授权已失效，无法执行 su。设备上的 Shell 仍已获得 Root，无需去管理器重新授权；请重新授权 HAN Root 的 Shizuku 后重试。</string>
