@@ -334,8 +334,13 @@ object RootEngine {
         //    【坑】execRoot 走 14444 socket，后台 setsid 子进程继承 socket 流导致阻塞/失败；
         //    必须走 Shizuku 的 `su -c` 通道。daemon wrapper 会 segfault，但只要 lspd 进程
         //    起来、lspctl 能读出版本即视为成功（真机 08:49 验证）。
-        val quoted = "setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &".replace("'", "'\\''")
-        runCatching { exec("su -c '$quoted'", timeoutMs = 8_000) }
+        // Root 后一律走本地 KernelSU su，不再依赖 Shizuku 进程；Shizuku 不可用时 daemon 仍要能拉起。
+        runCatching {
+            execSu(
+                "setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &",
+                timeoutMs = 8_000
+            )
+        }
         var daemonOnline = false
         for (i in 0 until 20) {
             Thread.sleep(500)
@@ -356,7 +361,7 @@ object RootEngine {
             return@runCatching "OK"
         }
         //    同样走 Shizuku su 通道；zygote 重启瞬间 socket/adb 会断，需容错。
-        runCatching { exec("su -c 'setprop ctl.restart zygote'", timeoutMs = 5_000) }
+        runCatching { execSu("setprop ctl.restart zygote", timeoutMs = 5_000) }
 
         // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
         for (i in 0 until 60) {

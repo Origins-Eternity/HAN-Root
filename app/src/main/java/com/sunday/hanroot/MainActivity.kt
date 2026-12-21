@@ -319,8 +319,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val msg = result.exceptionOrNull()?.message ?: ""
                         appendLog("=== LSP REPAIR FAILED === $msg")
-                        if (msg.contains("Root 通道") || msg.contains("授权") ||
-                            msg.contains("未找到 ksud") || msg.contains("daemon 启动失败")) {
+                        if (msg.contains("Root 通道") || msg.contains("授权")) {
                             showConfirmDialog(
                                 getString(R.string.root_auth_needed_title),
                                 getString(R.string.root_auth_needed_message)
