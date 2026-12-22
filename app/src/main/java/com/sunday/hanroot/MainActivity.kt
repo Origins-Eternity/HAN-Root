@@ -1088,7 +1088,7 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(mode)
         optionsPopup?.dismiss()
         updateSettingRows()
-        // Activity 声明了 uiMode configChanges，系统不会自动重建，需手动刷新深浅色资源
+        // 主动切换时立即重建；系统深浅色变化由 Manifest 不再拦截 uiMode，交给系统自动重建
         recreate()
     }
 

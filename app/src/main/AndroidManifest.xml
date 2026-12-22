@@ -57,7 +57,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:configChanges="locale|uiMode|orientation|screenSize|smallestScreenSize|density|fontScale">
+            android:configChanges="locale|orientation|screenSize|smallestScreenSize|density|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
