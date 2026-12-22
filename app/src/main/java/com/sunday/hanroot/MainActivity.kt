@@ -778,6 +778,10 @@ class MainActivity : AppCompatActivity() {
     private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
         val n = name.lowercase(Locale.ROOT)
         val p = pkg.lowercase(Locale.ROOT)
+        // BakaSU/ReSukiSU 虽然版本名还是 4.2.0-rc3，但当前管理器 UAPI 已是 7
+        // （源码 uapi/supercall.h: KERNEL_SU_UAPI_VERSION = 7；截图里内核驱动 (35257/6)
+        // 是旧 ko 的上报值，不是管理器要求值）。不能按 4.2.0 误判成 UAPI4。
+        val isBaka = p.contains("bakasu") || p.contains("resukisu")
         val ver = Regex("(\\d+)\\.(\\d+)\\.(\\d+)").find(n)?.destructured?.let { (a, b, c) ->
             Triple(a.toInt(), b.toInt(), c.toInt())
         }
@@ -788,14 +792,14 @@ class MainActivity : AppCompatActivity() {
                     (n.contains("3.0.0") && p.contains("sukisu")) ||
                     (code in 35000..35999) -> 6
             n.contains("uapi5") || n.contains("3.3.1") || (code in 33100..33199) -> 5
-            n.contains("uapi4") || n.contains("4.2.0") || (code in 42000..42999) -> 4
+            n.contains("uapi4") || (n.contains("4.2.0") && !isBaka) ||
+                    (code in 42000..42999 && !isBaka) -> 4
             n.contains("3.3.0") || (code in 33000..33099) -> 2
             // 未在版本名里写 UAPI 的分支：KSU-Next 3.4.x 走 7，SukiSU 3.0.x 走 6，
-            // BakaSU/ReSukiSU 4.2.x 走 4；老 KernelSU 无版本名时按历史默认 2。
+            // BakaSU/ReSukiSU 当前走 7；老 KernelSU 无版本名时按历史默认 2。
             ver != null && ver.first == 3 && ver.second == 4 -> 7
-            ver != null && ver.first == 4 && ver.second >= 2 -> 4
-            p.contains("ksunext") -> 7
-            p.contains("bakasu") || p.contains("resukisu") -> 4
+            ver != null && ver.first == 4 && ver.second >= 2 && !isBaka -> 4
+            isBaka || p.contains("ksunext") -> 7
             p.contains("sukisu") -> 6
             p.contains("kernelsu") -> 2
             else -> 6
