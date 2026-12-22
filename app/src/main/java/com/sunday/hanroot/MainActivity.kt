@@ -1112,13 +1112,13 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
-    private fun hasActiveNetwork(): Boolean {
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return true
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+    private fun hasActiveNetwork(): Boolean = runCatching {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return@runCatching true
+        val network = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    }.getOrDefault(true)
 
     /**
      * 软重启后网络异常才修：只在已 Root、当前无可用网络、且本 boot_id 还没修过时执行。
