@@ -157,7 +157,6 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="row_theme_value_current">%1$s</string>
     <string name="row_check_update">Check for updates</string>
     <string name="row_fix_network">Fix network</string>
-    <string name="row_fix_network_hint">Manual</string>
     <string name="network_fix_running">Fixing network…</string>
     <string name="network_fix_done">Network fix executed</string>
     <string name="network_fix_failed">Network fix failed: %1$s</string>

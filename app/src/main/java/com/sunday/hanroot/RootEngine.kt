@@ -888,9 +888,10 @@ object RootEngine {
                 /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
             fi
             if [ "${'$'}OK" = "1" ]; then
-                cmd connectivity airplane-mode enable 2>/dev/null
-                sleep 1
-                cmd connectivity airplane-mode disable 2>/dev/null
+                echo "NETWORK_FIX_POLICY_OK"
+                # 飞行模式会切断 WiFi/ADB；放到 setsid 子进程里执行，避免当前 su 会话被一起带走，
+                # 也避免 enable 卡住时 disable 永远执行不到。主脚本立即返回，不阻塞 App。
+                (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1 & sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
                 echo "NETWORK_FIX_OK"
             else
                 echo "NETWORK_FIX_FAIL"
@@ -901,9 +902,10 @@ object RootEngine {
         if (suOut.contains("NETWORK_FIX_OK")) return@runCatching suOut
         val primary = runCatching { rootExec(script, 15_000) }.getOrNull()
         val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
-            throw IllegalStateException("修复网络无输出")
-        }
+        val combined = listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n")
+        if (combined.isBlank()) throw IllegalStateException("修复网络无输出")
+        if (combined.contains("NETWORK_FIX_FAIL")) throw IllegalStateException("load_policy 失败")
+        combined
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
