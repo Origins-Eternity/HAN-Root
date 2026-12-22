@@ -542,9 +542,12 @@ object RootEngine {
                     // 虽同主版本但符号地址与 BTF 结构布局不同，专用参数表重新标定过。
                     if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm" else "pwn_stage"
                 KernelMode.KSU_510 ->
-                    // 两个 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads），
-                    // 按完整构建串分流，避免用错 slide 基准导致提权失败。
-                    if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd" else "pwn_stage_510"
+                    // 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads / 5 个 cfi_jt），
+                    // 按完整构建串分流，避免用错 slide 基准导致提权失败（stage A slide_ok=0）。
+                    // g240cf8782771 = AGI-AN00/X60 GT 5.10.252，符号地址整体偏移，单独标定。
+                    if (kernel.contains("g240cf8782771")) "pwn_stage_240cf"
+                    else if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd"
+                    else "pwn_stage_510"
                 else -> "pwn_stage"
             }
         /**

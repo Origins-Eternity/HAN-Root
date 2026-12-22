@@ -1732,7 +1732,7 @@ class MainActivity : AppCompatActivity() {
                 // 竞态提权（5.15.194 / 5.15.180 / 5.10 全走 143204 链）；6.1 测试链已移除。
                 step = 3
                 setPhase(2)
-                // 5.10 有两个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
+                // 5.10 有多个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
                 // 日志标签直接用实际选中的名字，便于反馈时定位是哪个 5.10 构建。
                 val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
                     "${info.pwnAsset}（143204）" else "pwn_stage"
