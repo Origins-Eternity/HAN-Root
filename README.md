@@ -23,6 +23,7 @@
 | --- | --- | --- | --- |
 | MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列、MAA-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 多机型实机 `PWN_SUCCESS` |
 | AMM-AN00（荣耀 300，11.0.0.112） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 | 专用参数表已重新标定 |
+| DVD-AN80（荣耀 Power，11.0.0.112 SP5） | `5.15.194-android13-8-gfdd1bccc32be` | 已标定，待实机验证 | 专用参数表从官方 boot.img 标定；`io_ring_ctx` 布局与 90GT/荣耀300 不同 |
 | MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 参数表来源为 `5.15.180-android13-8-g1c54d617912d`，概率命中 |
 | 荣耀 Magic V2 | `5.15.180-android13-8-gb5b2f2620acb` | 已验证 | 实机验证通过；内核完整版本 `v4.2.0-rc3-1c54d6170ReSukiSU` |
 | 5.10 设备 | `5.10.236-android12-9-g4b262e5255ed` | 离线标定 | 走 143204 竞态链 |

@@ -552,9 +552,13 @@ object RootEngine {
             get() = when (kernelMode) {
                 KernelMode.TARGET_515180 -> "pwn_stage_180"
                 KernelMode.TARGET_515194 ->
-                    // 荣耀300 AMM-AN00 的 5.15.194-gef70c8ac1ab0 与 90GT 的 gd1cdcc28f0f7
-                    // 虽同主版本但符号地址与 BTF 结构布局不同，专用参数表重新标定过。
-                    if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm" else "pwn_stage"
+                    // 同为 5.15.194 但不同 GKI 构建的符号地址与 BTF 结构布局不同，必须按完整构建串分流，
+                    // 否则 stage A 用错 slide 基准会算出非 2MB 对齐的 slide → QUARANTINE（防 panic）。
+                    // gd1cdcc28f0f7 = 90GT/荣耀200/MAA；gef70c8ac1ab0 = 荣耀300；
+                    // gfdd1bccc32be = 荣耀 Power DVD-AN80（io_ring_ctx 1728，work 偏移 1272/1472）。
+                    if (kernel.contains("gfdd1bccc32be")) "pwn_stage_gfdd"
+                    else if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm"
+                    else "pwn_stage"
                 KernelMode.KSU_510 ->
                     // 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads / 5 个 cfi_jt），
                     // 按完整构建串分流，避免用错 slide 基准导致提权失败（stage A slide_ok=0）。
