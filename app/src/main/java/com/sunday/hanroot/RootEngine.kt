@@ -48,6 +48,8 @@ object RootEngine {
     private const val KS = "$DEV/ks_live.txt"
     /** rescue-party-observer 的异常启动计数；软重启前删掉可避免软重启被抬成完整重启。 */
     private const val WATCHDOG_MITIGATION = "/metadata/watchdog/mitigation_count.txt"
+    /** 删除失败时使用固定文案，UI 据此弹出 Root 授权引导。 */
+    const val WATCHDOG_NEED_ROOT = "看门狗计数删除失败：请先在管理器给 HAN Root 授权 Root"
 
     /** 设备是否满足 Shizuku 执行条件 */
     fun shizukuAvailable(): Boolean = try {
@@ -119,7 +121,9 @@ object RootEngine {
 
         // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
         // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
-        runCatching { execSu("rm -f $WATCHDOG_MITIGATION", 5_000) }
+        // 删除失败必须阻止软重启，否则临时 Root 会被完整重启清掉。
+        clearWatchdog().getOrThrow()
+        logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
 
         // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
         // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
@@ -319,6 +323,10 @@ object RootEngine {
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
         val ZNCTL = "/data/adb/ksu/bin/znctl"
         val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
+
+        // 0) 先清看门狗计数，避免后续软重启被 rescue-party 抬成完整重启；删不掉就中止修复。
+        clearWatchdog().getOrThrow()
+        logSink?.invoke("WATCHDOG_CLEARED_BEFORE_LSP_FIX")
 
         // 0) 基础校验：ksud 与 LSPosed daemon 必须在（全部走 su，socket 的 ueventd context 跑不了这些）
         val kchk = execSu("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
@@ -847,11 +855,11 @@ object RootEngine {
     }
 
     /**
-     * 临时 Root 成功后的收尾：删除 /metadata/watchdog/mitigation_count.txt，
-     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失）。
-     * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
+     * 删除 rescue-party 的看门狗计数，成功返回 WATCHDOG_CLEARED。
+     * 优先走 14444 root socket，失败再退回 su；删不掉就抛固定文案，
+     * UI 据此弹 Root 授权引导，并且不会继续软重启 / 修复 LSP。
      */
-    fun postRootCleanup(): Result<String> = runCatching {
+    fun clearWatchdog(): Result<String> = runCatching {
         val script = """
             rm -f $WATCHDOG_MITIGATION 2>/dev/null
             if [ -e $WATCHDOG_MITIGATION ]; then
@@ -865,10 +873,17 @@ object RootEngine {
         if (primaryOut.contains("WATCHDOG_CLEARED")) return@runCatching primaryOut
         val viaSu = runCatching { execSu(script, 10_000) }.getOrNull()
         val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        listOf(primaryOut, suOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
-            throw IllegalStateException("清理看门狗计数无输出")
-        }
+        val combined = listOf(primaryOut, suOut).filter { it.isNotBlank() }.joinToString("\n")
+        if (combined.contains("WATCHDOG_CLEARED")) return@runCatching combined
+        throw IllegalStateException(WATCHDOG_NEED_ROOT)
     }
+
+    /**
+     * 临时 Root 成功后的收尾：删除 /metadata/watchdog/mitigation_count.txt，
+     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失）。
+     * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
+     */
+    fun postRootCleanup(): Result<String> = clearWatchdog()
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
     fun dumpKallsyms(): Result<String> = runCatching {

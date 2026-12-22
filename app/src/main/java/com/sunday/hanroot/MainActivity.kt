@@ -1305,7 +1305,18 @@ class MainActivity : AppCompatActivity() {
                     val detail = error.message?.takeIf { it.isNotBlank() }
                         ?: getString(R.string.power_action_failed)
                     appendLog("电源操作失败: $detail")
-                    toast(detail, Toast.LENGTH_LONG)
+                    // 看门狗删不掉或根本没有 su 通道时，给 Root 授权引导而不是只弹一句失败。
+                    if (detail.contains(RootEngine.WATCHDOG_NEED_ROOT) ||
+                        detail.contains("看门狗计数删除失败") ||
+                        detail.contains("无可用 Root 通道") ||
+                        detail.contains("授权")) {
+                        showConfirmDialog(
+                            getString(R.string.root_auth_needed_title),
+                            getString(R.string.root_auth_needed_message)
+                        ) { openRootManager() }
+                    } else {
+                        toast(detail, Toast.LENGTH_LONG)
+                    }
                 }
             }
         }
