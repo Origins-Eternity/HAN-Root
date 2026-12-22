@@ -847,13 +847,19 @@ object RootEngine {
         execSafe("wc -l $KS")
     }
 
-    /** 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件） */
-    fun patchKo(): Result<String> = runCatching {
+    /**
+     * 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件）。
+     * uapi 取当前已安装管理器的 UAPI 版本（4/5/6/7），让 ko 的 get_info 上报值和管理器一致，
+     * 避免 3.3.2 报“请更新内核”、3.3.1 报“需要更新管理器”这类 UAPI 不匹配。
+     */
+    fun patchKo(uapi: Int = 6): Result<String> = runCatching {
         val vermagic = deviceInfo().koVermagic
-        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS '$vermagic'"
+        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS '$vermagic' $uapi"
         val r = rootExec(cmd)
         if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${r.stderr}")
-        r.stdout
+        // ko_patch 的诊断写到 stderr，rootExec 按 io_uring socket 回传时可能并入 stdout，也可能留在 stderr。
+        // 两边都带上，日志才能看到 uapi_patched=1 的实际结果。
+        listOf(r.stdout, r.stderr).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     /** 加载 ko：关 panic、后台 insmod */

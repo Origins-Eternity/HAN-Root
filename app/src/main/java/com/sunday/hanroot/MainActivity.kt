@@ -711,20 +711,67 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 已知管理器包名，顺序与 openRootManager() 保持一致：检测到的第一个就是默认要授权的管理器。 */
+    private val rootManagerPackages = arrayOf(
+        "com.sukisu.nova",
+        "com.sukisu.ultra",
+        "me.weishu.kernelsu",
+        "me.weishu.kernelsu.nova",
+        "com.sukisu.bakasu",
+        "com.bakasu.manager"
+    )
+
     /** 打开 KernelSU / SukiSU 管理器，让用户给 HAN Root 本体授权 Root。 */
     private fun openRootManager() {
-        val candidates = arrayOf(
-            "com.sukisu.nova",
-            "com.sukisu.ultra",
-            "me.weishu.kernelsu",
-            "me.weishu.kernelsu.nova"
-        )
-        for (pkg in candidates) {
+        for (pkg in rootManagerPackages) {
             val intent = packageManager.getLaunchIntentForPackage(pkg) ?: continue
             startActivity(intent)
             return
         }
         toast(getString(R.string.root_manager_not_found), Toast.LENGTH_LONG)
+    }
+
+    /**
+     * 自动检测已安装管理器的 UAPI 版本，给 ko_patch 用。
+     *
+     * 背景：3.3.2 管理器 UAPI=7，3.3.1 是 5，SukiSU Nova/Ultra 3.0.0 是 6，
+     * ReSukiSU/BakaSU 4.2.0-rc3 是 4。内置 ko 固定上报 UAPI6，因此会出现
+     * “请更新内核 / 需要更新管理器 / 识别不到管理器”。这里在 insmod 前按包名+版本
+     * 把 ko 的 get_info 上报值改成一致；ksu_get_info_cmd 在这些 UAPI 下都是 16 字节、
+     * 字段偏移不变，只改上报值不会引起结构体错位。
+     */
+    private fun detectManagerUapi(): Int {
+        for (pkg in rootManagerPackages) {
+            val pi = try {
+                packageManager.getPackageInfo(pkg, 0)
+            } catch (_: Exception) {
+                continue
+            }
+            val name = pi.versionName.orEmpty()
+            val code = if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+            val uapi = managerUapiFrom(pkg, name, code)
+            appendLog("MANAGER $pkg version=$name code=$code -> UAPI$uapi")
+            return uapi
+        }
+        appendLog("MANAGER 未检测到已知管理器，沿用内置 UAPI6")
+        return 6
+    }
+
+    private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            n.contains("uapi7") || n.contains("3.3.2") || n.contains("4.3") ||
+                    (code in 33200..33999) || (code in 43000..43999) -> 7
+            n.contains("uapi6") || n.contains("-6") ||
+                    (n.contains("3.0.0") && pkg.startsWith("com.sukisu")) ||
+                    (code in 35000..35999) -> 6
+            n.contains("uapi5") || n.contains("3.3.1") || (code in 33100..33199) -> 5
+            n.contains("uapi4") || n.contains("4.2.0") || (code in 42000..42999) -> 4
+            n.contains("3.3.0") || (code in 33000..33099) -> 2
+            pkg == "com.sukisu.nova" || pkg == "com.sukisu.ultra" -> 6
+            pkg == "me.weishu.kernelsu" -> 2
+            else -> 6
+        }
     }
 
     private fun openOrRequestShizuku() {
@@ -1752,9 +1799,11 @@ class MainActivity : AppCompatActivity() {
 
                 step = 5
                 setPhase(4)
-                appendLog("[5/7] 修补 ko 符号与 vermagic")
-                val patched = RootEngine.patchKo().getOrThrow().trim()
-                appendLog("[5/7] OK ${firstNonBlank(patched)}")
+                appendLog("[5/7] 修补 ko 符号、vermagic 与管理器 UAPI")
+                val managerUapi = detectManagerUapi()
+                val patched = RootEngine.patchKo(managerUapi).getOrThrow().trim()
+                patched.lineSequence().forEach { appendLog("[5/7] $it") }
+                appendLog("[5/7] OK UAPI$managerUapi")
 
                 step = 6
                 setPhase(5)

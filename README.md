@@ -9,6 +9,7 @@
 - 一键获取临时 Root
 - 自动检查运行环境与内核兼容性
 - 现场重定位并加载 KernelSU 模块
+- 自动识别已安装管理器的 UAPI 版本（4/5/6/7），避免“请更新内核 / 识别不到管理器”
 - 显示执行进度，失败时停止并说明原因
 - 保存最后一次 Root 日志，再次打开 App 可回看
 - 软重启后一键修复 LSPosed（拉起守护并重启 zygote）
@@ -40,7 +41,7 @@
 1. 安装并启动 Shizuku，授权 HAN Root。
 2. 打开 App，确认内核兼容且电量大于 20%。
 3. 点击「一键 Root」，阅读风险提示并手动确认。
-4. 等待流程完成，到 SukiSU Nova 授权 Shell。
+4. 等待流程完成，到已安装的管理器（SukiSU Nova / SukiSU Ultra / KernelSU / BakaSU）授权 Shell。App 会在加载 ko 前自动识别管理器 UAPI 并调整上报值，无需手动换包。
 5. 用 `su -c id` 验证，应返回 `uid=0(root)`。
 
 临时 Root 在完整重启后失效，需要重新执行。
@@ -82,7 +83,7 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
 
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
-`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.6`。
+`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.7-dev`。
 
 ## Release 签名
 

@@ -1,10 +1,12 @@
 /*
  * ko_patch.c — 静态可执行文件
  * 把 KernelSU ko 的 UND 符号按本次开机的 /proc/kallsyms 重定位为 SHN_ABS 绝对地址，
- * alias ubsan 符号，改 vermagic。等价于项目里的 tmpd/patch_from_kallsyms.py。
+ * alias ubsan 符号，改 vermagic；并可按当前管理器把 get_info 报告的 UAPI 版本改成
+ * 4/5/6/7，避免“请更新内核 / 识别不到管理器”的 UAPI 不匹配。
  *
- * 用法: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic]
+ * 用法: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic] [uapi]
  *   ks.txt 每行格式: "<addr> <type> <name>"  (即 /proc/kallsyms)
+ *   uapi 省略时保持 ko 原值（当前内置 ko 为 6）。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +14,7 @@
 #include <stdint.h>
 
 #define DEFAULT_VERMAGIC "5.15.194-android13-8-gd1cdcc28f0f7 SMP preempt mod_unload modversions aarch64"
+#define DEFAULT_UAPI 6
 
 typedef struct { char *name; uint64_t addr; } Sym;
 
@@ -22,6 +25,7 @@ static uint16_t rd16(size_t o) { return (uint16_t)(buf[o] | (buf[o+1] << 8)); }
 static uint32_t rd32(size_t o) { return (uint32_t)buf[o] | ((uint32_t)buf[o+1]<<8) | ((uint32_t)buf[o+2]<<16) | ((uint32_t)buf[o+3]<<24); }
 static uint64_t rd64(size_t o) { uint64_t r=0; for (int i=7;i>=0;i--) r=(r<<8)|buf[o+i]; return r; }
 static void wr16(size_t o, uint16_t v) { buf[o]=v&0xff; buf[o+1]=(v>>8)&0xff; }
+static void wr32(size_t o, uint32_t v) { for(int i=0;i<4;i++) buf[o+i]=(v>>(8*i))&0xff; }
 static void wr64(size_t o, uint64_t v) { for (int i=0;i<8;i++) buf[o+i]=(v>>(8*i))&0xff; }
 
 /* ELF64 section header: 64 bytes */
@@ -78,11 +82,16 @@ static uint64_t find_or_alias(Sym *s, int n, const char *name, const char *alias
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic]\n");
+        fprintf(stderr, "usage: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic] [uapi]\n");
         return 2;
     }
     const char *in=argv[1], *out=argv[2], *kspath=argv[3];
     const char *vermagic = (argc>=5) ? argv[4] : DEFAULT_VERMAGIC;
+    int uapi = (argc>=6) ? atoi(argv[5]) : DEFAULT_UAPI;
+    if (uapi < 1 || uapi > 7) {
+        fprintf(stderr, "uapi=%d out of range (1..7), keep original\n", uapi);
+        uapi = 0;
+    }
 
     FILE *f = fopen(in, "rb");
     if (!f) { perror("open in.ko"); return 1; }
@@ -112,12 +121,19 @@ int main(int argc, char **argv) {
     size_t nentries = symsec.size / 24;
 
     int patched=0;
+    /* 顺带记录 do_get_info 的位置，供 UAPI patch 精确定位（避免误改其他 MOVK） */
+    uint64_t get_info_val = 0, get_info_sz = 0;
+    uint16_t get_info_shndx = 0;
     for (size_t i=0;i<nentries;i++) {
         size_t x = symsec.offset + i*24;
         uint16_t shndx = rd16(x+6);
+        const char *nm = str_at(strtab_off, rd32(x));
+        if (nm && strcmp(nm, "do_get_info")==0 && shndx < shnum && shndx != 0) {
+            get_info_val = rd64(x+8);
+            get_info_sz = rd64(x+16);
+            get_info_shndx = shndx;
+        }
         if (shndx != 0) continue;              /* 只处理 UNDEF */
-        uint32_t nameoff = rd32(x);
-        const char *nm = str_at(strtab_off, nameoff);
         if (!nm || !*nm) continue;
         uint64_t addr = 0;
         if (strcmp(nm, "__ubsan_handle_cfi_check_fail_abort")==0)
@@ -154,6 +170,50 @@ int main(int argc, char **argv) {
                 break;
             }
             pos += elen+1;
+        }
+    }
+
+    /*
+     * UAPI patch:
+     * do_get_info 里用 mov x8,#5 + movk x8,#6,lsl#32 一次性写 features(5) 和 uapi_version(6)。
+     * 把 movk 的 imm16 改成目标 UAPI 即可，ksu_get_info_cmd 在 UAPI4/5/6/7 都是 16 字节，
+     * 字段偏移一致，管理器按不同 UAPI 读取也不会错位。
+     */
+    if (uapi > 0) {
+        const uint32_t OLD = 0xf2c000c8u;                 /* movk x8, #6, lsl #32 */
+        const uint32_t NEW = 0xf2c00008u | ((uint32_t)uapi << 5);
+        size_t begin = 0, end = buflen;
+        int precise = 0;
+        if (get_info_val && get_info_sz && get_info_shndx < shnum) {
+            Shdr ts = sh[get_info_shndx];
+            if (get_info_val >= ts.addr && get_info_val - ts.addr < ts.size) {
+                begin = (size_t)(ts.offset + (get_info_val - ts.addr));
+                end = begin + (size_t)get_info_sz;
+                precise = 1;
+            }
+        }
+        size_t hit = (size_t)-1;
+        for (size_t p = begin; p + 4 <= end; p += 4) {
+            if (rd32(p) == OLD) { hit = p; break; }
+        }
+        if (hit == (size_t)-1 && precise) {
+            /* 符号大小不可靠时，退回整个 .text 搜索；该指令在 ko 中只出现一次 */
+            for (int i=0;i<shnum;i++) {
+                const char *sn = shstrtab + sh[i].name;
+                if (strcmp(sn, ".text") != 0) continue;
+                begin = (size_t)sh[i].offset;
+                end = begin + (size_t)sh[i].size;
+                for (size_t p = begin; p + 4 <= end; p += 4) {
+                    if (rd32(p) == OLD) { hit = p; break; }
+                }
+                break;
+            }
+        }
+        if (hit != (size_t)-1) {
+            wr32(hit, NEW);
+            fprintf(stderr, "uapi_patched=1 uapi=%d off=0x%zx\n", uapi, hit);
+        } else {
+            fprintf(stderr, "uapi_patched=0 (movk pattern not found, keep original)\n");
         }
     }
 
