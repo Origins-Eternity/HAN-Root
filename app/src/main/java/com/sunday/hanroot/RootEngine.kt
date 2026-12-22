@@ -706,6 +706,12 @@ object RootEngine {
             // 或时序参数不变即判定卡死，配合全量扫描的硬时长上限，双保险。
             var lastProgress = ""
             var lastChange = System.currentTimeMillis()
+            val stageStart = System.currentTimeMillis()
+            // 【2026-12-22 ELI-AN00】是否曾读到过进度行。不能直接用 lastProgress.isNotEmpty()
+            // 判断"是否已开始"：grep 偶发读不到日志时 latest 为空，若此时把 lastProgress 置空，
+            // 停滞守卫 lastProgress.isNotEmpty() 会变 false，看门狗被静默禁用 → 无限"提权进行中"
+            // 空转到 deadline（实测空转 2分39秒无任何诊断）。用独立标志，空读不清除已开始状态。
+            var hasProgress = false
             // 【2026-12-20】attempt 号回绕检测：全量扫描表里 attempt 从大变小（如 103→1）
             // 说明扫描表跑完一轮。旧版把它当"进度变化"重置计时，继续空转第二轮第三轮；
             // 实测第一轮 attempt 101/102/103 每个卡 25 秒刷 8 次，回绕后又卡 1/2/3，
@@ -754,6 +760,7 @@ object RootEngine {
                         startStage(env)
                         stageAReady = false
                         lastProgress = ""
+                        hasProgress = false
                         lastAttempt = -1
                         lastChange = System.currentTimeMillis()
                         continue
@@ -773,7 +780,10 @@ object RootEngine {
                 val latest = execSafe(
                     "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA|STEPB|STEPCAPS' $DEV/pwn_auto.log | tail -1"
                 ).trim()
-                if (latest != lastProgress) {
+                // 【2026-12-22】latest 为空（grep 偶发读不到日志 / Shizuku 远程进程高负载失败）
+                // 时绝不能覆盖 lastProgress 或重置 lastChange：否则停滞守卫被绕过，看门狗失效。
+                // 保留上一次有效进度行，让停滞计时继续走，超时后正常 kill + 抓 wchan 诊断。
+                if (latest.isNotEmpty() && latest != lastProgress) {
                     val a = attemptOf(latest)
                     if (a > 0 && lastAttempt > 0 && a < lastAttempt) {
                         // attempt 号回绕（如 103→1）：扫描表跑完一轮仍未命中
@@ -781,12 +791,19 @@ object RootEngine {
                     }
                     if (a > 0) lastAttempt = a
                     lastProgress = latest
+                    hasProgress = true
                     lastChange = System.currentTimeMillis()
                 }
                 // Stage A 已就绪时放宽到 60 秒：这段在准备 Stage B 的 holder / aux，
                 // 不打印进度行，20 秒误杀会丢掉整条链最难的成果。
                 val effectiveStallMs = if (stageAReady) 60_000L else stallLimitMs
-                if (lastProgress.isNotEmpty() && System.currentTimeMillis() - lastChange > effectiveStallMs) {
+                // 停滞条件二选一：
+                // (a) 曾读到进度，但 latest 长时间不变（含 latest 空读→计时继续，不再被绕过）；
+                // (b) 始终没读到任何进度行（grep 持续失败），启动 30s 后也要诊断终止，
+                //     避免 hasProgress=false 时看门狗同样失效、空转到 deadline。
+                val stalled = (hasProgress && System.currentTimeMillis() - lastChange > effectiveStallMs) ||
+                        (!hasProgress && System.currentTimeMillis() - stageStart > 30_000L)
+                if (stalled) {
                     killPwn()
                     val tail = execSafe("tail -n 30 $DEV/pwn_auto.log 2>/dev/null").trim()
                     // 抓线程等待点：不需要重编 payload 就能定位卡在 accept / futex / race 的哪一步。
@@ -801,8 +818,10 @@ object RootEngine {
                     throw IllegalStateException(
                         (if (stageAReady)
                             "已进入 Stage A（root=1，cred/sqes/slide 已拿到）但 Stage B 未推进"
+                        else if (!hasProgress)
+                            "启动 30 秒仍未读到任何进度行（日志读取失败或 pwn_stage 未产出）"
                         else "提权进度停滞超过 ${effectiveStallMs / 1000} 秒") +
-                            "（停在 $lastProgress），已终止，避免卡死导致重启" +
+                            "（停在 ${lastProgress.ifEmpty { "<无进度行>" }}），已终止，避免卡死导致重启" +
                         if (tail.isNotEmpty()) "\n--- pwn_auto.log 尾部 ---\n$tail" else ""
                     )
                 }
