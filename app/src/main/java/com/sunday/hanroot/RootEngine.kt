@@ -872,40 +872,43 @@ object RootEngine {
 
     /**
      * 修复软重启后的无网络：参考 tools.sh 的 fix-network。
-     * 重载 SELinux 策略（busybox load_policy → load_policy → /system/bin/load_policy），
-     * 成功后开关一次飞行模式让 connectivity 重新拉起网络。
+     * load_policy 在部分机型（本机 toybox）会返回 EINVAL，所以它只作为可选项，不再阻塞后续步骤；
+     * 真正执行的是开关一次飞行模式 + 重新拉起 WiFi/数据，最后检查默认路由是否恢复。
      * 软重启后本地 su 可用，优先走 execSu；失败再退回 14444 root socket。
      */
     fun fixNetwork(): Result<String> = runCatching {
         val script = """
             KSU_BB=/data/adb/ksu/bin/busybox
-            OK=0
+            POLICY=0
             if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
-                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
             elif command -v load_policy >/dev/null 2>&1; then
-                load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+                load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
             else
-                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
             fi
-            if [ "${'$'}OK" = "1" ]; then
+            if [ "${'$'}POLICY" = "1" ]; then
                 echo "NETWORK_FIX_POLICY_OK"
-                # 飞行模式会切断 WiFi/ADB；放到 setsid 子进程里执行，避免当前 su 会话被一起带走，
-                # 也避免 enable 卡住时 disable 永远执行不到。主脚本立即返回，不阻塞 App。
-                (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1 & sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
+            else
+                echo "NETWORK_FIX_POLICY_SKIP"
+            fi
+            # 飞行模式会切断 WiFi/ADB；放到 setsid 子进程里执行，避免当前 su 会话被一起带走。
+            (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1 & sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 1; svc wifi enable >/dev/null 2>&1; svc data enable >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
+            sleep 5
+            if ip route show default 2>/dev/null | grep -q .; then
                 echo "NETWORK_FIX_OK"
             else
-                echo "NETWORK_FIX_FAIL"
+                echo "NETWORK_FIX_NO_ROUTE"
             fi
         """.trimIndent()
-        val viaSu = runCatching { execSu(script, 15_000) }.getOrNull()
+        val viaSu = runCatching { execSu(script, 20_000) }.getOrNull()
         val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        if (suOut.contains("NETWORK_FIX_OK")) return@runCatching suOut
-        val primary = runCatching { rootExec(script, 15_000) }.getOrNull()
+        if (suOut.contains("NETWORK_FIX_OK") || suOut.contains("NETWORK_FIX_NO_ROUTE")) return@runCatching suOut
+        val primary = runCatching { rootExec(script, 20_000) }.getOrNull()
         val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        val combined = listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n")
-        if (combined.isBlank()) throw IllegalStateException("修复网络无输出")
-        if (combined.contains("NETWORK_FIX_FAIL")) throw IllegalStateException("load_policy 失败")
-        combined
+        listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
+            throw IllegalStateException("修复网络无输出")
+        }
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
