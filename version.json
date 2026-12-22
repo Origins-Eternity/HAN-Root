@@ -1,7 +1,7 @@
 {
-  "tag": "v1.0.5",
-  "name": "HAN Root v1.0.5",
-  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.5",
-  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.5/HAN-Root-v1.0.5.apk",
-  "notes": "新增「快速模式」开关（默认开启），启动时自动检查更新默认打开；补充 MAA-AN00 与第三个成功组合，竞态失败诊断更完整。"
+  "tag": "v1.0.6",
+  "name": "HAN Root v1.0.6",
+  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.6",
+  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.6/HAN-Root-v1.0.6.apk",
+  "notes": "新增荣耀 300、5.15.180、5.10 双 payload 与 Magic V2 验证；统一全量扫描并恢复原始 delay 表；Root 后改走本地 su 并新增本体授权引导；LSPosed 修复、电源与 WiFi 说明同步更新。"
 }
