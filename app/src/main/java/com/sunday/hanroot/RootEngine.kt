@@ -847,14 +847,37 @@ object RootEngine {
     }
 
     /**
-     * 临时 Root 成功后的收尾：
-     * 1) 删除 /metadata/watchdog/mitigation_count.txt，避免 rescue-party 计数让后续软重启变成完整重启；
-     * 2) 参考 tools.sh 的 fix-network：重载 SELinux 策略后开关一次飞行模式，修复越狱后无网络。
+     * 临时 Root 成功后的收尾：删除 /metadata/watchdog/mitigation_count.txt，
+     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失）。
      * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
      */
-    fun postRootFix(): Result<String> = runCatching {
+    fun postRootCleanup(): Result<String> = runCatching {
         val script = """
             rm -f $WATCHDOG_MITIGATION 2>/dev/null
+            if [ -e $WATCHDOG_MITIGATION ]; then
+                echo "WATCHDOG_STILL_EXISTS"
+            else
+                echo "WATCHDOG_CLEARED"
+            fi
+        """.trimIndent()
+        val primary = runCatching { rootExec(script, 10_000) }.getOrNull()
+        val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
+        if (primaryOut.contains("WATCHDOG_CLEARED")) return@runCatching primaryOut
+        val viaSu = runCatching { execSu(script, 10_000) }.getOrNull()
+        val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
+        listOf(primaryOut, suOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
+            throw IllegalStateException("清理看门狗计数无输出")
+        }
+    }
+
+    /**
+     * 修复软重启后的无网络：参考 tools.sh 的 fix-network。
+     * 重载 SELinux 策略（busybox load_policy → load_policy → /system/bin/load_policy），
+     * 成功后开关一次飞行模式让 connectivity 重新拉起网络。
+     * 软重启后本地 su 可用，优先走 execSu；失败再退回 14444 root socket。
+     */
+    fun fixNetwork(): Result<String> = runCatching {
+        val script = """
             KSU_BB=/data/adb/ksu/bin/busybox
             OK=0
             if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
@@ -872,23 +895,14 @@ object RootEngine {
             else
                 echo "NETWORK_FIX_FAIL"
             fi
-            if [ -e $WATCHDOG_MITIGATION ]; then
-                echo "WATCHDOG_STILL_EXISTS"
-            else
-                echo "WATCHDOG_CLEARED"
-            fi
         """.trimIndent()
-        val primary = runCatching { rootExec(script, 15_000) }.getOrNull()
-        val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        if (primaryOut.contains("NETWORK_FIX_OK") && primaryOut.contains("WATCHDOG_CLEARED")) {
-            return@runCatching primaryOut
-        }
-        // root socket 是 ueventd 上下文，个别 SELinux 策略下 load_policy 可能被拒；
-        // 再用 HAN Root 的本地 su 兜底一次（未授权时会失败，不影响主流程）。
         val viaSu = runCatching { execSu(script, 15_000) }.getOrNull()
         val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        listOf(primaryOut, suOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
-            throw IllegalStateException("后处理无输出")
+        if (suOut.contains("NETWORK_FIX_OK")) return@runCatching suOut
+        val primary = runCatching { rootExec(script, 15_000) }.getOrNull()
+        val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
+        listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
+            throw IllegalStateException("修复网络无输出")
         }
     }
 
