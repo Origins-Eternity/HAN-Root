@@ -1813,6 +1813,10 @@ class MainActivity : AppCompatActivity() {
 
                 step = 7
                 setPhase(6)
+                appendLog("[7/7] 收尾：清理看门狗计数并修复网络")
+                RootEngine.postRootFix()
+                    .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
+                    .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
                 markRootDone()
                 appendLog("[7/7] 完成，请到 SukiSU Nova 授权 Shell")
                 appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")

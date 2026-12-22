@@ -46,6 +46,8 @@ object RootEngine {
     private const val KSU_KO = "$DEV/ksu-magic5-35257-uapi6.ko"
     private const val KSU_FINAL = "$DEV/ksu_final.ko"
     private const val KS = "$DEV/ks_live.txt"
+    /** rescue-party-observer 的异常启动计数；软重启前删掉可避免软重启被抬成完整重启。 */
+    private const val WATCHDOG_MITIGATION = "/metadata/watchdog/mitigation_count.txt"
 
     /** 设备是否满足 Shizuku 执行条件 */
     fun shizukuAvailable(): Boolean = try {
@@ -114,6 +116,10 @@ object RootEngine {
         if (!probeText.contains("uid=0(root)")) {
             throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
+
+        // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
+        // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
+        runCatching { execSu("rm -f $WATCHDOG_MITIGATION", 5_000) }
 
         // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
         // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
@@ -838,6 +844,52 @@ object RootEngine {
             "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
             4 * 60 * 1000L, 20_000L, fatalOnMiss = true
         )
+    }
+
+    /**
+     * 临时 Root 成功后的收尾：
+     * 1) 删除 /metadata/watchdog/mitigation_count.txt，避免 rescue-party 计数让后续软重启变成完整重启；
+     * 2) 参考 tools.sh 的 fix-network：重载 SELinux 策略后开关一次飞行模式，修复越狱后无网络。
+     * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
+     */
+    fun postRootFix(): Result<String> = runCatching {
+        val script = """
+            rm -f $WATCHDOG_MITIGATION 2>/dev/null
+            KSU_BB=/data/adb/ksu/bin/busybox
+            OK=0
+            if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
+                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+            elif command -v load_policy >/dev/null 2>&1; then
+                load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+            else
+                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && OK=1
+            fi
+            if [ "${'$'}OK" = "1" ]; then
+                cmd connectivity airplane-mode enable 2>/dev/null
+                sleep 1
+                cmd connectivity airplane-mode disable 2>/dev/null
+                echo "NETWORK_FIX_OK"
+            else
+                echo "NETWORK_FIX_FAIL"
+            fi
+            if [ -e $WATCHDOG_MITIGATION ]; then
+                echo "WATCHDOG_STILL_EXISTS"
+            else
+                echo "WATCHDOG_CLEARED"
+            fi
+        """.trimIndent()
+        val primary = runCatching { rootExec(script, 15_000) }.getOrNull()
+        val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
+        if (primaryOut.contains("NETWORK_FIX_OK") && primaryOut.contains("WATCHDOG_CLEARED")) {
+            return@runCatching primaryOut
+        }
+        // root socket 是 ueventd 上下文，个别 SELinux 策略下 load_policy 可能被拒；
+        // 再用 HAN Root 的本地 su 兜底一次（未授权时会失败，不影响主流程）。
+        val viaSu = runCatching { execSu(script, 15_000) }.getOrNull()
+        val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
+        listOf(primaryOut, suOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
+            throw IllegalStateException("后处理无输出")
+        }
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
