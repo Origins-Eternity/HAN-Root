@@ -873,7 +873,8 @@ object RootEngine {
     /**
      * 修复软重启后的无网络：参考 tools.sh 的 fix-network。
      * load_policy 在部分机型（本机 toybox）会返回 EINVAL，所以它只作为可选项，不再阻塞后续步骤；
-     * 真正执行的是开关一次飞行模式 + 重新拉起 WiFi/数据，最后检查默认路由是否恢复。
+     * 真正执行的是开关一次飞行模式 + 重新拉起 WiFi/数据，最后用 ping/默认网络确认是否恢复
+     * （部分机型上 toybox 的 `ip route` 输出为空，不能作为判断依据）。
      * 软重启后本地 su 可用，优先走 execSu；失败再退回 14444 root socket。
      */
     fun fixNetwork(): Result<String> = runCatching {
@@ -894,8 +895,21 @@ object RootEngine {
             fi
             # 飞行模式会切断 WiFi/ADB；放到 setsid 子进程里执行，避免当前 su 会话被一起带走。
             (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1 & sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 1; svc wifi enable >/dev/null 2>&1; svc data enable >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
-            sleep 5
-            if ip route show default 2>/dev/null | grep -q .; then
+            sleep 4
+            OK=0
+            i=0
+            while [ "${'$'}i" -lt 4 ]; do
+                if ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1; then
+                    OK=1
+                    break
+                fi
+                i=$((i+1))
+                sleep 1
+            done
+            if [ "${'$'}OK" = "0" ] && dumpsys connectivity 2>/dev/null | grep -q "Active default network: [0-9]"; then
+                OK=1
+            fi
+            if [ "${'$'}OK" = "1" ]; then
                 echo "NETWORK_FIX_OK"
             else
                 echo "NETWORK_FIX_NO_ROUTE"
