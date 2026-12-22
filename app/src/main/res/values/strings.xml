@@ -163,6 +163,12 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <!-- 设置行项 -->
     <string name="row_theme_value_current">%1$s</string>
     <string name="row_check_update">检查更新</string>
+    <string name="row_fix_network">修复网络</string>
+    <string name="row_fix_network_hint">手动</string>
+    <string name="network_fix_running">正在修复网络…</string>
+    <string name="network_fix_done">网络修复已执行</string>
+    <string name="network_fix_failed">网络修复失败：%1$s</string>
+    <string name="network_fix_need_root">请先获取 Root</string>
     <string name="update_checking">检查更新中…</string>
     <string name="update_latest_title">已是最新版本</string>
     <string name="update_latest_message">当前版本 v%1$s 已是最新。</string>

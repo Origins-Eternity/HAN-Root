@@ -10,8 +10,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -99,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowAbout: View
     private lateinit var rowGithub: View
     private lateinit var rowCheckUpdate: View
+    private lateinit var rowFixNetwork: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
@@ -227,6 +226,7 @@ class MainActivity : AppCompatActivity() {
         rowAbout = findViewById(R.id.rowAbout)
         rowGithub = findViewById(R.id.rowGithub)
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
+        rowFixNetwork = findViewById(R.id.rowFixNetwork)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowThemeValue = findViewById(R.id.rowThemeValue)
@@ -361,6 +361,7 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
+        rowFixNetwork.setOnClickListener { runNetworkFixManual() }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
@@ -1112,26 +1113,27 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
-    private fun hasActiveNetwork(): Boolean = runCatching {
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return@runCatching true
-        val network = cm.activeNetwork ?: return@runCatching false
-        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }.getOrDefault(true)
-
-    /**
-     * 软重启后网络异常才修：只在已 Root、当前无可用网络、且本 boot_id 还没修过时执行。
-     * 不在 Root 成功当下修网络，因为网络问题发生在软重启/zygote 重启之后。
-     */
-    private fun maybeFixNetworkAfterSoftReboot(bootId: String?) {
-        if (bootId == null || hasActiveNetwork()) return
-        if (prefs.getString("net_fix_boot", null) == bootId) return
-        prefs.edit().putString("net_fix_boot", bootId).apply()
-        appendLog("检测到无网络，执行 Root 网络修复…")
-        RootEngine.fixNetwork()
-            .onSuccess { out -> out.lineSequence().forEach { appendLog("网络修复: $it") } }
-            .onFailure { e -> appendLog("网络修复失败: ${e.message}") }
+    /** 设置页手动修复网络：只在用户点击时执行，不在启动/软重启后自动运行。 */
+    private fun runNetworkFixManual() {
+        if (!rootDone) {
+            toast(getString(R.string.network_fix_need_root))
+            return
+        }
+        toast(getString(R.string.network_fix_running))
+        appendLog("手动修复网络开始")
+        thread {
+            RootEngine.fixNetwork()
+                .onSuccess { out ->
+                    out.lineSequence().forEach { appendLog("网络修复: $it") }
+                    runOnUiThread { toast(getString(R.string.network_fix_done)) }
+                }
+                .onFailure { e ->
+                    appendLog("网络修复失败: ${e.message}")
+                    runOnUiThread {
+                        toast(getString(R.string.network_fix_failed, e.message ?: ""))
+                    }
+                }
+        }
     }
 
     /** 进入页面时检测实际 root 状态，软重启后据此恢复完成态 */
@@ -1151,8 +1153,6 @@ class MainActivity : AppCompatActivity() {
                 // 【2026-12-20】成功后清掉本开机周期的失败锁，避免残留标记
                 prefs.edit().putBoolean("flow_failed", false).apply()
                 markRootDone()
-                // 软重启后网络可能坏掉：App 重新打开且检测不到可用网络时自动修一次（同一 boot_id 只修一次）。
-                maybeFixNetworkAfterSoftReboot(bootId)
                 runOnUiThread {
                     if (!busy) showRootedState()
                 }
