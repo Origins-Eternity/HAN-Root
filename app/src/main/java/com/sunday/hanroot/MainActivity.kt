@@ -718,10 +718,13 @@ class MainActivity : AppCompatActivity() {
     private val rootManagerPackages = arrayOf(
         "com.sukisu.nova",
         "com.sukisu.ultra",
+        "com.sukisu.bakasu",
+        "com.bakasu.manager",
+        "com.resukisu.manager",
         "me.weishu.kernelsu",
         "me.weishu.kernelsu.nova",
-        "com.sukisu.bakasu",
-        "com.bakasu.manager"
+        "me.weishu.kernelsu.next",
+        "com.rifsxd.ksunext"
     )
 
     /** 打开 KernelSU / SukiSU 管理器，让用户给 HAN Root 本体授权 Root。 */
@@ -744,12 +747,24 @@ class MainActivity : AppCompatActivity() {
      * 字段偏移不变，只改上报值不会引起结构体错位。
      */
     private fun detectManagerUapi(): Int {
+        val found = LinkedHashMap<String, android.content.pm.PackageInfo>()
         for (pkg in rootManagerPackages) {
-            val pi = try {
-                packageManager.getPackageInfo(pkg, 0)
-            } catch (_: Exception) {
-                continue
-            }
+            val pi = runCatching { packageManager.getPackageInfo(pkg, 0) }.getOrNull() ?: continue
+            found[pi.packageName] = pi
+        }
+        // 分支包名可能不在白名单内（KSU-Next / ReSukiSU 等），兜底按包名关键字扫描。
+        // 依赖 Manifest 的 QUERY_ALL_PACKAGES，否则 Android 11+ 看不到其它应用。
+        if (found.isEmpty()) {
+            val matched = runCatching {
+                packageManager.getInstalledPackages(0).filter { pi ->
+                    val p = pi.packageName.lowercase(Locale.ROOT)
+                    p.contains("kernelsu") || p.contains("sukisu") || p.contains("bakasu") ||
+                            p.contains("resukisu") || p.contains("ksunext") || p.contains(".ksu")
+                }
+            }.getOrDefault(emptyList())
+            matched.forEach { found[it.packageName] = it }
+        }
+        for ((pkg, pi) in found) {
             val name = pi.versionName.orEmpty()
             val code = if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
             val uapi = managerUapiFrom(pkg, name, code)
@@ -762,17 +777,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
         val n = name.lowercase(Locale.ROOT)
+        val p = pkg.lowercase(Locale.ROOT)
+        val ver = Regex("(\\d+)\\.(\\d+)\\.(\\d+)").find(n)?.destructured?.let { (a, b, c) ->
+            Triple(a.toInt(), b.toInt(), c.toInt())
+        }
         return when {
             n.contains("uapi7") || n.contains("3.3.2") || n.contains("4.3") ||
                     (code in 33200..33999) || (code in 43000..43999) -> 7
             n.contains("uapi6") || n.contains("-6") ||
-                    (n.contains("3.0.0") && pkg.startsWith("com.sukisu")) ||
+                    (n.contains("3.0.0") && p.contains("sukisu")) ||
                     (code in 35000..35999) -> 6
             n.contains("uapi5") || n.contains("3.3.1") || (code in 33100..33199) -> 5
             n.contains("uapi4") || n.contains("4.2.0") || (code in 42000..42999) -> 4
             n.contains("3.3.0") || (code in 33000..33099) -> 2
-            pkg == "com.sukisu.nova" || pkg == "com.sukisu.ultra" -> 6
-            pkg == "me.weishu.kernelsu" -> 2
+            // 未在版本名里写 UAPI 的分支：KSU-Next 3.4.x 走 7，SukiSU 3.0.x 走 6，
+            // BakaSU/ReSukiSU 4.2.x 走 4；老 KernelSU 无版本名时按历史默认 2。
+            ver != null && ver.first == 3 && ver.second == 4 -> 7
+            ver != null && ver.first == 4 && ver.second >= 2 -> 4
+            p.contains("ksunext") -> 7
+            p.contains("bakasu") || p.contains("resukisu") -> 4
+            p.contains("sukisu") -> 6
+            p.contains("kernelsu") -> 2
             else -> 6
         }
     }

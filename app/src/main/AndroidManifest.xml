@@ -3,8 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 11+ 包可见性：管理器分支包名各不相同，仅靠 <queries> 会漏，
+         这里声明 QUERY_ALL_PACKAGES 以便自动识别 KernelSU/SukiSU/BakaSU/KSU-Next 等分支。 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
-    <!-- Android 11+ 包可见性：允许发现并拉起 Shizuku / KernelSU / SukiSU 管理器 -->
+    <!-- Android 11+ 包可见性：允许发现并拉起 Shizuku / KernelSU / SukiSU / BakaSU 管理器 -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -12,8 +15,13 @@
         </intent>
         <package android:name="com.sukisu.nova" />
         <package android:name="com.sukisu.ultra" />
+        <package android:name="com.sukisu.bakasu" />
+        <package android:name="com.bakasu.manager" />
+        <package android:name="com.resukisu.manager" />
         <package android:name="me.weishu.kernelsu" />
         <package android:name="me.weishu.kernelsu.nova" />
+        <package android:name="me.weishu.kernelsu.next" />
+        <package android:name="com.rifsxd.ksunext" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="moe.shizuku.manager" />
     </queries>
