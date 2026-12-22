@@ -97,7 +97,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowAbout: View
     private lateinit var rowGithub: View
     private lateinit var rowCheckUpdate: View
-    private lateinit var rowFixNetwork: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
@@ -226,7 +225,6 @@ class MainActivity : AppCompatActivity() {
         rowAbout = findViewById(R.id.rowAbout)
         rowGithub = findViewById(R.id.rowGithub)
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
-        rowFixNetwork = findViewById(R.id.rowFixNetwork)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowThemeValue = findViewById(R.id.rowThemeValue)
@@ -361,7 +359,6 @@ class MainActivity : AppCompatActivity() {
         rowGithub.setOnClickListener { openGithub() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
-        rowFixNetwork.setOnClickListener { runNetworkFixManual() }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
         switchAutoUpdate.onCheckedChangeListener = CapsuleSwitch.OnCheckedChangeListener { checked ->
             prefs.edit().putBoolean("auto_update", checked).apply()
@@ -771,38 +768,41 @@ class MainActivity : AppCompatActivity() {
             appendLog("MANAGER $pkg version=$name code=$code -> UAPI$uapi")
             return uapi
         }
-        appendLog("MANAGER 未检测到已知管理器，沿用内置 UAPI6")
-        return 6
+        appendLog("MANAGER 未检测到已知管理器，沿用 UAPI7")
+        return 7
     }
 
     private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
         val n = name.lowercase(Locale.ROOT)
         val p = pkg.lowercase(Locale.ROOT)
-        // BakaSU/ReSukiSU 虽然版本名还是 4.2.0-rc3，但当前管理器 UAPI 已是 7
-        // （源码 uapi/supercall.h: KERNEL_SU_UAPI_VERSION = 7；截图里内核驱动 (35257/6)
-        // 是旧 ko 的上报值，不是管理器要求值）。不能按 4.2.0 误判成 UAPI4。
         val isBaka = p.contains("bakasu") || p.contains("resukisu")
+        val isSuki = p.contains("sukisu") && !isBaka
+        val isKsu = p.contains("kernelsu") && !isSuki && !isBaka
         val ver = Regex("(\\d+)\\.(\\d+)\\.(\\d+)").find(n)?.destructured?.let { (a, b, c) ->
             Triple(a.toInt(), b.toInt(), c.toInt())
         }
         return when {
-            n.contains("uapi7") || n.contains("3.3.2") || n.contains("4.3") ||
-                    (code in 33200..33999) || (code in 43000..43999) -> 7
-            n.contains("uapi6") || n.contains("-6") ||
-                    (n.contains("3.0.0") && p.contains("sukisu")) ||
-                    (code in 35000..35999) -> 6
-            n.contains("uapi5") || n.contains("3.3.1") || (code in 33100..33199) -> 5
-            n.contains("uapi4") || (n.contains("4.2.0") && !isBaka) ||
-                    (code in 42000..42999 && !isBaka) -> 4
-            n.contains("3.3.0") || (code in 33000..33099) -> 2
-            // 未在版本名里写 UAPI 的分支：KSU-Next 3.4.x 走 7，SukiSU 3.0.x 走 6，
-            // BakaSU/ReSukiSU 当前走 7；老 KernelSU 无版本名时按历史默认 2。
-            ver != null && ver.first == 3 && ver.second == 4 -> 7
-            ver != null && ver.first == 4 && ver.second >= 2 && !isBaka -> 4
+            // 版本名里显式写 uapiN 的，最高优先级
+            n.contains("uapi7") -> 7
+            n.contains("uapi6") -> 6
+            n.contains("uapi5") -> 5
+            n.contains("uapi4") -> 4
+            // 截图实锤：BakaSU/ReSukiSU 当前 UAPI7；SukiSU Nova/Ultra 3.0.0-r1 是 UAPI7
+            // （管理器版本行显示 35189-7，内核驱动 35257-6 是旧 ko 的上报值）
             isBaka || p.contains("ksunext") -> 7
-            p.contains("sukisu") -> 6
+            isSuki && ver != null && ver.first == 3 && ver.second == 0 -> 7
+            // KernelSU 官方：3.3.2+ 是 UAPI7；3.3.1 是 UAPI6（截图 32735-6）
+            isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third >= 2 -> 7
+            isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third == 1 -> 6
+            isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third == 0 -> 5
+            code in 33200..33999 -> 7
+            code in 32730..32799 -> 6
+            code in 35000..35999 || code in 43000..43999 -> 7
+            n.contains("4.3") || n.contains("3.4") -> 7
+            n.contains("4.2.0") -> 4
             p.contains("kernelsu") -> 2
-            else -> 6
+            // 新分支管理器普遍是 UAPI7；未知分支按 7 处理比按 6 更容易匹配
+            else -> 7
         }
     }
 
@@ -1140,29 +1140,6 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("lsp_done", true)
             .putString("lsp_done_boot", RootEngine.bootId())
             .apply()
-    }
-
-    /** 设置页手动修复网络：只在用户点击时执行，不在启动/软重启后自动运行。 */
-    private fun runNetworkFixManual() {
-        if (!rootDone) {
-            toast(getString(R.string.network_fix_need_root))
-            return
-        }
-        toast(getString(R.string.network_fix_running))
-        appendLog("手动修复网络开始")
-        thread {
-            RootEngine.fixNetwork()
-                .onSuccess { out ->
-                    out.lineSequence().forEach { appendLog("网络修复: $it") }
-                    runOnUiThread { toast(getString(R.string.network_fix_done)) }
-                }
-                .onFailure { e ->
-                    appendLog("网络修复失败: ${e.message}")
-                    runOnUiThread {
-                        toast(getString(R.string.network_fix_failed, e.message ?: ""))
-                    }
-                }
-        }
     }
 
     /** 进入页面时检测实际 root 状态，软重启后据此恢复完成态 */

@@ -870,61 +870,6 @@ object RootEngine {
         }
     }
 
-    /**
-     * 修复软重启后的无网络：参考 tools.sh 的 fix-network。
-     * load_policy 在部分机型（本机 toybox）会返回 EINVAL，所以它只作为可选项，不再阻塞后续步骤；
-     * 真正执行的是开关一次飞行模式 + 重新拉起 WiFi/数据，最后用 ping/默认网络确认是否恢复
-     * （部分机型上 toybox 的 `ip route` 输出为空，不能作为判断依据）。
-     * 软重启后本地 su 可用，优先走 execSu；失败再退回 14444 root socket。
-     */
-    fun fixNetwork(): Result<String> = runCatching {
-        val script = """
-            KSU_BB=/data/adb/ksu/bin/busybox
-            POLICY=0
-            if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
-                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            elif command -v load_policy >/dev/null 2>&1; then
-                load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            else
-                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            fi
-            if [ "${'$'}POLICY" = "1" ]; then
-                echo "NETWORK_FIX_POLICY_OK"
-            else
-                echo "NETWORK_FIX_POLICY_SKIP"
-            fi
-            # 飞行模式会切断 WiFi/ADB；放到 setsid 子进程里执行，避免当前 su 会话被一起带走。
-            (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1 & sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 1; svc wifi enable >/dev/null 2>&1; svc data enable >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
-            sleep 4
-            OK=0
-            i=0
-            while [ "${'$'}i" -lt 4 ]; do
-                if ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1; then
-                    OK=1
-                    break
-                fi
-                i=$((i+1))
-                sleep 1
-            done
-            if [ "${'$'}OK" = "0" ] && dumpsys connectivity 2>/dev/null | grep -q "Active default network: [0-9]"; then
-                OK=1
-            fi
-            if [ "${'$'}OK" = "1" ]; then
-                echo "NETWORK_FIX_OK"
-            else
-                echo "NETWORK_FIX_NO_ROUTE"
-            fi
-        """.trimIndent()
-        val viaSu = runCatching { execSu(script, 20_000) }.getOrNull()
-        val suOut = viaSu?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        if (suOut.contains("NETWORK_FIX_OK") || suOut.contains("NETWORK_FIX_NO_ROUTE")) return@runCatching suOut
-        val primary = runCatching { rootExec(script, 20_000) }.getOrNull()
-        val primaryOut = primary?.let { (it.stdout + "\n" + it.stderr).trim() }.orEmpty()
-        listOf(suOut, primaryOut).filter { it.isNotBlank() }.joinToString("\n").ifBlank {
-            throw IllegalStateException("修复网络无输出")
-        }
-    }
-
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
     fun dumpKallsyms(): Result<String> = runCatching {
         val rc = rootExec("echo 0 > /proc/sys/kernel/kptr_restrict; cat /proc/kallsyms > $KS; chmod 666 $KS")
