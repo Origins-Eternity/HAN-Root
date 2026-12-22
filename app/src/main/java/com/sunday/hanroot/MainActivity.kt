@@ -791,7 +791,11 @@ class MainActivity : AppCompatActivity() {
             // （管理器版本行显示 35189-7，内核驱动 35257-6 是旧 ko 的上报值）
             isBaka || p.contains("ksunext") -> 7
             isSuki && ver != null && ver.first == 3 && ver.second == 0 -> 7
-            // KernelSU 官方：3.3.2+ 是 UAPI7；3.3.1 是 UAPI6（截图 32735-6）
+            // KernelSU 官方同版本名不同构建的 UAPI 也不同，必须按 versionCode 分段：
+            // 32680(3.3.1)→5、32735(3.3.1-55)→6、32767(3.3.2)→7（均有截图实锤）
+            isKsu && code >= 32767 -> 7
+            isKsu && code >= 32700 -> 6
+            isKsu && code >= 32680 -> 5
             isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third >= 2 -> 7
             isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third == 1 -> 6
             isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third == 0 -> 5
