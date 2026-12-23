@@ -113,6 +113,10 @@ object RootEngine {
         val r = runCatching { execSu(script, 8_000) }.getOrNull() ?: return true
         val out = (r.stdout + r.stderr).trim()
         logSink?.invoke("WIFI_BEFORE_RESTART: $out")
+        // 只有真正读到两项检测结果才算有效判定；su 不可用 / 脚本没跑起来（如 exit=127
+        // su: inaccessible or not found）时按「无法判断」放行，绝不误弹「WiFi 未开启」。
+        // 此时真正的软重启会因无 su 通道失败并给出 Root 授权引导，才是正确的提示。
+        if (!out.contains("WIFI_ON=") || !out.contains("WIFI_DRV=")) return true
         return out.contains("WIFI_ON=1") && out.contains("WIFI_DRV=ok")
     }
 
