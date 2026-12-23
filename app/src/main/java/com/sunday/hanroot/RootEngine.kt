@@ -978,7 +978,14 @@ object RootEngine {
         listOf(r.stdout, r.stderr).filter { it.isNotBlank() }.joinToString("\n")
     }
 
-    /** 加载 ko：关 panic、后台 insmod */
+    /**
+     * 加载 ko：关 panic、后台 insmod，并轮询确认模块进入 Live（而非卡在 Loading）。
+     * 【坑 2026-12-23】AMM-AN00 实机出现 insmod 后 /proc/modules 停在 `Loading (OE+)`、
+     * ko 未 Live → ksud 未完成安装、管理器显示「未安装」、su 全程 inaccessible。
+     * 故这里最多轮询 12 秒等 Live；超时仍非 Live 时自动 dump insmod.out 与 dmesg 到日志，
+     * 便于定位是 ksud 路径还是内核态残留问题。非 Live 不抛异常（提权已成功，避免误锁
+     * flow_failed），但日志会明确标出 KO_NOT_LIVE 与诊断内容。
+     */
     fun loadKo(): Result<String> = runCatching {
         val cmd = """
             echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null
@@ -988,9 +995,22 @@ object RootEngine {
             (setsid insmod $KSU_FINAL > $DEV/insmod.out 2>&1 &)
         """.trimIndent()
         val r = rootExec(cmd)
-        Thread.sleep(4000)
-        val mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
+        var mod = ""
+        for (i in 0 until 12) {
+            Thread.sleep(1000)
+            mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
+            if (mod.contains("kernelsu") && mod.contains("Live")) break
+        }
         if (!mod.contains("kernelsu")) throw IllegalStateException("insmod 失败: ${r.stderr}")
+        if (!mod.contains("Live")) {
+            val insmodOut = rootExec("cat $DEV/insmod.out 2>/dev/null").stdout.trim()
+            val dmesg = rootExec("dmesg 2>/dev/null | grep -iE \"kernelsu|ksu|insmod\" | tail -30").stdout.trim()
+            return@runCatching buildString {
+                append(mod).append('\n').append("KO_NOT_LIVE (模块停在 Loading，请完整重启后重试或附此诊断)")
+                if (insmodOut.isNotBlank()) append('\n').append("INSMOD_OUT: ").append(insmodOut)
+                if (dmesg.isNotBlank()) append('\n').append("DMESG: ").append(dmesg)
+            }.trim()
+        }
         mod
     }
 

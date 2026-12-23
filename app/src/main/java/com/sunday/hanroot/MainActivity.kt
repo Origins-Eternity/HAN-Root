@@ -1891,7 +1891,7 @@ class MainActivity : AppCompatActivity() {
                 setPhase(5)
                 appendLog("[6/7] 加载 KernelSU 模块")
                 val loaded = RootEngine.loadKo().getOrThrow().trim()
-                appendLog("[6/7] OK ${firstNonBlank(loaded)}")
+                loaded.lineSequence().filter { it.isNotBlank() }.forEach { appendLog("[6/7] $it") }
 
                 step = 7
                 setPhase(6)
