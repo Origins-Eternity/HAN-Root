@@ -181,8 +181,11 @@ object RootEngine {
      * WiFi 打不开（由 softReboot() 前置保护从源头避免）；②WiFi 能关联、能拿到 IP，但数据不通
      * ——根因是 KernelSU late-load 重建 SELinux 策略后丢失 Honor HKIP 的 secmark/netif 映射，
      * netd 的网络包被标 unlabeled、send() 被拒（与 TimerRoot patch_permissive 同一类问题）。
-     * 本函数处理第二类：优先 load_policy 重载原生策略（保持 Enforcing）；若工具不可用则
-     * 保持 Permissive 让 unlabeled 包不被拒，再重建 framework 网络栈，最后 ping 验证真实连通。
+     * 本函数只校准 SELinux 策略：优先 load_policy 重载原生策略（保持 Enforcing）；若工具不可用
+     * 则保持 Permissive 让 unlabeled 包不被拒。
+     * 【严禁】绝不切飞行模式、绝不 svc wifi enable/disable、绝不 stop wpa_supplicant ——
+     * 真机实测这些操作会把 WifiController 打进 CMD_STA_START_FAILURE / cmd wifi status 一直
+     * disabled，WiFi 彻底打不开（历史第十五轮及 2026-12-23 实测）。只做温和的 cmd wifi reconnect。
      */
     fun fixWifiNoInternet(): Result<String> = runCatching {
         val script = """
@@ -208,9 +211,8 @@ object RootEngine {
                 setenforce 0 2>/dev/null
                 echo SELINUX_PERMISSIVE=${'$'}(getenforce 2>/dev/null)
             fi
-            # 2) 重建 framework 网络栈（飞行模式切后台 setsid，避免带走当前 su/adb 会话）
-            (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1; sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 1; svc wifi enable >/dev/null 2>&1; svc data enable >/dev/null 2>&1; sleep 1; cmd wifi reconnect >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
-            sleep 5
+            # 2) 仅温和重连，不切飞行模式、不动 WiFi 开关、不停 wpa_supplicant
+            cmd wifi reconnect >/dev/null 2>&1
             OK=0
             i=0
             while [ "${'$'}i" -lt 5 ]; do
@@ -222,7 +224,7 @@ object RootEngine {
             echo AFTER_PING=${'$'}([ "${'$'}OK" = "1" ] && echo OK || echo FAIL)
             echo WIFI_NOINTERNET_FIX_DONE
         """.trimIndent()
-        val r = runCatching { execSu(script, 30_000) }.getOrNull()
+        val r = runCatching { execSu(script, 20_000) }.getOrNull()
             ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         val out = (r.stdout + r.stderr).trim()
         if (execDenied(r)) throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")

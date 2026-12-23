@@ -194,7 +194,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
 
     <!-- Fix WiFi (connected but no internet) -->
     <string name="row_fix_wifi">Fix WiFi</string>
-    <string name="row_fix_wifi_summary">Rebuild network and align policy when connected but offline</string>
+    <string name="row_fix_wifi_summary">Align SELinux policy to restore data when connected but offline</string>
     <string name="wifi_fix_starting">Fixing WiFi network…</string>
     <string name="wifi_fix_ok">Network restored, internet is available</string>
     <string name="wifi_fix_no_driver">WiFi driver not loaded, please reboot fully first</string>
