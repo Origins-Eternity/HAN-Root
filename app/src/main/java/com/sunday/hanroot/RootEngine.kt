@@ -323,6 +323,11 @@ object RootEngine {
         return local ?: viaShizuku ?: throw IllegalStateException("无可用 Root 通道")
     }
 
+    /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
+     *  这类命令会打断 framework，回退到 Shizuku 远程进程会在 waitFor() 上永久卡死。 */
+    private fun execLocalSuOnly(cmd: String, timeoutMs: Int = 8_000): ExecResult =
+        execLocalRoot(cmd, timeoutMs)
+
     /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入）。
      *  必须以 lspctl 的 `System server: connected` 为准：socket 的 ueventd context 跑不了
      *  lspctl（报 "Android runtime environment is unavailable; use su instead of tsu"），
@@ -480,18 +485,29 @@ object RootEngine {
 
         // 5) daemon 起来后再软重启 zygote，让 liblspd.so 注入 system_server。
         //    内置 Zygisk 已关闭，实测此步不丢 ko。
-        val afterDaemon = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        val afterDaemon = execLocalSuOnly("$LSPCTL status 2>&1", timeoutMs = 8_000)
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
-        //    同样走 Shizuku su 通道；zygote 重启瞬间 socket/adb 会断，需容错。
-        runCatching { execSu("setprop ctl.restart zygote", timeoutMs = 5_000) }
+        //    【坑 2026-12-23】必须只走本地 su，绝不回退 Shizuku：zygote 重启瞬间 framework
+        //    会断，回退 Shizuku 远程进程会在 exec() 的 waitFor() 上永久卡死（修复后台线程
+        //    不返回、按钮一直禁用）。后台 setsid 下发让本地 su 立即返回，不被 zygote 重启
+        //    打断 pipe 导致 waitFor 超时。
+        runCatching {
+            execLocalSuOnly(
+                "setsid setprop ctl.restart zygote >/dev/null 2>&1 < /dev/null &",
+                timeoutMs = 5_000
+            )
+        }
 
-        // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）
+        // 6) 等待 zygote/system_server 重新起来后复检（重启期间连接会断，需容错）。
+        //    同样只走本地 su；单次命令超时/抛错只跳过该轮，不中断整轮等待。
         for (i in 0 until 60) {
             Thread.sleep(1000)
-            val st = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
-            val s = st.stdout + st.stderr
+            val s = runCatching {
+                val st = execLocalSuOnly("$LSPCTL status 2>&1", timeoutMs = 8_000)
+                st.stdout + st.stderr
+            }.getOrDefault("")
             if (s.contains("System server: connected", ignoreCase = true)) {
                 return@runCatching "OK"
             }
@@ -1045,25 +1061,23 @@ object RootEngine {
         val stdout = StringBuilder(); val stderr = StringBuilder()
         val t1 = Thread { BufferedReader(InputStreamReader(p.inputStream)).forEachLine { stdout.appendLine(it) } }
         val t2 = Thread { BufferedReader(InputStreamReader(p.errorStream)).forEachLine { stderr.appendLine(it) } }
+        t1.isDaemon = true; t2.isDaemon = true
         t1.start(); t2.start()
-        // Shizuku 的远程 Process 不支持 waitFor(timeout, unit)，会抛 "process hasn't exited"。
-        // 用标准 waitFor() + 守护线程做超时兜底。
-        val killer = Thread {
-            try {
-                Thread.sleep(timeoutMs.toLong())
-                try { p.destroy() } catch (_: Throwable) {}
-            } catch (_: InterruptedException) {
-            }
+        // Shizuku 的远程 Process 不支持 waitFor(timeout, unit)，会抛 "process hasn't exited"；
+        // 且主线程直接 waitFor() 在 framework/zygote 重启窗口可能永久阻塞（2026-12-23 LSP 修复卡死根因）。
+        // 用守护线程等待 + 主线程 join 带上限，超时强杀并返回，保证任何命令都有确定上界。
+        var code = -1
+        val waiter = Thread {
+            try { code = p.waitFor() } catch (_: Throwable) {}
         }
-        killer.isDaemon = true
-        killer.start()
-        val code = try {
-            p.waitFor()
-            p.exitValue()
-        } finally {
-            killer.interrupt()
+        waiter.isDaemon = true
+        waiter.start()
+        waiter.join(timeoutMs.toLong())
+        if (waiter.isAlive) {
+            try { p.destroyForcibly() } catch (_: Throwable) {}
+            waiter.join(1000)
         }
-        t1.join(2000); t2.join(2000)
+        t1.join(1000); t2.join(1000)
         val result = ExecResult(code, stdout.toString(), stderr.toString())
         if (log) logExec(cmd, result, "shizuku")
         return result
