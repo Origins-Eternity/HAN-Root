@@ -539,8 +539,17 @@ class MainActivity : AppCompatActivity() {
 
     /** 启动时加载最后一次日志；日志文件在应用外部目录，重启后仍保留。 */
     private fun loadLastLog() {
+        // 【2026-12-23】6/7 加载 ko 触发整机重启时流程不会走到 finalizeLogName，
+        // 日志文件停在 "-RUNNING.txt"。旧逻辑把它过滤掉导致重启后「日志没了」。
+        // 这里把残留的 RUNNING 日志改名为「失败-异常中断」保留，并纳入最后一次日志选择。
+        logDir().listFiles { f ->
+            f.isFile && f.name.endsWith("-RUNNING.txt")
+        }?.forEach { f ->
+            val target = File(logDir(), f.name.removeSuffix("-RUNNING.txt") + "-失败-异常中断.txt")
+            if (!target.exists()) f.renameTo(target) else f.delete()
+        }
         val latest = logDir().listFiles { f ->
-            f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt")
+            f.isFile && f.name.endsWith(".txt")
         }?.maxByOrNull { it.lastModified() }
         if (latest == null) {
             newLogFile(RootEngine.deviceInfo().model)
@@ -1872,6 +1881,11 @@ class MainActivity : AppCompatActivity() {
                     updateRaceProgress(line)
                 }).getOrThrow()
                 appendLog("[3/7] OK PWN_SUCCESS")
+                // 上次若在 6/7 加载 ko 时整机重启，这里从 pstore/ramoops 取回崩溃关键行
+                runCatching { RootEngine.dumpLastCrash() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { crash ->
+                    appendLog("[crash] 上次开机内核崩溃现场：")
+                    crash.lineSequence().forEach { appendLog("[crash] $it") }
+                }
 
                 step = 4
                 setPhase(3)

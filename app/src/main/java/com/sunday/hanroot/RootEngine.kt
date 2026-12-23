@@ -970,6 +970,17 @@ object RootEngine {
     }
 
     /**
+     * 读取上次开机的内核崩溃现场（pstore/ramoops 或 last_kmsg）。
+     * 【2026-12-23】6/7 加载 ko 若触发内核 panic 会整机重启，重启后 dmesg 已清空；
+     * ramoops 里的 console-ramoops 保留上一次 panic/oops 的关键行，提权成功后可读。
+     */
+    fun dumpLastCrash(): String {
+        val cmd = "for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* /proc/last_kmsg; do " +
+            "[ -r \"\$f\" ] && { echo \"=== \$f ===\"; grep -iE 'panic|Oops|BUG|kernelsu|Unable to handle|pc :|Call trace|Internal error' \"\$f\" | tail -40; }; done 2>/dev/null"
+        return rootExec(cmd).stdout.trim()
+    }
+
+    /**
      * 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件）。
      * uapi 取当前已安装管理器的 UAPI 版本（4/5/6/7），让 ko 的 get_info 上报值和管理器一致，
      * 避免 3.3.2 报“请更新内核”、3.3.1 报“需要更新管理器”这类 UAPI 不匹配。
