@@ -689,6 +689,13 @@ object RootEngine {
                 !terminal.contains("STAGEA_INVALID")) return
             val combos = execSafe("grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6").trim()
             val gates = execSafe("grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8").trim()
+            // 全绿前置门限（usable_gate=1）与紧邻的 RACEPOST 配对：RACEGATE 后跟
+            // RACETIME/RACELANE/（偶发 quarantine）/RACEPOST，用 -A5 取全再过滤，
+            // 直接看到 pooo/rmem/bl/rme/root 的真实值，定位 post-gate 清零卡在哪一项。
+            val gatePost = execSafe(
+                "grep -a -A5 'RACEGATE .*ooo=1 vd=1 ps=1 pi=1 conn=1 lbv=1' $DEV/pwn_auto.log | " +
+                "grep -aE 'RACEGATE|RACEPOST' | head -n 12"
+            ).trim()
             val stageA = execSafe(
                 "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 12"
             ).trim()
@@ -706,6 +713,7 @@ object RootEngine {
             if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
             if (stageA.isNotEmpty()) onProgress("Stage A 采样:\n$stageA")
             if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
+            if (gatePost.isNotEmpty()) onProgress("全绿门限配对:\n$gatePost")
             if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
             if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
         }
