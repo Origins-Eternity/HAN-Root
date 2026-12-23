@@ -67,6 +67,8 @@
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
     <string name="power_action_failed">操作失败</string>
+    <string name="wifi_risk_title">WiFi 未开启</string>
+    <string name="wifi_risk_message">当前 WiFi 未开启或驱动未就绪，软重启后可能无法再打开 WiFi，需完整重启恢复。仍要继续吗？</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>
     <string name="risk_message">此操作会临时加载 KernelSU，可能导致系统不稳定或数据丢失。请确认已备份数据，并仅在本人设备上使用。</string>

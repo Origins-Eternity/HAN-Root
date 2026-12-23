@@ -98,6 +98,25 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /**
+     * 检测软重启前 WiFi 是否就绪（开关开 + 驱动 ok），只读不改系统。
+     * 【坑 2026-12-23】真机实测规律：软重启前 WiFi 关着 / 未连接（driver=unloaded、
+     * cnss/mhi 已 shutdown）→ 软重启只重启 userspace、内核状态机停在半 teardown，
+     * 之后重开 WiFi 会 -110 超时死锁，需完整重启恢复；反之 WiFi 就绪 → 软重启后正常。
+     * 本函数只返回检测结果供 UI 弹窗提示，【绝不】阻止重启、也绝不 svc wifi enable：
+     * 用户执意继续时不阻拦。检测失败时返回 true（不拦），交由 UI 决定是否提示。
+     */
+    fun isWifiSafeBeforeSoftRestart(): Boolean {
+        val script = """
+            echo WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+            echo WIFI_DRV=${'$'}(getprop wlan.driver.status 2>/dev/null)
+        """.trimIndent()
+        val r = runCatching { execSu(script, 8_000) }.getOrNull() ?: return true
+        val out = (r.stdout + r.stderr).trim()
+        logSink?.invoke("WIFI_BEFORE_RESTART: $out")
+        return out.contains("WIFI_ON=1") && out.contains("WIFI_DRV=ok")
+    }
+
+    /**
      * 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径。
      * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
      * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。

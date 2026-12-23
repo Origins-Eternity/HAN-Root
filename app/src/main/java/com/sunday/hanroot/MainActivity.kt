@@ -270,62 +270,67 @@ class MainActivity : AppCompatActivity() {
         }
         btnFixLsposed.setOnClickListener {
             if (busy || !rootDone) return@setOnClickListener
-            // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
-            btnFixLsposed.isEnabled = false
-            thread {
-                // 必须先确认 HAN Root 本体在 KernelSU 授权名单里；仅 Shell/Shizuku 有 root 不算。
-                if (!RootEngine.isRootedViaSu()) {
-                    runOnUiThread {
-                        btnFixLsposed.isEnabled = true
-                        showConfirmDialog(
-                            getString(R.string.root_auth_needed_title),
-                            getString(R.string.root_auth_needed_message)
-                        ) { openRootManager() }
-                    }
-                    return@thread
-                }
-                acquireWakeLock()
-                var fixResult: Result<String>? = null
-                try {
-                    runOnUiThread {
-                        toast(getString(R.string.lsposed_fixing))
-                    }
-                    fixResult = RootEngine.fixLsposed()
-                } finally {
-                    releaseWakeLock()
-                }
-                val result = fixResult ?: Result.failure(IllegalStateException("修复未完成"))
-                runOnUiThread {
-                    btnFixLsposed.isEnabled = true
-                    if (result.isSuccess) {
-                        val state = result.getOrNull()
-                        if (state == "NEED_SOFT_REBOOT") {
-                            // 安装模块后必须先软重启，让 ZygiskNext 重新注入；未注入时不允许继续修复。
-                            showConfirmDialog(
-                                getString(R.string.lsposed_need_soft_reboot_title),
-                                getString(R.string.lsposed_need_soft_reboot_message)
-                            ) {
-                                performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
-                            }
-                        } else if (state == "NEED_REBOOT") {
-                            // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
-                            toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
-                        } else {
-                            // 真实检测到 System server: connected 才算修复成功
-                            markLspDone()
-                            applyLsposedButtonState()
-                            toastAndLog(getString(R.string.lsposed_fix_ok))
-                        }
-                    } else {
-                        val msg = result.exceptionOrNull()?.message ?: ""
-                        appendLog("=== LSP REPAIR FAILED === $msg")
-                        if (msg.contains("Root 通道") || msg.contains("授权")) {
+            // 修复 LSP 会重启 zygote/userspace；WiFi 关着时先弹窗告知风险，用户执意继续不阻拦。
+            // 被拦截（取消）时不禁用按钮、不弹「正在修复…」一类 Toast。
+            warnWifiBeforeSoftRestart {
+                // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
+                btnFixLsposed.isEnabled = false
+                thread {
+                    // 必须先确认 HAN Root 本体在 KernelSU 授权名单里；仅 Shell/Shizuku 有 root 不算。
+                    if (!RootEngine.isRootedViaSu()) {
+                        runOnUiThread {
+                            btnFixLsposed.isEnabled = true
                             showConfirmDialog(
                                 getString(R.string.root_auth_needed_title),
                                 getString(R.string.root_auth_needed_message)
                             ) { openRootManager() }
+                        }
+                        return@thread
+                    }
+                    acquireWakeLock()
+                    var fixResult: Result<String>? = null
+                    try {
+                        runOnUiThread {
+                            toast(getString(R.string.lsposed_fixing))
+                        }
+                        fixResult = RootEngine.fixLsposed()
+                    } finally {
+                        releaseWakeLock()
+                    }
+                    val result = fixResult ?: Result.failure(IllegalStateException("修复未完成"))
+                    runOnUiThread {
+                        btnFixLsposed.isEnabled = true
+                        if (result.isSuccess) {
+                            val state = result.getOrNull()
+                            if (state == "NEED_SOFT_REBOOT") {
+                                // 安装模块后必须先软重启，让 ZygiskNext 重新注入；未注入时不允许继续修复。
+                                // 入口已做过 WiFi 风险提示，此处直接执行软重启。
+                                showConfirmDialog(
+                                    getString(R.string.lsposed_need_soft_reboot_title),
+                                    getString(R.string.lsposed_need_soft_reboot_message)
+                                ) {
+                                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
+                                }
+                            } else if (state == "NEED_REBOOT") {
+                                // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
+                                toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
+                            } else {
+                                // 真实检测到 System server: connected 才算修复成功
+                                markLspDone()
+                                applyLsposedButtonState()
+                                toastAndLog(getString(R.string.lsposed_fix_ok))
+                            }
                         } else {
-                            toastAndLog(getString(R.string.lsposed_fix_failed), Toast.LENGTH_LONG)
+                            val msg = result.exceptionOrNull()?.message ?: ""
+                            appendLog("=== LSP REPAIR FAILED === $msg")
+                            if (msg.contains("Root 通道") || msg.contains("授权")) {
+                                showConfirmDialog(
+                                    getString(R.string.root_auth_needed_title),
+                                    getString(R.string.root_auth_needed_message)
+                                ) { openRootManager() }
+                            } else {
+                                toastAndLog(getString(R.string.lsposed_fix_failed), Toast.LENGTH_LONG)
+                            }
                         }
                     }
                 }
@@ -1225,6 +1230,27 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /**
+     * 重启（软重启 / zygote 重启）前 WiFi 风险提示，不硬性阻止。
+     * WiFi 未开 / 未就绪时弹窗告知风险，用户点「确认」则执意继续、点「取消」则放弃；
+     * WiFi 正常或检测失败时直接放行。被取消时不会执行 onProceed，因此不会弹「正在…」Toast。
+     */
+    private fun warnWifiBeforeSoftRestart(onProceed: () -> Unit) {
+        thread {
+            val safe = RootEngine.isWifiSafeBeforeSoftRestart()
+            runOnUiThread {
+                if (safe) {
+                    onProceed()
+                } else {
+                    showConfirmDialog(
+                        getString(R.string.wifi_risk_title),
+                        getString(R.string.wifi_risk_message)
+                    ) { onProceed() }
+                }
+            }
+        }
+    }
+
     /** 内核兼容下拉：列出所有兼容内核，只允许选择当前内核 */
     private fun showCompatMenu(anchor: View) {
         optionsPopup?.dismiss()
@@ -1295,7 +1321,11 @@ class MainActivity : AppCompatActivity() {
             showConfirmDialog(
                 getString(R.string.soft_restart_confirm_title),
                 getString(R.string.soft_restart_confirm_message)
-            ) { performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() } }
+            ) {
+                warnWifiBeforeSoftRestart {
+                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
+                }
+            }
         }
         popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
         optionsPopup = popup
