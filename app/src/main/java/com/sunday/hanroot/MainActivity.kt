@@ -784,12 +784,18 @@ class MainActivity : AppCompatActivity() {
         val ver = Regex("(\\d+)\\.(\\d+)\\.(\\d+)").find(n)?.destructured?.let { (a, b, c) ->
             Triple(a.toInt(), b.toInt(), c.toInt())
         }
+        // 管理器版本名括号里的 "<code>-<uapi>" 是确切 UAPI 版本（如 v3.0.0 (35000-6)→6、
+        // v3.0.0-r1 (35189-7)→7、v3.3.1-55 (32735-6)→6、v3.3.1 (32680-5)→5）。
+        // 同为 SukiSU 3.0.0 却有 -6/-7 两种 UAPI，必须以此为准，不能按版本号一刀切。
+        val uapiTag = Regex("\\((\\d+)-(\\d+)\\)").find(n)?.groupValues?.getOrNull(2)?.toIntOrNull()
         return when {
             // 版本名里显式写 uapiN 的，最高优先级
             n.contains("uapi7") -> 7
             n.contains("uapi6") -> 6
             n.contains("uapi5") -> 5
             n.contains("uapi4") -> 4
+            // 括号里的 UAPI 尾数同样是最直接证据，优先于版本分支/versionCode 段
+            uapiTag != null && uapiTag in 4..7 -> uapiTag
             // 截图实锤：BakaSU/ReSukiSU 当前 UAPI7；SukiSU Nova/Ultra 3.0.0-r1 是 UAPI7
             // （管理器版本行显示 35189-7，内核驱动 35257-6 是旧 ko 的上报值）
             isBaka || p.contains("ksunext") -> 7
