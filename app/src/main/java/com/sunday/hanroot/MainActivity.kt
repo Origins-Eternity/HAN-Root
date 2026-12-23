@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowAbout: View
     private lateinit var rowGithub: View
     private lateinit var rowCheckUpdate: View
+    private lateinit var rowFixWifi: View
     private lateinit var rowUpdateValue: TextView
     private lateinit var switchAutoUpdate: CapsuleSwitch
     private lateinit var rowThemeValue: TextView
@@ -225,6 +226,7 @@ class MainActivity : AppCompatActivity() {
         rowAbout = findViewById(R.id.rowAbout)
         rowGithub = findViewById(R.id.rowGithub)
         rowCheckUpdate = findViewById(R.id.rowCheckUpdate)
+        rowFixWifi = findViewById(R.id.rowFixWifi)
         rowUpdateValue = findViewById(R.id.rowUpdateValue)
         switchAutoUpdate = findViewById(R.id.switchAutoUpdate)
         rowThemeValue = findViewById(R.id.rowThemeValue)
@@ -357,6 +359,7 @@ class MainActivity : AppCompatActivity() {
         // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
         rowAbout.setOnClickListener { startActivity(Intent(this, AboutActivity::class.java)) }
         rowGithub.setOnClickListener { openGithub() }
+        rowFixWifi.setOnClickListener { runFixWifi() }
         rowUpdateValue.text = "v${appVersionName()}" + if (isDevBuild()) " dev" else ""
         rowCheckUpdate.setOnClickListener { checkForUpdate() }
         switchAutoUpdate.setCheckedSilently(prefs.getBoolean("auto_update", true))
@@ -1375,6 +1378,44 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_url))))
         } catch (e: Exception) {
             toast(getString(R.string.browser_not_found))
+        }
+    }
+
+    /** 修复「WiFi 能连上但不能上网」：校准 SELinux 策略 + 重建网络栈 + ping 验证。 */
+    private fun runFixWifi() {
+        if (busy) { toast(getString(R.string.busy_no_switch)); return }
+        if (!rootDone || !RootEngine.isRooted()) {
+            toastAndLog(getString(R.string.wifi_fix_need_root), Toast.LENGTH_LONG)
+            return
+        }
+        rowFixWifi.isEnabled = false
+        toast(getString(R.string.wifi_fix_starting))
+        thread {
+            val result = runCatching {
+                acquireWakeLock()
+                try { RootEngine.fixWifiNoInternet().getOrThrow() } finally { releaseWakeLock() }
+            }
+            runOnUiThread {
+                rowFixWifi.isEnabled = true
+                result.onSuccess { out ->
+                    appendLog("=== FIX WIFI ===")
+                    out.split('\n').forEach { appendLog(it) }
+                    val driver = out.lineSequence()
+                        .firstOrNull { it.startsWith("BEFORE_DRIVER=") }
+                        ?.removePrefix("BEFORE_DRIVER=")?.trim().orEmpty()
+                    val pingOk = out.contains("AFTER_PING=OK")
+                    if (driver != "ok") {
+                        toastAndLog(getString(R.string.wifi_fix_no_driver), Toast.LENGTH_LONG)
+                    } else if (pingOk) {
+                        toastAndLog(getString(R.string.wifi_fix_ok), Toast.LENGTH_LONG)
+                    } else {
+                        toastAndLog(getString(R.string.wifi_fix_failed), Toast.LENGTH_LONG)
+                    }
+                }.onFailure { e ->
+                    appendLog("修复 WiFi 异常：${e.message ?: "未知错误"}")
+                    toastAndLog(getString(R.string.wifi_fix_failed), Toast.LENGTH_LONG)
+                }
+            }
         }
     }
 

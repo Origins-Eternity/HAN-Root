@@ -200,6 +200,15 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="free_notice_no_more">不再提示</string>
 
     <!-- 提示 -->
+    <!-- 修复 WiFi（能连上但不能上网） -->
+    <string name="row_fix_wifi">修复 WiFi</string>
+    <string name="row_fix_wifi_summary">能连上但无法上网时，重建网络并校准策略</string>
+    <string name="wifi_fix_starting">正在修复 WiFi 网络…</string>
+    <string name="wifi_fix_ok">网络已恢复，可以上网了</string>
+    <string name="wifi_fix_no_driver">WiFi 驱动未加载，请先完整重启手机</string>
+    <string name="wifi_fix_failed">修复未恢复上网，请查看日志</string>
+    <string name="wifi_fix_need_root">请先给 HAN Root 授权 Root 再修复</string>
+
     <string name="toast_log_copied">日志已复制</string>
     <string name="log_share_subject">HAN Root 日志</string>
     <string name="log_share_fail">分享失败，请改用复制日志</string>

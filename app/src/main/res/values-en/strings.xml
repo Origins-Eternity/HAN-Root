@@ -192,6 +192,15 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="free_notice_ok">Got it</string>
     <string name="free_notice_no_more">Don\'t show again</string>
 
+    <!-- Fix WiFi (connected but no internet) -->
+    <string name="row_fix_wifi">Fix WiFi</string>
+    <string name="row_fix_wifi_summary">Rebuild network and align policy when connected but offline</string>
+    <string name="wifi_fix_starting">Fixing WiFi network…</string>
+    <string name="wifi_fix_ok">Network restored, internet is available</string>
+    <string name="wifi_fix_no_driver">WiFi driver not loaded, please reboot fully first</string>
+    <string name="wifi_fix_failed">Internet not restored, see log for details</string>
+    <string name="wifi_fix_need_root">Grant Root to HAN Root before fixing</string>
+
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>
     <string name="log_share_fail">Share failed, use copy instead</string>

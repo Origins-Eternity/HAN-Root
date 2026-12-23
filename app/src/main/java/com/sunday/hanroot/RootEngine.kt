@@ -175,6 +175,61 @@ object RootEngine {
         throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
     }
 
+    /**
+     * 修复「WiFi 能连上但不能上网」。
+     * 【坑 2026-12-23】真机有两类 WiFi 故障：①软重启前 WiFi 关着 → 软重启后 cnss/mhi 死锁、
+     * WiFi 打不开（由 softReboot() 前置保护从源头避免）；②WiFi 能关联、能拿到 IP，但数据不通
+     * ——根因是 KernelSU late-load 重建 SELinux 策略后丢失 Honor HKIP 的 secmark/netif 映射，
+     * netd 的网络包被标 unlabeled、send() 被拒（与 TimerRoot patch_permissive 同一类问题）。
+     * 本函数处理第二类：优先 load_policy 重载原生策略（保持 Enforcing）；若工具不可用则
+     * 保持 Permissive 让 unlabeled 包不被拒，再重建 framework 网络栈，最后 ping 验证真实连通。
+     */
+    fun fixWifiNoInternet(): Result<String> = runCatching {
+        val script = """
+            echo BEFORE_DRIVER=${'$'}(getprop wlan.driver.status 2>/dev/null)
+            echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
+            echo BEFORE_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+            echo BEFORE_ENFORCE=${'$'}(getenforce 2>/dev/null)
+            echo BEFORE_PING=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+            # 1) SELinux 策略对齐：优先重载原生策略（保持 Enforcing）
+            KSU_BB=/data/adb/ksu/bin/busybox
+            POLICY=0
+            if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
+                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
+            elif command -v load_policy >/dev/null 2>&1; then
+                load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
+            elif [ -x /system/bin/load_policy ]; then
+                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
+            fi
+            if [ "${'$'}POLICY" = "1" ]; then
+                echo SELINUX_POLICY_RELOADED
+            else
+                # 重载不可用：按 TimerRoot 同类取舍保持 Permissive，避免 unlabeled 包被拒
+                setenforce 0 2>/dev/null
+                echo SELINUX_PERMISSIVE=${'$'}(getenforce 2>/dev/null)
+            fi
+            # 2) 重建 framework 网络栈（飞行模式切后台 setsid，避免带走当前 su/adb 会话）
+            (setsid sh -c 'cmd connectivity airplane-mode enable >/dev/null 2>&1; sleep 2; cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 1; svc wifi enable >/dev/null 2>&1; svc data enable >/dev/null 2>&1; sleep 1; cmd wifi reconnect >/dev/null 2>&1' </dev/null >/dev/null 2>&1 &)
+            sleep 5
+            OK=0
+            i=0
+            while [ "${'$'}i" -lt 5 ]; do
+                if ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1; then OK=1; break; fi
+                i=${'$'}((i+1)); sleep 1
+            done
+            echo AFTER_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
+            echo AFTER_ENFORCE=${'$'}(getenforce 2>/dev/null)
+            echo AFTER_PING=${'$'}([ "${'$'}OK" = "1" ] && echo OK || echo FAIL)
+            echo WIFI_NOINTERNET_FIX_DONE
+        """.trimIndent()
+        val r = runCatching { execSu(script, 30_000) }.getOrNull()
+            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+        val out = (r.stdout + r.stderr).trim()
+        if (execDenied(r)) throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+        if (!out.contains("WIFI_NOINTERNET_FIX_DONE")) throw IllegalStateException("修复脚本未完成：$out")
+        out
+    }
+
     /** 电源命令即使 exit=0，也可能在 stdout 里打印 Failed to set property；必须识别为失败。 */
     private fun powerFailed(r: ExecResult): Boolean {
         val text = r.stdout + r.stderr
