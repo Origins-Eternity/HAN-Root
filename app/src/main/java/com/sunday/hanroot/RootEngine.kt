@@ -98,30 +98,22 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /**
-     * 任何 userspace / zygote 软重启前的统一 WiFi 硬闸。
+     * 检测软重启前 WiFi 是否处于安全态（WiFi 开关开 + 驱动 ok），只读不改系统。
      * 【坑 2026-12-23】真机实测规律：软重启前 WiFi 关着（driver=unloaded、cnss/mhi 已
-     * shutdown、设备退回 SBL/PRIMARY BOOTLOADER）→ 软重启只重启 userspace、内核状态机停在
-     * 半 teardown，之后重开 WiFi 需重走 MHI 固件下载握手，会 -110 超时并死锁，WiFi 再也打不开；
-     * 反之软重启前 WiFi 开着且 driver=ok → 软重启后正常。
-     * 因此只要 WiFi 开关未开或驱动不是 ok，一律中止重启；【绝不】svc wifi enable 去尝试
-     * 自动恢复 WiFi（不夹带任何 WiFi 修复逻辑），由用户先打开 WiFi 后再操作。
-     * 覆盖 softReboot() 的 ksud soft-reboot 与 fixLsposed() 的 ctl.restart zygote 两条路径。
-     * runner 由调用方传入，以匹配各自 su 通道（zygote 重启窗口内只能用 execLocalSuOnly）。
+     * shutdown）→ 软重启只重启 userspace、内核状态机停在半 teardown，之后重开 WiFi 会
+     * -110 超时死锁，需完整重启恢复；反之 WiFi 开着且 driver=ok → 软重启后正常。
+     * 本函数只返回检测结果供 UI 弹窗提示，【绝不】阻止重启、也绝不 svc wifi enable：
+     * 用户执意继续时不阻拦。检测失败时返回 true（不拦），交由 UI 决定是否提示。
      */
-    private fun ensureWifiSafeBeforeSoftRestart(runner: (String, Int) -> ExecResult) {
+    fun isWifiSafeBeforeSoftRestart(): Boolean {
         val script = """
             echo WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
             echo WIFI_DRV=${'$'}(getprop wlan.driver.status 2>/dev/null)
         """.trimIndent()
-        val r = runCatching { runner(script, 8_000) }.getOrNull()
-            ?: throw IllegalStateException("重启前无法确认 WiFi 状态，已中止以免软重启后 WiFi 打不开，请先打开 WiFi")
+        val r = runCatching { execSu(script, 8_000) }.getOrNull() ?: return true
         val out = (r.stdout + r.stderr).trim()
-        logSink?.invoke("WIFI_GATE_BEFORE_RESTART: $out")
-        val wifiOn = out.contains("WIFI_ON=1")
-        val drvOk = out.contains("WIFI_DRV=ok")
-        if (!wifiOn || !drvOk) {
-            throw IllegalStateException("WiFi 未开启或驱动未就绪（$out），已中止重启；请先打开并连接 WiFi 后再试，以免软重启后 WiFi 打不开")
-        }
+        logSink?.invoke("WIFI_BEFORE_RESTART: $out")
+        return out.contains("WIFI_ON=1") && out.contains("WIFI_DRV=ok")
     }
 
     /**
@@ -146,8 +138,7 @@ object RootEngine {
             throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
 
-        // 软重启前 WiFi 硬闸：WiFi 未开或驱动未就绪就中止，绝不自动开启 WiFi。
-        ensureWifiSafeBeforeSoftRestart { c, t -> execSu(c, t) }
+        // WiFi 风险提示已由 UI 层弹窗告知，用户执意继续则不阻拦。
 
         // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
         // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
@@ -483,10 +474,9 @@ object RootEngine {
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
-        //    【坑 2026-12-23】zygote 重启同样会打断 userspace，WiFi 关着时重启会把
-        //    cnss/mhi 卡在 shutdown 态，导致重启后 WiFi 打不开。此处与 softReboot() 共用
-        //    同一 WiFi 硬闸，WiFi 未开或驱动未就绪一律中止，绝不自动开启 WiFi。
-        ensureWifiSafeBeforeSoftRestart { c, t -> execLocalSuOnly(c, t) }
+        //    【坑 2026-12-23】zygote 重启同样会打断 userspace，WiFi 关着时重启可能把
+        //    cnss/mhi 卡在 shutdown 态导致重启后 WiFi 打不开。WiFi 风险提示已在 UI 层
+        //    点「修复 LSP」前弹窗告知，用户执意继续则不阻拦。
         //    【坑 2026-12-23】必须只走本地 su，绝不回退 Shizuku：zygote 重启瞬间 framework
         //    会断，回退 Shizuku 远程进程会在 exec() 的 waitFor() 上永久卡死（修复后台线程
         //    不返回、按钮一直禁用）。后台 setsid 下发让本地 su 立即返回，不被 zygote 重启

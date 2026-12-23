@@ -42,20 +42,20 @@
     <string name="lsposed_need_root">请先获取临时 Root</string>
     <string name="root_auth_needed_title">需要 Root 授权</string>
     <string name="root_auth_needed_message">请在 KernelSU / SukiSU 管理器中给 HAN Root 授权 Root，然后返回重试。仅 Shell/Shizuku 有 Root 不够。</string>
-    <string name="root_manager_not_found">未找到 KernelSU 管理器</string>
+    <string name="root_manager_not_found">未找到管理器</string>
     <string name="lsposed_fixing">正在修复…</string>
-    <string name="lsposed_fix_ok">已修复，界面重启中</string>
-    <string name="lsposed_fix_failed">修复失败：%1$s</string>
+    <string name="lsposed_fix_ok">修复成功</string>
+    <string name="lsposed_fix_failed">修复失败</string>
     <string name="lsposed_ready">LSPosed 已就绪</string>
-    <string name="lsposed_need_reboot">LSPosed 未恢复，请重试</string>
+    <string name="lsposed_need_reboot">LSPosed 未恢复</string>
     <string name="lsposed_need_soft_reboot_title">需要先软重启</string>
     <string name="lsposed_need_soft_reboot_message">Zygisk 尚未注入。安装模块后需要先软重启一次，重启后再回来修复 LSPosed。是否现在软重启？</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
-    <string name="busy_no_switch">执行中，请勿切换</string>
+    <string name="busy_no_switch">执行中</string>
     <string name="power_off">关机</string>
     <string name="restart">重启</string>
-    <string name="power_busy">执行中，勿关机重启</string>
+    <string name="power_busy">执行中</string>
     <string name="powering_off">正在关机…</string>
     <string name="restarting">正在重启…</string>
     <string name="power_off_confirm_title">确认关机</string>
@@ -66,15 +66,17 @@
     <string name="soft_restart_confirm_title">确认软重启</string>
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
-    <string name="power_action_failed">电源操作失败</string>
+    <string name="power_action_failed">操作失败</string>
+    <string name="wifi_risk_title">WiFi 未开启</string>
+    <string name="wifi_risk_message">当前 WiFi 未开启或驱动未就绪，软重启后可能无法再打开 WiFi，需完整重启恢复。仍要继续吗？</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>
     <string name="risk_message">此操作会临时加载 KernelSU，可能导致系统不稳定或数据丢失。请确认已备份数据，并仅在本人设备上使用。</string>
     <string name="risk_countdown">%1$d 秒</string>
     <string name="risk_confirm">确认</string>
     <string name="risk_cancel">取消</string>
-    <string name="low_battery">电量需大于 20%%（当前 %1$d%%）</string>
-    <string name="kernel_blocked">内核不匹配，已阻止执行</string>
+    <string name="low_battery">电量需大于 20%%</string>
+    <string name="kernel_blocked">内核不支持</string>
     <string name="btn_shizuku">Shizuku 授权</string>
     <string name="btn_refresh">刷新状态</string>
     <string name="theme_to_light">浅色</string>
@@ -174,7 +176,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="row_auto_update">启动时自动检查更新</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
     <string name="update_ok">确定</string>
-    <string name="update_check_failed">检查失败：%1$s</string>
+    <string name="update_check_failed">检查失败</string>
     <string name="row_github">GitHub 仓库</string>
     <string name="row_github_summary">Origins-Eternity/HAN-Root · 点击查看源码</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
@@ -203,13 +205,13 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <!-- 修复 WiFi（能连上但不能上网） -->
     <string name="row_fix_wifi">修复 WiFi</string>
     <string name="row_fix_wifi_summary">能连上但无法上网时，校准 SELinux 策略恢复数据</string>
-    <string name="wifi_fix_starting">正在修复 WiFi 网络…</string>
-    <string name="wifi_fix_ok">网络已恢复，可以上网了</string>
-    <string name="wifi_fix_no_driver">WiFi 驱动未加载，请先完整重启手机</string>
-    <string name="wifi_fix_failed">修复未恢复上网，请查看日志</string>
-    <string name="wifi_fix_need_root">请先给 HAN Root 授权 Root 再修复</string>
+    <string name="wifi_fix_starting">修复中…</string>
+    <string name="wifi_fix_ok">已恢复上网</string>
+    <string name="wifi_fix_no_driver">驱动未加载，请重启</string>
+    <string name="wifi_fix_failed">修复失败</string>
+    <string name="wifi_fix_need_root">请先授权 Root</string>
 
     <string name="toast_log_copied">日志已复制</string>
     <string name="log_share_subject">HAN Root 日志</string>
-    <string name="log_share_fail">分享失败，请改用复制日志</string>
+    <string name="log_share_fail">分享失败</string>
 </resources>

@@ -40,20 +40,20 @@
     <string name="lsposed_need_root">Acquire temporary root first</string>
     <string name="root_auth_needed_title">Root authorization required</string>
     <string name="root_auth_needed_message">Grant root to HAN Root in KernelSU / SukiSU manager, then come back and retry. Shell/Shizuku root alone is not enough.</string>
-    <string name="root_manager_not_found">KernelSU manager not found</string>
+    <string name="root_manager_not_found">Manager not found</string>
     <string name="lsposed_fixing">Fixing…</string>
-    <string name="lsposed_fix_ok">Fixed, restarting UI</string>
-    <string name="lsposed_fix_failed">Fix failed: %1$s</string>
+    <string name="lsposed_fix_ok">Fixed</string>
+    <string name="lsposed_fix_failed">Fix failed</string>
     <string name="lsposed_ready">LSPosed ready</string>
-    <string name="lsposed_need_reboot">LSPosed not ready, retry</string>
+    <string name="lsposed_need_reboot">LSPosed not ready</string>
     <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
     <string name="lsposed_need_soft_reboot_message">Zygisk is not injected yet. After installing modules, soft reboot once before fixing LSPosed. Soft reboot now?</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
-    <string name="busy_no_switch">Busy, do not switch</string>
+    <string name="busy_no_switch">Busy</string>
     <string name="power_off">Power off</string>
     <string name="restart">Restart</string>
-    <string name="power_busy">Busy, no power action</string>
+    <string name="power_busy">Busy</string>
     <string name="powering_off">Powering off…</string>
     <string name="restarting">Restarting…</string>
     <string name="power_off_confirm_title">Confirm power off</string>
@@ -64,15 +64,17 @@
     <string name="soft_restart_confirm_title">Confirm soft reboot</string>
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
-    <string name="power_action_failed">Power action failed</string>
+    <string name="power_action_failed">Operation failed</string>
+    <string name="wifi_risk_title">WiFi is off</string>
+    <string name="wifi_risk_message">WiFi is off or its driver is not ready. A soft reboot may leave WiFi unable to turn back on until a full reboot. Continue anyway?</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
     <string name="risk_title">Risk notice</string>
     <string name="risk_message">This temporarily loads KernelSU and may cause instability or data loss. Back up your data and use it only on your own device.</string>
     <string name="risk_countdown">%1$d s</string>
     <string name="risk_confirm">Confirm</string>
     <string name="risk_cancel">Cancel</string>
-    <string name="low_battery">Battery must be above 20%% (now %1$d%%)</string>
-    <string name="kernel_blocked">Kernel not supported, blocked</string>
+    <string name="low_battery">Battery must be above 20%%</string>
+    <string name="kernel_blocked">Kernel unsupported</string>
     <string name="btn_shizuku">Shizuku</string>
     <string name="btn_refresh">Refresh</string>
     <string name="theme_to_light">Light</string>
@@ -167,7 +169,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="row_auto_update">Check for updates on startup</string>
     <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
     <string name="update_ok">OK</string>
-    <string name="update_check_failed">Check failed: %1$s</string>
+    <string name="update_check_failed">Check failed</string>
     <string name="row_github">GitHub repo</string>
     <string name="row_github_summary">Origins-Eternity/HAN-Root · tap to view source</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
@@ -195,13 +197,13 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <!-- Fix WiFi (connected but no internet) -->
     <string name="row_fix_wifi">Fix WiFi</string>
     <string name="row_fix_wifi_summary">Align SELinux policy to restore data when connected but offline</string>
-    <string name="wifi_fix_starting">Fixing WiFi network…</string>
-    <string name="wifi_fix_ok">Network restored, internet is available</string>
-    <string name="wifi_fix_no_driver">WiFi driver not loaded, please reboot fully first</string>
-    <string name="wifi_fix_failed">Internet not restored, see log for details</string>
-    <string name="wifi_fix_need_root">Grant Root to HAN Root before fixing</string>
+    <string name="wifi_fix_starting">Fixing…</string>
+    <string name="wifi_fix_ok">Internet restored</string>
+    <string name="wifi_fix_no_driver">Driver not loaded, reboot</string>
+    <string name="wifi_fix_failed">Fix failed</string>
+    <string name="wifi_fix_need_root">Grant Root first</string>
 
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>
-    <string name="log_share_fail">Share failed, use copy instead</string>
+    <string name="log_share_fail">Share failed</string>
 </resources>
