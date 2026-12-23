@@ -877,7 +877,7 @@ object RootEngine {
                     lastChange = System.currentTimeMillis()
                 }
                 val latest = execSafe(
-                    "grep -aE 'STEP SCAN|STEP attempt|STEP_ROOT|STAGEA|STEPB|STEPCAPS' $DEV/pwn_auto.log | tail -1"
+                    "grep -aE 'STEP SCAN|STAGEA_OPTS|STEP attempt|STEP_ROOT|STAGEA|STEPB|STEPCAPS' $DEV/pwn_auto.log | tail -1"
                 ).trim()
                 // 【2026-12-22】latest 为空（grep 偶发读不到日志 / Shizuku 远程进程高负载失败）
                 // 时绝不能覆盖 lastProgress 或重置 lastChange：否则停滞守卫被绕过，看门狗失效。
@@ -885,8 +885,9 @@ object RootEngine {
                 if (latest.isNotEmpty() && latest != lastProgress) {
                     val a = attemptOf(latest)
                     if (a > 0 && lastAttempt > 0 && a < lastAttempt) {
-                        // attempt 号回绕（如 103→1）：扫描表跑完一轮仍未命中
-                        onProgress("全量扫描已跑完一轮（attempt $lastAttempt→$a）未命中，继续下一轮…")
+                        // attempt 号回绕（如 103→1）：payload 每组 CPU 组合内部 attempt 从 0 重新编号，
+                        // 说明切换到下一组 CPU 组合（不是整个 32 组合扫描表跑完）。
+                        onProgress("切换下一组 CPU 组合（attempt $lastAttempt→$a）…")
                     }
                     if (a > 0) lastAttempt = a
                     lastProgress = latest
@@ -939,10 +940,15 @@ object RootEngine {
         // 用户可通过 /data/local/tmp/pwn_opts 覆盖做 A/B。
         val gfddTune = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
             " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
+        // 【2026-12-23 DVD-AN80】32 组合 × 3 pass × 40 delay 完整一轮约需 6 分钟，
+        // 4 分钟超时只扫到约 20/32 个组合（19:31 日志实证：0 命中即超时）。
+        // gfdd 放宽到 8 分钟保证完整扫描表至少跑完一轮；其他内核保持 4 分钟。
+        val exploitTimeoutMs = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
+            8 * 60 * 1000L else 4 * 60 * 1000L
         runStage(
             "env REBIRTH_SCAN=1 REBIRTH_TIMING=1$gfddTune ",
             "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
-            4 * 60 * 1000L, 20_000L, fatalOnMiss = true
+            exploitTimeoutMs, 20_000L, fatalOnMiss = true
         )
     }
 
