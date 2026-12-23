@@ -933,18 +933,19 @@ object RootEngine {
             return false
         }
 
-        // 【2026-12-22 DVD-AN80 / gfdd1bccc32be】骁龙7 Gen3 1+3+4 三簇主频偏低
-        // （1.8/2.4/2.63GHz），Stage A cross-cache 窗口偏窄、易读回 aux 的 'B' 哨兵
-        // （日志实证 STAGEA_INVALID cred=0 slide=0）。只对 gfdd 内核加大预填密度
-        // (2048→2560)与 slab 稳定等待(20→40ms)，其余机型保持默认零回归；
+        // 【2026-12-22/23 crow 平台：AMM-AN00 gef70c8a / DVD-AN80 gfdd1bcc】
+        // 两者都是骁龙7 Gen3 1+3+4 三簇（1.8/2.4/2.63GHz），Stage A cross-cache 窗口偏窄、
+        // 竞态命中后读回 aux 的 'B' 哨兵（0x42424242…，STAGEA_INVALID cred=0 slide=0）。
+        // 对这两款内核加大预填密度(2048→2560)与 slab 稳定等待(20→40ms)，其余机型保持默认零回归；
         // 用户可通过 /data/local/tmp/pwn_opts 覆盖做 A/B。
-        val gfddTune = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
+        val slowSoc = deviceInfo().kernel.contains("gfdd1bccc32be") ||
+            deviceInfo().kernel.contains("gef70c8ac1ab0")
+        val gfddTune = if (slowSoc)
             " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
         // 【2026-12-23 DVD-AN80】32 组合 × 3 pass × 40 delay 完整一轮约需 6 分钟，
         // 4 分钟超时只扫到约 20/32 个组合（19:31 日志实证：0 命中即超时）。
-        // gfdd 放宽到 8 分钟保证完整扫描表至少跑完一轮；其他内核保持 4 分钟。
-        val exploitTimeoutMs = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
-            8 * 60 * 1000L else 4 * 60 * 1000L
+        // crow 平台放宽到 8 分钟保证完整扫描表至少跑完一轮；其他内核保持 4 分钟。
+        val exploitTimeoutMs = if (slowSoc) 8 * 60 * 1000L else 4 * 60 * 1000L
         runStage(
             "env REBIRTH_SCAN=1 REBIRTH_TIMING=1$gfddTune ",
             "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
