@@ -22,7 +22,7 @@
 | 适配机型 | 内核构建串 | 状态 | 备注 |
 | --- | --- | --- | --- |
 | MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列、MAA-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 多机型实机 `PWN_SUCCESS` |
-| AMM-AN00（荣耀 300，11.0.0.112） | `5.15.194-android13-8-gef70c8ac1ab0` | 提权成功，ko 未 Live | 竞态提权可稳定 `PWN_SUCCESS`，但内置 ko 为 gd1cdcc/5.15.180 ABI（`task_struct->cred=0x750`），与本机 `0x798` 不兼容，加载时在 `setup_ksu_cred` 触发内核 Oops、模块停在 `Loading (OE+)`；需为 `gef70c8a` 单独编译匹配 ko |
+| AMM-AN00（荣耀 300，11.0.0.112） | `5.15.194-android13-8-gef70c8ac1ab0` | 已集成专属 ko，待真机验证 | 竞态提权可稳定 `PWN_SUCCESS`；原内置 ko 为 gd1cdcc/5.15.180 ABI（`cred=0x750`），与本机 `0x798` 不兼容会触发 `setup_ksu_cred` Oops、停在 `Loading (OE+)`；现已按 ACK `android13-5.15-lts` + 本机真实 config/BTF + BakaSU 源码单独编译 GKI 布局匹配 ko（`tasks=0x4d0` / `cred=0x798` / 原生 vermagic 对齐），待实机确认 Live |
 | DVD-AN80（荣耀 Power，11.0.0.112 SP5） | `5.15.194-android13-8-gfdd1bccc32be` | 已标定，待实机验证 | 专用参数表从官方 boot.img 标定；`io_ring_ctx` 布局与 90GT/荣耀300 不同；Stage A 时序已参数化微调 |
 | MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 参数表来源为 `5.15.180-android13-8-g1c54d617912d`，概率命中 |
 | 荣耀 Magic V2 | `5.15.180-android13-8-gb5b2f2620acb` | 已验证 | 实机验证通过；内核完整版本 `v4.2.0-rc3-1c54d6170ReSukiSU` |

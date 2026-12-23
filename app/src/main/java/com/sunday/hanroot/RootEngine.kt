@@ -44,6 +44,9 @@ object RootEngine {
     private const val PAYLOAD = "$DEV/root_payload"
     private const val KO_PATCH = "$DEV/ko_patch"
     private const val KSU_KO = "$DEV/ksu-magic5-35257-uapi6.ko"
+    // AMM-AN00 (gef70c8ac1ab0, 5.15.194) 用单独编译的 ksu-amm-gef70c8a.ko：
+    // 标准 GKI 布局 tasks=0x4d0 / cred=0x798；内置 ksu-magic5 是 gd1cdcc/5.15.180 ABI (cred=0x750)，
+    // 在 AMM 上加载会在 setup_ksu_cred 触发内核 Oops、停在 Loading。
     private const val KSU_FINAL = "$DEV/ksu_final.ko"
     private const val KS = "$DEV/ks_live.txt"
     /** rescue-party-observer 的异常启动计数；软重启前删掉可避免软重启被抬成完整重启。 */
@@ -638,6 +641,9 @@ object RootEngine {
          */
         val koVermagic: String
             get() = "$kernel SMP preempt mod_unload modversions aarch64"
+        /** 按内核构建串选择 ABI 匹配的 ko 文件名：AMM-AN00 用单独编译的 GKI 布局 ko，其余沿用内置 Magic5 ko。 */
+        val koAsset: String
+            get() = if (kernel.contains("gef70c8ac1ab0")) "ksu-amm-gef70c8a.ko" else "ksu-magic5-35257-uapi6.ko"
     }
 
     /**
@@ -970,7 +976,8 @@ object RootEngine {
      */
     fun patchKo(uapi: Int = 6): Result<String> = runCatching {
         val vermagic = deviceInfo().koVermagic
-        val cmd = "$KO_PATCH $KSU_KO $KSU_FINAL $KS '$vermagic' $uapi"
+        val koSrc = "$DEV/${deviceInfo().koAsset}"
+        val cmd = "$KO_PATCH $koSrc $KSU_FINAL $KS '$vermagic' $uapi"
         val r = rootExec(cmd)
         if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${r.stderr}")
         // ko_patch 的诊断写到 stderr，rootExec 按 io_uring socket 回传时可能并入 stdout，也可能留在 stderr。
