@@ -98,6 +98,39 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /**
+     * 软重启前确保 QCA6490 / CNSS 处于已加载态（driver=ok，MISSION MODE）。
+     * 【坑 2026-12-23】真机实测规律：软重启前 WiFi 关着（driver=unloaded、cnss/mhi 已
+     * shutdown、设备退回 SBL/PRIMARY BOOTLOADER）→ 软重启只重启 userspace、内核状态机停在
+     * 半 teardown，之后重开 WiFi 需重走 MHI 固件下载握手，会 -110 超时并死锁，WiFi 再也打不开；
+     * 反之软重启前 WiFi 连着（driver=ok）→ 软重启后正常。故软重启前若 driver 未加载，
+     * 先 svc wifi enable 并轮询等 driver=ok；仍拉不起来则中止软重启，避免带着 shutdown 态
+     * 重启把 WiFi 卡死（此种终态需完整重启恢复）。
+     */
+    private fun ensureWifiReadyBeforeSoftReboot() {
+        val script = """
+            DRV=${'$'}(getprop wlan.driver.status)
+            if [ "${'$'}DRV" != "ok" ]; then
+                svc wifi enable >/dev/null 2>&1
+                i=0
+                while [ "${'$'}i" -lt 12 ]; do
+                    sleep 1
+                    DRV=${'$'}(getprop wlan.driver.status)
+                    [ "${'$'}DRV" = "ok" ] && break
+                    i=${'$'}((i + 1))
+                done
+            fi
+            echo "WIFI_DRV=${'$'}DRV"
+        """.trimIndent()
+        val r = runCatching { execSu(script, 20_000) }.getOrNull()
+            ?: throw IllegalStateException("软重启前无法确认 WiFi 驱动状态，已中止以免 WiFi 卡死")
+        val out = (r.stdout + r.stderr).trim()
+        logSink?.invoke("WIFI_BEFORE_SOFT_REBOOT: $out")
+        if (!out.contains("WIFI_DRV=ok")) {
+            throw IllegalStateException("软重启前 WiFi 驱动未就绪（已尝试开启），请先完整重启恢复 WiFi 后再软重启")
+        }
+    }
+
+    /**
      * 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径。
      * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
      * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
@@ -118,6 +151,9 @@ object RootEngine {
         if (!probeText.contains("uid=0(root)")) {
             throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
+
+        // 软重启前确保 WiFi 驱动已加载，避免 cnss/mhi 停在 shutdown 态导致软重启后 WiFi 死锁。
+        ensureWifiReadyBeforeSoftReboot()
 
         // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
         // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
@@ -689,13 +725,6 @@ object RootEngine {
                 !terminal.contains("STAGEA_INVALID")) return
             val combos = execSafe("grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6").trim()
             val gates = execSafe("grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8").trim()
-            // 全绿前置门限（usable_gate=1）与紧邻的 RACEPOST 配对：RACEGATE 后跟
-            // RACETIME/RACELANE/（偶发 quarantine）/RACEPOST，用 -A5 取全再过滤，
-            // 直接看到 pooo/rmem/bl/rme/root 的真实值，定位 post-gate 清零卡在哪一项。
-            val gatePost = execSafe(
-                "grep -a -A5 'RACEGATE .*ooo=1 vd=1 ps=1 pi=1 conn=1 lbv=1' $DEV/pwn_auto.log | " +
-                "grep -aE 'RACEGATE|RACEPOST' | head -n 12"
-            ).trim()
             val stageA = execSafe(
                 "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 12"
             ).trim()
@@ -713,7 +742,6 @@ object RootEngine {
             if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
             if (stageA.isNotEmpty()) onProgress("Stage A 采样:\n$stageA")
             if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
-            if (gatePost.isNotEmpty()) onProgress("全绿门限配对:\n$gatePost")
             if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
             if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
         }
@@ -859,14 +887,8 @@ object RootEngine {
             return false
         }
 
-        // 【2026-12-22 DVD-AN80 / gfdd1bccc32be】骁龙7 Gen3 1+3+4 三簇主频偏低
-        // （1.8/2.4/2.63GHz），Stage A cross-cache 窗口偏窄、易读回 aux 的 'B' 哨兵。
-        // 只对 gfdd 内核加大预填密度(2048→2560)与 slab 稳定等待(20→40ms)，
-        // 其余机型保持默认零回归；用户可通过 /data/local/tmp/pwn_opts 覆盖做 A/B。
-        val gfddTune = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
-            " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
         runStage(
-            "env REBIRTH_SCAN=1 REBIRTH_TIMING=1$gfddTune ",
+            "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
             "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
             4 * 60 * 1000L, 20_000L, fatalOnMiss = true
         )
