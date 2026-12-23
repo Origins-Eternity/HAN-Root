@@ -17,9 +17,8 @@ android {
         applicationId "com.sunday.hanroot"
         minSdk 26
         targetSdk 35
-        // dev 构建沿用上一个正式版的 versionCode，不提前占用下一个发布号。
-        // 1.0.6 正式版已改为 7；正式发布 1.0.7 时再把 versionCode 升到 8。
-        versionCode 7
+        // 1.0.7-dev 按用户确认使用 versionCode 8。
+        versionCode 8
         versionName "1.0.7-dev"
     }
 
