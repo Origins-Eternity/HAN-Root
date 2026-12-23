@@ -98,25 +98,6 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /**
-     * 检测软重启前 WiFi 是否处于安全态（WiFi 开关开 + 驱动 ok），只读不改系统。
-     * 【坑 2026-12-23】真机实测规律：软重启前 WiFi 关着（driver=unloaded、cnss/mhi 已
-     * shutdown）→ 软重启只重启 userspace、内核状态机停在半 teardown，之后重开 WiFi 会
-     * -110 超时死锁，需完整重启恢复；反之 WiFi 开着且 driver=ok → 软重启后正常。
-     * 本函数只返回检测结果供 UI 弹窗提示，【绝不】阻止重启、也绝不 svc wifi enable：
-     * 用户执意继续时不阻拦。检测失败时返回 true（不拦），交由 UI 决定是否提示。
-     */
-    fun isWifiSafeBeforeSoftRestart(): Boolean {
-        val script = """
-            echo WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
-            echo WIFI_DRV=${'$'}(getprop wlan.driver.status 2>/dev/null)
-        """.trimIndent()
-        val r = runCatching { execSu(script, 8_000) }.getOrNull() ?: return true
-        val out = (r.stdout + r.stderr).trim()
-        logSink?.invoke("WIFI_BEFORE_RESTART: $out")
-        return out.contains("WIFI_ON=1") && out.contains("WIFI_DRV=ok")
-    }
-
-    /**
      * 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径。
      * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
      * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
@@ -137,8 +118,6 @@ object RootEngine {
         if (!probeText.contains("uid=0(root)")) {
             throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
         }
-
-        // WiFi 风险提示已由 UI 层弹窗告知，用户执意继续则不阻拦。
 
         // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
         // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
@@ -161,60 +140,28 @@ object RootEngine {
     }
 
     /**
-     * 修复「WiFi 能连上但不能上网」。
-     * 【坑 2026-12-23】真机有两类 WiFi 故障：①软重启前 WiFi 关着 → 软重启后 cnss/mhi 死锁、
-     * WiFi 打不开（由 softReboot() 前置保护从源头避免）；②WiFi 能关联、能拿到 IP，但数据不通
-     * ——根因是 KernelSU late-load 重建 SELinux 策略后丢失 Honor HKIP 的 secmark/netif 映射，
-     * netd 的网络包被标 unlabeled、send() 被拒（与 TimerRoot patch_permissive 同一类问题）。
-     * 本函数只校准 SELinux 策略：优先 load_policy 重载原生策略（保持 Enforcing）；若工具不可用
-     * 则保持 Permissive 让 unlabeled 包不被拒。
+     * 自动校准网络（对齐 TimerRoot：保持 Permissive，从源头避免断网，不加任何开关量判断）。
+     * 内置 ko 已在编译期移除 late-load 的 setenforce(true)，正常已保持 Permissive；
+     * 软重启重跑 post-fs-data 可能把 SELinux 拉回 Enforcing，导致 netd 的 unlabeled 包被拒、
+     * WiFi「能连上但没网」。此处兜底 setenforce 0 + 温和重连，全程静默、只写日志，
+     * 不弹窗、不拦用户、不读 wifi_on / driver 开关量。在 Root 成功后、软重启后自动调用。
      * 【严禁】绝不切飞行模式、绝不 svc wifi enable/disable、绝不 stop wpa_supplicant ——
      * 真机实测这些操作会把 WifiController 打进 CMD_STA_START_FAILURE / cmd wifi status 一直
-     * disabled，WiFi 彻底打不开（历史第十五轮及 2026-12-23 实测）。只做温和的 cmd wifi reconnect。
+     * disabled，WiFi 彻底打不开（历史第十五轮及 2026-12-23 实测）。
      */
-    fun fixWifiNoInternet(): Result<String> = runCatching {
+    fun ensureNetworkPermissive() {
         val script = """
-            echo BEFORE_DRIVER=${'$'}(getprop wlan.driver.status 2>/dev/null)
-            echo BEFORE_WIFI_ON=${'$'}(settings get global wifi_on 2>/dev/null)
-            echo BEFORE_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
-            echo BEFORE_ENFORCE=${'$'}(getenforce 2>/dev/null)
-            echo BEFORE_PING=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
-            # 1) SELinux 策略对齐：优先重载原生策略（保持 Enforcing）
-            KSU_BB=/data/adb/ksu/bin/busybox
-            POLICY=0
-            if [ -x "${'$'}KSU_BB" ] && "${'$'}KSU_BB" --list 2>/dev/null | grep -q load_policy; then
-                "${'$'}KSU_BB" load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            elif command -v load_policy >/dev/null 2>&1; then
-                load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            elif [ -x /system/bin/load_policy ]; then
-                /system/bin/load_policy /sys/fs/selinux/policy 2>/dev/null && POLICY=1
-            fi
-            if [ "${'$'}POLICY" = "1" ]; then
-                echo SELINUX_POLICY_RELOADED
-            else
-                # 重载不可用：按 TimerRoot 同类取舍保持 Permissive，避免 unlabeled 包被拒
+            BEFORE=${'$'}(getenforce 2>/dev/null)
+            if [ "${'$'}BEFORE" != "Permissive" ]; then
                 setenforce 0 2>/dev/null
-                echo SELINUX_PERMISSIVE=${'$'}(getenforce 2>/dev/null)
+                cmd wifi reconnect >/dev/null 2>&1
             fi
-            # 2) 仅温和重连，不切飞行模式、不动 WiFi 开关、不停 wpa_supplicant
-            cmd wifi reconnect >/dev/null 2>&1
-            OK=0
-            i=0
-            while [ "${'$'}i" -lt 5 ]; do
-                if ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1; then OK=1; break; fi
-                i=${'$'}((i+1)); sleep 1
-            done
-            echo AFTER_IP=${'$'}(ip addr show wlan0 2>/dev/null | grep -o 'inet [0-9.]*' | head -n1)
-            echo AFTER_ENFORCE=${'$'}(getenforce 2>/dev/null)
-            echo AFTER_PING=${'$'}([ "${'$'}OK" = "1" ] && echo OK || echo FAIL)
-            echo WIFI_NOINTERNET_FIX_DONE
+            echo ENFORCE=${'$'}(getenforce 2>/dev/null)
+            echo NETWORK_ALIGNED
         """.trimIndent()
-        val r = runCatching { execSu(script, 20_000) }.getOrNull()
-            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+        val r = runCatching { execSu(script, 12_000) }.getOrNull() ?: return
         val out = (r.stdout + r.stderr).trim()
-        if (execDenied(r)) throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
-        if (!out.contains("WIFI_NOINTERNET_FIX_DONE")) throw IllegalStateException("修复脚本未完成：$out")
-        out
+        logSink?.invoke("AUTO_NETWORK: $out")
     }
 
     /** 电源命令即使 exit=0，也可能在 stdout 里打印 Failed to set property；必须识别为失败。 */
@@ -474,9 +421,6 @@ object RootEngine {
         if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
-        //    【坑 2026-12-23】zygote 重启同样会打断 userspace，WiFi 关着时重启可能把
-        //    cnss/mhi 卡在 shutdown 态导致重启后 WiFi 打不开。WiFi 风险提示已在 UI 层
-        //    点「修复 LSP」前弹窗告知，用户执意继续则不阻拦。
         //    【坑 2026-12-23】必须只走本地 su，绝不回退 Shizuku：zygote 重启瞬间 framework
         //    会断，回退 Shizuku 远程进程会在 exec() 的 waitFor() 上永久卡死（修复后台线程
         //    不返回、按钮一直禁用）。后台 setsid 下发让本地 su 立即返回，不被 zygote 重启
@@ -981,10 +925,13 @@ object RootEngine {
 
     /**
      * 临时 Root 成功后的收尾：删除 /metadata/watchdog/mitigation_count.txt，
-     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失）。
+     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失），
+     * 并自动校准 SELinux 保持 Permissive（对齐 TimerRoot，保障网络可用）。
      * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
      */
-    fun postRootCleanup(): Result<String> = clearWatchdog()
+    fun postRootCleanup(): Result<String> = clearWatchdog().also {
+        ensureNetworkPermissive()
+    }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
     fun dumpKallsyms(): Result<String> = runCatching {

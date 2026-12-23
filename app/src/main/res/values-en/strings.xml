@@ -65,8 +65,6 @@
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
     <string name="power_action_failed">Operation failed</string>
-    <string name="wifi_risk_title">WiFi is off</string>
-    <string name="wifi_risk_message">WiFi is off or its driver is not ready. A soft reboot may leave WiFi unable to turn back on until a full reboot. Continue anyway?</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
     <string name="risk_title">Risk notice</string>
     <string name="risk_message">This temporarily loads KernelSU and may cause instability or data loss. Back up your data and use it only on your own device.</string>
@@ -193,15 +191,6 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="free_notice_content">HAN Root is free and open-source. No fees or resale are authorized.\n\nOnly published on Coolapk Community and GitHub (Origins-Eternity/HAN-Root). No license keys or paid unlocks. If you paid, request a refund and report the seller.\n\nIf you spot any resale, please report it to me (group 1134183017).</string>
     <string name="free_notice_ok">Got it</string>
     <string name="free_notice_no_more">Don\'t show again</string>
-
-    <!-- Fix WiFi (connected but no internet) -->
-    <string name="row_fix_wifi">Fix WiFi</string>
-    <string name="row_fix_wifi_summary">Align SELinux policy to restore data when connected but offline</string>
-    <string name="wifi_fix_starting">Fixing…</string>
-    <string name="wifi_fix_ok">Internet restored</string>
-    <string name="wifi_fix_no_driver">Driver not loaded, reboot</string>
-    <string name="wifi_fix_failed">Fix failed</string>
-    <string name="wifi_fix_need_root">Grant Root first</string>
 
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>

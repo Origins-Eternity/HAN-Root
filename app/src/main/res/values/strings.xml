@@ -67,8 +67,6 @@
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
     <string name="power_action_failed">操作失败</string>
-    <string name="wifi_risk_title">WiFi 未开启</string>
-    <string name="wifi_risk_message">当前 WiFi 未开启或驱动未就绪，软重启后可能无法再打开 WiFi，需完整重启恢复。仍要继续吗？</string>
     <string name="btn_retry_reboot">重启后再试</string>
     <string name="risk_title">风险提示</string>
     <string name="risk_message">此操作会临时加载 KernelSU，可能导致系统不稳定或数据丢失。请确认已备份数据，并仅在本人设备上使用。</string>
@@ -202,15 +200,6 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="free_notice_no_more">不再提示</string>
 
     <!-- 提示 -->
-    <!-- 修复 WiFi（能连上但不能上网） -->
-    <string name="row_fix_wifi">修复 WiFi</string>
-    <string name="row_fix_wifi_summary">能连上但无法上网时，校准 SELinux 策略恢复数据</string>
-    <string name="wifi_fix_starting">修复中…</string>
-    <string name="wifi_fix_ok">已恢复上网</string>
-    <string name="wifi_fix_no_driver">驱动未加载，请重启</string>
-    <string name="wifi_fix_failed">修复失败</string>
-    <string name="wifi_fix_need_root">请先授权 Root</string>
-
     <string name="toast_log_copied">日志已复制</string>
     <string name="log_share_subject">HAN Root 日志</string>
     <string name="log_share_fail">分享失败</string>
