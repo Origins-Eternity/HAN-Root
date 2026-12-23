@@ -759,6 +759,13 @@ object RootEngine {
                 !terminal.contains("STAGEA_INVALID")) return
             val combos = execSafe("grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6").trim()
             val gates = execSafe("grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8").trim()
+            // 全绿前置门限（usable_gate=1）与紧邻的 RACEPOST 配对：RACEGATE 后跟
+            // RACETIME/RACELANE/（偶发 quarantine）/RACEPOST，用 -A5 取全再过滤，
+            // 直接看到 pooo/rmem/bl/rme/root 的真实值，定位 post-gate 清零卡在哪一项。
+            val gatePost = execSafe(
+                "grep -a -A5 'RACEGATE .*ooo=1 vd=1 ps=1 pi=1 conn=1 lbv=1' $DEV/pwn_auto.log | " +
+                "grep -aE 'RACEGATE|RACEPOST' | head -12"
+            ).trim()
             val stageA = execSafe(
                 "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 12"
             ).trim()
@@ -776,6 +783,7 @@ object RootEngine {
             if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
             if (stageA.isNotEmpty()) onProgress("Stage A 采样:\n$stageA")
             if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
+            if (gatePost.isNotEmpty()) onProgress("全绿门限配对:\n$gatePost")
             if (piStat.isNotEmpty()) onProgress("门限统计:\n$piStat")
             if (stages.isNotEmpty()) onProgress("阶段采样:\n$stages")
         }
@@ -843,6 +851,9 @@ object RootEngine {
                         // 只会反复半命中。这里改为重启完整全量扫描：成功组合仍前置，delay/端口映射不变，
                         // 多数成功点在 attempt=12/29/55/61，重启成本很低。
                         onProgress("竞态已命中但二次采样偶发失效，自动重启全量扫描重试 $quarantineRetries/2…")
+                        // 重试前把本次 Stage A 采样细节（STEPSCAN/STEPRING/STEPPIPE/STAGEA_INVALID）写进日志，
+                        // 否则 STAGEA_INVALID 失败时日志里只有一行结果，看不到 recv/errno/slide 细节。
+                        dumpDiagnostics(terminal)
                         killPwn()
                         Thread.sleep(500)
                         startStage(env)
@@ -921,8 +932,15 @@ object RootEngine {
             return false
         }
 
+        // 【2026-12-22 DVD-AN80 / gfdd1bccc32be】骁龙7 Gen3 1+3+4 三簇主频偏低
+        // （1.8/2.4/2.63GHz），Stage A cross-cache 窗口偏窄、易读回 aux 的 'B' 哨兵
+        // （日志实证 STAGEA_INVALID cred=0 slide=0）。只对 gfdd 内核加大预填密度
+        // (2048→2560)与 slab 稳定等待(20→40ms)，其余机型保持默认零回归；
+        // 用户可通过 /data/local/tmp/pwn_opts 覆盖做 A/B。
+        val gfddTune = if (deviceInfo().kernel.contains("gfdd1bccc32be"))
+            " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
         runStage(
-            "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
+            "env REBIRTH_SCAN=1 REBIRTH_TIMING=1$gfddTune ",
             "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
             4 * 60 * 1000L, 20_000L, fatalOnMiss = true
         )
