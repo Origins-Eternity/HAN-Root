@@ -151,6 +151,13 @@ object RootEngine {
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
 
+        // 【2026-12-24】网络校准前移到软重启前：上方 execSu("id") 已硬性确认 su 通道可用，
+        // 这里不必再赌软重启后 zygote/system_server 重启窗口能否拿到 su，setenforce 0 +
+        // cmd wifi reconnect 一定能执行得到。软重启后 checkRootState() 仍会再兜底一次，
+        // 应对 post-fs-data 重跑把 SELinux 拉回 Enforcing。
+        ensureNetworkPermissive()
+        logSink?.invoke("AUTO_NETWORK_BEFORE_SOFT_REBOOT")
+
         // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
         // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
         val su = runCatching { execSu("$ksud soft-reboot", 10_000) }.getOrNull()
