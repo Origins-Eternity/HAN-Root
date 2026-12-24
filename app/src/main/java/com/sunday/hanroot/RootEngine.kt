@@ -1,11 +1,14 @@
 package com.sunday.hanroot
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * RootEngine — 通过 Shizuku (adb shell, uid 2000) 执行 native 工具，完成整套提权+加载流程。
@@ -346,8 +349,42 @@ object RootEngine {
         }
     }
 
-    /** 修复 LSPosed 专用：优先本地 KernelSU su，Shizuku 仅作回退 */
-    fun isRootedViaSu(): Boolean = shellSuState() == SuState.OK
+    /**
+     * 直接读 KernelSU allowlist 判断 Shell（uid 2000 / com.android.shell）是否已获 root 授权。
+     * 【2026-12-24 实测】magic mount 的 su 是内核 execve 时按进程动态投影的，对 App/Shizuku
+     * 常驻进程不稳：同一台机 16:49 本地 su 通、17:00 入口 su -c id 却失败，导致明明已给
+     * Shell 授权仍弹「请给 Shell 授权」。授权名单才是权威依据，不受投影时机抖动影响。
+     * allowlist 结构（头部 12 字节 "USK" + 版本 + 标志 + 条目数；每条 0x310 字节）：
+     *   0x000 包名(128B)、0x100 uid(u32 LE)、0x104 allow_su(u8, 1=已授权)、0x2bc context。
+     * 走 14444 root shell 读取（App 自身持有，不依赖 su），全程静默不写命令日志。
+     */
+    fun isShellRootAuthorized(): Boolean = runCatching {
+        val b64 = execRootSocket("base64 -w0 /data/adb/ksu/.allowlist", 8_000, log = false)
+            .stdout.trim()
+        if (b64.isEmpty()) return@runCatching false
+        val data = Base64.decode(b64, Base64.DEFAULT)
+        if (data.size < 12 || data[0] != 'U'.code.toByte() ||
+            data[1] != 'S'.code.toByte() || data[2] != 'K'.code.toByte()) {
+            return@runCatching false
+        }
+        val recSize = 0x310
+        val count = minOf(
+            ByteBuffer.wrap(data, 8, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+            (data.size - 12) / recSize
+        )
+        for (i in 0 until count) {
+            val off = 12 + i * recSize
+            if (off + 0x108 > data.size) break
+            val uid = ByteBuffer.wrap(data, off + 0x100, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            val allowSu = data[off + 0x104].toInt() and 0xff
+            if (uid == 2000 && allowSu != 0) return@runCatching true
+        }
+        false
+    }.getOrDefault(false)
+
+    /** 修复 LSPosed 专用：优先本地 KernelSU su，Shizuku 仅作回退；allowlist 授权作权威兜底 */
+    fun isRootedViaSu(): Boolean =
+        shellSuState() == SuState.OK || isShellRootAuthorized()
 
     /**
      * 修复临时 Root 下 LSPosed 未生效。
@@ -539,7 +576,7 @@ object RootEngine {
     }
 
     /** 直接连接 root_payload 暴露的 127.0.0.1:14444 root shell */
-    private fun execRootSocket(cmd: String, timeoutMs: Int): ExecResult {
+    private fun execRootSocket(cmd: String, timeoutMs: Int, log: Boolean = true): ExecResult {
         val socket = java.net.Socket()
         try {
             socket.connect(java.net.InetSocketAddress("127.0.0.1", 14444), 3_000)
@@ -551,7 +588,7 @@ object RootEngine {
             socket.shutdownOutput()
             val out = socket.getInputStream().bufferedReader().use { it.readText() }
             val result = ExecResult(0, out, "")
-            logExec(cmd, result, "socket:14444")
+            if (log) logExec(cmd, result, "socket:14444")
             return result
         } finally {
             runCatching { socket.close() }
