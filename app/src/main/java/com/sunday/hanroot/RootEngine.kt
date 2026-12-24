@@ -131,21 +131,21 @@ object RootEngine {
      * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
      * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
      */
-    fun softReboot(): Result<Unit> = runCatching {
+    fun softReboot(prestartLsp: Boolean = false): Result<Unit> = runCatching {
         // 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket。
         // socket 是 u:r:ueventd:s0，ksud 在其中会静默失败；而 execRootSocket 把退出码
         // 恒写成 0，于是日志显示 "CMD[socket]:14444 exit=0 ksud soft-reboot" 看似成功，
         // 设备却纹丝不动 —— 用户连点 3 次没反应就是这么来的。
-        // 改用 execSu（Shizuku su → 本地 su），与 fixLsposed 里真机验证过的路径一致。
+        // 改用 execSu（本地 su 优先 → Shizuku su 回退）。
         val ksud = "/data/adb/ksu/bin/ksud"
 
         // 先确认 su 通道真的能拿到 root，避免把"su 不可用"误判成软重启成功。
         // 这一步必须成功，否则明确失败并引导用户授权，而不是静默假成功。
         val probe = runCatching { execSu("id", 8_000) }.getOrNull()
-            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
         val probeText = probe.stdout + probe.stderr
         if (!probeText.contains("uid=0(root)")) {
-            throw IllegalStateException("无可用 Root 通道：请先在管理器给 Shell 授权 Root")
+            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
         }
 
         // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
@@ -154,12 +154,43 @@ object RootEngine {
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
 
-        // 【2026-12-24】网络校准前移到软重启前：上方 execSu("id") 已硬性确认 su 通道可用，
-        // 这里不必再赌软重启后 zygote/system_server 重启窗口能否拿到 su，setenforce 0 +
-        // cmd wifi reconnect 一定能执行得到。软重启后 checkRootState() 仍会再兜底一次，
-        // 应对 post-fs-data 重跑把 SELinux 拉回 Enforcing。
         ensureNetworkPermissive()
         logSink?.invoke("AUTO_NETWORK_BEFORE_SOFT_REBOOT")
+
+        if (prestartLsp) {
+            // 【2026-12-24 根因】ksud soft-reboot 在 services 阶段会打 `services already started,
+            // skipping` 跳过模块 service.sh；而 emulated-soft-reboot.sh 的 `lspctl stop
+            // --emulated-soft-reboot` 已把旧 lspd 停掉并退出，/data/adb/lspd/monitor 残留其
+            // bridge socket 名。新 system_server specialize 时去读 monitor 连旧 socket 得到
+            // ECONNREFUSED，重试约 12s 后永久放弃（lspbridge-cd77e4a8 实例 236 次重试日志实证）。
+            // App 进程在软重启 stop 阶段也会被杀死，所以必须由脱离 App 生命周期的独立 root
+            // 脚本在软重启期间提前拉起唯一的新 lspd：在 emulated-soft-reboot.sh 执行完之后、
+            // system_server specialize 之前（boot_completed 清 0 后约 1.4s）拉起新 daemon，
+            // 让它先写 monitor 并监听 bridge，注入桩首轮/重试窗口内即可连上。
+            val scriptB64 = Base64.encodeToString(
+                LSP_PRESTART_SCRIPT.toByteArray(Charsets.UTF_8),
+                Base64.NO_WRAP
+            )
+            val writeR = runCatching {
+                execSu(
+                    "echo '$scriptB64' | base64 -d > /data/local/tmp/han_lsp_prestart.sh && " +
+                            "chmod 755 /data/local/tmp/han_lsp_prestart.sh && echo PRESTART_WRITTEN",
+                    10_000
+                )
+            }.getOrNull()
+            if (writeR != null && (writeR.stdout + writeR.stderr).contains("PRESTART_WRITTEN")) {
+                runCatching {
+                    execSu(
+                        "setsid sh /data/local/tmp/han_lsp_prestart.sh " +
+                                "</dev/null >/data/local/tmp/han_lsp_prestart.out 2>&1 &",
+                        8_000
+                    )
+                }
+                logSink?.invoke("LSP_PRESTART_SOFT_REBOOT_LAUNCHED")
+                return@runCatching Unit
+            }
+            logSink?.invoke("LSP_PRESTART_SCRIPT_WRITE_FAILED_FALLBACK_NORMAL_SR")
+        }
 
         // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
         // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
@@ -360,7 +391,7 @@ object RootEngine {
      * 不用 execRootSocket 直连：14444 是持久 shell 不主动关闭输出流，Java Socket 的
      * readText() 会阻塞超时。log=false 避免 base64 刷进运行日志；全程不依赖 su。
      */
-    fun isShellRootAuthorized(): Boolean = runCatching {
+    private fun isPkgRootAuthorized(pkgName: String): Boolean = runCatching {
         val script = "printf '%s\\n' 'base64 -w0 /data/adb/ksu/.allowlist' | nc 127.0.0.1 14444"
         val b64 = exec(script, 8_000, log = false).stdout.trim()
         if (b64.isEmpty()) return@runCatching false
@@ -371,7 +402,7 @@ object RootEngine {
         }
         val recSize = 0x310
         // 文件尾可能不足整条记录（实测 4 条但末尾少 4 字节），上限必须向上取整，
-        // 否则整除会把最后一条 com.android.shell 截掉；循环内有 off+0x108 越界保护。
+        // 否则整除会把最后一条 com.android.shell 截掉；循环内有越界保护。
         val maxRecords = (data.size - 12 + recSize - 1) / recSize
         val count = minOf(
             ByteBuffer.wrap(data, 8, 4).order(ByteOrder.LITTLE_ENDIAN).int,
@@ -380,16 +411,49 @@ object RootEngine {
         for (i in 0 until count) {
             val off = 12 + i * recSize
             if (off + 0x108 > data.size) break
-            val uid = ByteBuffer.wrap(data, off + 0x100, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            var end = off
+            while (end < off + 128 && data[end].toInt() != 0) end++
+            val pkg = String(data, off, end - off, Charsets.UTF_8)
             val allowSu = data[off + 0x104].toInt() and 0xff
-            if (uid == 2000 && allowSu != 0) return@runCatching true
+            if (pkg == pkgName && allowSu != 0) return@runCatching true
         }
         false
     }.getOrDefault(false)
 
-    /** 修复 LSPosed 专用：优先本地 KernelSU su，Shizuku 仅作回退；allowlist 授权作权威兜底 */
+    fun isShellRootAuthorized(): Boolean = isPkgRootAuthorized("com.android.shell")
+
+    fun isSelfRootAuthorized(): Boolean = isPkgRootAuthorized("com.sunday.hanroot")
+
+    /** 修复 LSPosed / 软重启前检测：本地 HAN Root su 可用、或 HAN Root 已在 allowlist 授权、或 Shell su 兜底。 */
     fun isRootedViaSu(): Boolean =
-        shellSuState() == SuState.OK || isShellRootAuthorized()
+        isSelfRootAuthorized() || shellSuState() == SuState.OK || isShellRootAuthorized()
+
+    private val LSP_PRESTART_SCRIPT: String = """#!/system/bin/sh
+KSUD=/data/adb/ksu/bin/ksud
+DAEMON=/data/adb/modules/zygisk_lsposed/daemon
+TRACE=/data/local/tmp/lsp_prestart_trace.log
+echo "T0 ${'$'}(date '+%H:%M:%S') prestart begin" > "${'$'}TRACE"
+for p in ${'$'}(ps -A -o PID,ARGS | awk '/zygisk_lsposed\/daemon --force/ && !/awk/ {print ${'$'}1}'); do kill -9 ${'$'}p 2>/dev/null; done
+for p in ${'$'}(pidof lspd); do kill -9 ${'$'}p 2>/dev/null; done
+rm -f /data/adb/lspd/monitor
+"${'$'}KSUD" soft-reboot >>"${'$'}TRACE" 2>&1 &
+i=0
+while [ ${'$'}i -lt 50 ]; do
+  [ "${'$'}(getprop sys.boot_completed)" = "0" ] && break
+  sleep 0.1
+  i=${'$'}((i+1))
+done
+echo "BC0 ${'$'}(date '+%H:%M:%S') schedule daemon launch" >> "${'$'}TRACE"
+sleep 1.4
+setsid "${'$'}DAEMON" --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &
+echo "DAEMON_LAUNCHED ${'$'}(date '+%H:%M:%S')" >> "${'$'}TRACE"
+j=0
+while [ ${'$'}j -lt 20 ]; do
+  sleep 2
+  echo "poll j=${'$'}j bc=${'$'}(getprop sys.boot_completed) mon=${'$'}(cat /data/adb/lspd/monitor 2>/dev/null)" >> "${'$'}TRACE"
+  j=${'$'}((j+1))
+done
+"""
 
     /**
      * 修复临时 Root 下 LSPosed 未生效。
@@ -426,7 +490,6 @@ object RootEngine {
     fun fixLsposed(): Result<String> = runCatching {
         val KSUD = "/data/adb/ksu/bin/ksud"
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
-        val ZNCTL = "/data/adb/ksu/bin/znctl"
         val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
         // 0) 先清看门狗计数，避免后续软重启被 rescue-party 抬成完整重启；删不掉就中止修复。
@@ -457,55 +520,13 @@ object RootEngine {
             execSu("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
         }
 
-        // 3) 修复 LSP 前必须先确认 ZygiskNext 已真正注入当前 zygote。
-        //    安装模块后直接点修复会失败：必须先软重启一次让 zygiskd 重新注入。
-        //    未注入时直接返回 NEED_SOFT_REBOOT，不启动 lspd、不重启 zygote。
-        val zn = execSu("$ZNCTL status 2>&1", timeoutMs = 8_000)
-        val znText = zn.stdout + zn.stderr
-        if (!isZygiskInjected(znText)) {
-            return@runCatching "NEED_SOFT_REBOOT"
-        }
-
-        // 4) 手动拉起 LSPosed daemon（成功路径的关键一步）。
-        //    【坑】execRoot 走 14444 socket，后台 setsid 子进程继承 socket 流导致阻塞/失败；
-        //    必须走 Shizuku 的 `su -c` 通道。daemon wrapper 会 segfault，但只要 lspd 进程
-        //    起来、lspctl 能读出版本即视为成功（真机 08:49 验证）。
-        // Root 后一律走本地 KernelSU su，不再依赖 Shizuku 进程；Shizuku 不可用时 daemon 仍要能拉起。
-        runCatching {
-            execSu(
-                "setsid $DAEMON --force >/data/local/tmp/han_lspd.log 2>&1 < /dev/null &",
-                timeoutMs = 8_000
-            )
-        }
-        var daemonOnline = false
-        for (i in 0 until 20) {
-            Thread.sleep(500)
-            val st = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
-            val s = st.stdout + st.stderr
-            if (s.contains("LSPosed", ignoreCase = true) &&
-                    !s.contains("cannot connect", ignoreCase = true)) {
-                daemonOnline = true
-                break
-            }
-        }
-        if (!daemonOnline) throw IllegalStateException("LSPosed daemon 启动失败")
-
-        // 5) daemon 起来后若 System server 仍未连接，返回 NEED_REBOOT（不再误报
-        //    "Zygisk 未注入"、也不再无意义反复软重启）。
-        //    【2026-12-24】实测：此时 ZygiskNext 已注入（inject_state:1、zygote_states:2），
-        //    daemon 也已在线，唯一问题是 daemon 晚于 system_server fork，注入桩错过连接窗口。
-        //    再软重启只会杀掉 daemon 回到原点；旧实现用 `setprop ctl.restart zygote` 全量重建
-        //    zygote 在 ZygiskNext 1.5.3 / Android 17(SDK37) 上会卡屏后整机重启、丢临时 Root。
-        //    总根因是 ksud post-fs-data 卡在 sepolicy 阶段不退出，导致 soft-reboot 的 services
-        //    阶段没跑、daemon 不自启。App 侧如实返回状态，不假报成功、不误导反复软重启。
-        // 用 execSu（本地 su 优先、Shizuku su 回退）并容错：只给 Shell 授权、未给 HAN Root 时
-        // 本地 su 不通，绝不能因这一句复检抛异常导致整轮修复失败。
-        val afterDaemon = runCatching { execSu("$LSPCTL status 2>&1", timeoutMs = 8_000) }.getOrNull()
-        if (afterDaemon != null &&
-            (afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
-            return@runCatching "OK"
-        }
-        "NEED_REBOOT"
+        // 3) 已确认 system_server 未连接时，统一交给「预拉 daemon 的软重启」处理：
+        //    - 若 ZygiskNext 未注入，软重启的 post-fs-data 会重启 zygiskd 并注入 zygote；
+        //    - 若已注入但 daemon 错过 system_server，预拉脚本会在 system_server specialize
+        //      前把新 lspd 拉起来并写好 monitor，让它首轮即连上。
+        //    【不再在这里原地 setsid daemon --force】旧实现每点一次就多留一个 lspd，
+        //    实测同一台机累积 5 个 lspd、多个 bridge socket 并存，monitor 被反复覆盖。
+        return@runCatching "NEED_SOFT_REBOOT"
     }
 
     /**
@@ -524,7 +545,11 @@ object RootEngine {
         val s = st?.let { it.stdout + it.stderr }.orEmpty()
         if (s.contains("LSPosed", ignoreCase = true) &&
             !s.contains("cannot connect", ignoreCase = true)) {
-            return@runCatching "ALREADY_ONLINE"
+            if (s.contains("System server: connected", ignoreCase = true)) {
+                return@runCatching "STARTED_CONNECTED"
+            }
+            logSink?.invoke("LSP_DAEMON_ONLINE_BUT_SYS_NOT_CONNECTED")
+            return@runCatching "STARTED_SYS_NOT_CONNECTED"
         }
         // 走模块正规自启路径 ksud services（执行 zygisk_lsposed/service.sh 里的
         // "daemon --force &"），实测干净完成且 SELinux 保持 Permissive；这比直接拉 daemon
