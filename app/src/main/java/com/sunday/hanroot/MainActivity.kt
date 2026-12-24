@@ -304,11 +304,15 @@ class MainActivity : AppCompatActivity() {
                             val state = result.getOrNull()
                             if (state == "NEED_SOFT_REBOOT") {
                                 // 安装模块后必须先软重启，让 ZygiskNext 重新注入；未注入时不允许继续修复。
+                                // 【2026-12-24】打标记：soft-reboot 会杀掉用户态 LSPosed daemon，
+                                // 重启回来后 checkRootState() 据此自动补拉 daemon，一次点击闭环，
+                                // 不再需要用户二次点击触发旧的 ctl.restart zygote 卡屏路径。
                                 // 入口已做过 WiFi 风险提示，此处直接执行软重启。
                                 showConfirmDialog(
                                     getString(R.string.lsposed_need_soft_reboot_title),
                                     getString(R.string.lsposed_need_soft_reboot_message)
                                 ) {
+                                    prefs.edit().putBoolean("lsp_fix_pending", true).apply()
                                     performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
                                 }
                             } else if (state == "NEED_REBOOT") {
@@ -1187,6 +1191,16 @@ class MainActivity : AppCompatActivity() {
                 markRootDone()
                 runOnUiThread {
                     if (!busy) showRootedState()
+                }
+                // 【2026-12-24】soft-reboot 会杀掉用户态 LSPosed daemon 且不自启：
+                // 若上次是「修复 LSP」触发的软重启，消费标记后自动补拉 daemon，
+                // 避免 zygisk 注入成功但 LSP 一直未激活、用户再点修复又触发卡屏重启。
+                // 放在状态恢复之后执行，避免其最长约 10s 的等待拖慢「已 Root」界面。
+                if (prefs.getBoolean("lsp_fix_pending", false)) {
+                    prefs.edit().putBoolean("lsp_fix_pending", false).apply()
+                    RootEngine.ensureLspDaemon()
+                        .onSuccess { out -> out.lineSequence().forEach { appendLog("LSP_RESUME: $it") } }
+                        .onFailure { e -> appendLog("LSP_RESUME failed: ${e.message}") }
                 }
             } else {
                 // 【2026-12-20】失败锁按 boot_id 持久化：同一次开机内 root 失败过就锁死，
