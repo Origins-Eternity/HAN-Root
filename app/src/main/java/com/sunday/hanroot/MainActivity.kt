@@ -1931,6 +1931,29 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[7/7] 完成，请到 SukiSU Nova 授权 Shell")
                 appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
                 appendLog("DONE")
+                // 【2026-12-24】实测：KernelSU 的 magic mount 只对 shell 类 context 投影 su，
+                // 给 HAN Root 本体授权无法让 App 本地 su 通；修复 LSP / 软重启必须 Shell 授权。
+                // Root 成功后主动检测一次 su 通道，未就绪就弹准确引导（此前文案误导去给
+                // HAN Root 授权），避免用户事后点修复才被拦住、反复授权无效。
+                appendLog("[7/7] 检测 Shell su 通道…")
+                // 异步探测，避免未授权时 su 超时阻塞主流程 thread 的 finally 收尾（日志改名/按钮恢复）。
+                // 必须容错：探测异常绝不能冒泡到外层 catch，否则会把已成功的 Root 误标 flowFailed。
+                thread {
+                    val shellRootReady = runCatching { RootEngine.isRootedViaSu() }.getOrDefault(false)
+                    if (shellRootReady) {
+                        appendLog("[7/7] Shell su 已就绪")
+                    } else {
+                        appendLog("[7/7] Shell 未授权 su，弹授权引导")
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                showConfirmDialog(
+                                    getString(R.string.root_auth_needed_title),
+                                    getString(R.string.root_auth_needed_message)
+                                ) { openRootManager() }
+                            }
+                        }
+                    }
+                }
             } catch (e: Throwable) {
                 flowFailed = true
                 // 【2026-12-20】失败锁按 boot_id 持久化：同一次开机内失败过就锁死，
