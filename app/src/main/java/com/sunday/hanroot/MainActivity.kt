@@ -1929,7 +1929,7 @@ class MainActivity : AppCompatActivity() {
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
                 markRootDone()
-                appendLog("[7/7] 完成，请到 SukiSU Nova 授权 Shell")
+                appendLog("[7/7] 完成，可在管理器给 HAN Root 授权")
                 appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
                 appendLog("DONE")
                 // 【2026-12-24 更新】只需给 HAN Root 本体授权即可：本地 su 优先走 HAN Root 的

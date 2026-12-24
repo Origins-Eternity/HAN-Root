@@ -213,7 +213,25 @@ int main(int argc, char **argv) {
             wr32(hit, NEW);
             fprintf(stderr, "uapi_patched=1 uapi=%d off=0x%zx\n", uapi, hit);
         } else {
-            fprintf(stderr, "uapi_patched=0 (movk pattern not found, keep original)\n");
+            /* 官方 v3.3.2 android12-5.10 等新 ko 原生即 UAPI7：do_get_info 用
+             * mov x8, #0x700000007 (orr x8, xzr, #imm，编码 0xb2000be8) 一次写入。
+             * 目标也是 7 时无需改二进制，如实报原生匹配，避免日志误显 uapi_patched=0。 */
+            int native_uapi7 = 0;
+            for (int i=0;i<shnum && !native_uapi7;i++) {
+                const char *sn = shstrtab + sh[i].name;
+                if (strcmp(sn, ".text") != 0) continue;
+                size_t t0 = (size_t)sh[i].offset, t1 = t0 + (size_t)sh[i].size;
+                for (size_t p = t0; p + 4 <= t1; p += 4) {
+                    if (rd32(p) == 0xb2000be8u) { native_uapi7 = 1; break; }
+                }
+            }
+            if (native_uapi7 && uapi == 7) {
+                fprintf(stderr, "uapi_patched=1 uapi=%d (native UAPI7, unchanged)\n", uapi);
+            } else if (native_uapi7) {
+                fprintf(stderr, "uapi_patched=0 native UAPI7 ko, target uapi=%d differs (keep native 7)\n", uapi);
+            } else {
+                fprintf(stderr, "uapi_patched=0 (movk pattern not found, keep original)\n");
+            }
         }
     }
 

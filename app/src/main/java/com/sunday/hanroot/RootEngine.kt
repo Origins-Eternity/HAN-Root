@@ -761,9 +761,21 @@ done
          */
         val koVermagic: String
             get() = "$kernel SMP preempt mod_unload modversions aarch64"
-        /** 按内核构建串选择 ABI 匹配的 ko 文件名：AMM-AN00 用单独编译的 GKI 布局 ko，其余沿用内置 Magic5 ko。 */
+        /** 按内核构建串与 GKI 分支选择 ABI 匹配的 ko：5.10 用官方 5.10 预编译 ko，AMM 用单独编译 ko，其余沿用 Magic5 ko。 */
         val koAsset: String
-            get() = if (kernel.contains("gef70c8ac1ab0")) "ksu-amm-gef70c8a.ko" else "ksu-magic5-35257-uapi6.ko"
+            get() = when {
+                // 【2026-12-24 LGE-AN00 根因】5.10 不能硬套为 5.15 编译的 ksu-magic5 ko：
+                // 符号名不同（_printk vs printk、__alloc_pages vs __alloc_pages_nodemask、
+                // __cfi_slowpath_diag vs __cfi_slowpath、__clean_dcache_area_pou/poc），且
+                // 5.10 没有 set_cred_ucounts / cred->ucounts 字段，硬加载要么 Unknown symbol
+                // 拒载，要么按错 cred 偏移写坏凭据。改用 KernelSU 官方 v3.3.2 release 的
+                // 5.10 预编译 ko（原生 5.10 结构布局与符号，原生 UAPI=7，与官方 v3.3.2 管理器配套）。
+                kernelMode == KernelMode.KSU_510 ->
+                    if (kernel.contains("android13")) "ksu-332-android13-510.ko"
+                    else "ksu-332-android12-510.ko"
+                kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
+                else -> "ksu-magic5-35257-uapi6.ko"
+            }
     }
 
     /**
@@ -1157,7 +1169,9 @@ done
             echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null
             echo 0 > /sys/module/module/parameters/sig_enforce 2>/dev/null
             dmesg -c >/dev/null 2>&1
-            (setsid insmod $KSU_FINAL > $DEV/insmod.out 2>&1 &)
+            INSMOD=/system/bin/insmod
+            [ -x "${'$'}INSMOD" ] || INSMOD=insmod
+            (setsid "${'$'}INSMOD" $KSU_FINAL > $DEV/insmod.out 2>&1 &)
         """.trimIndent()
         val r = rootExec(cmd)
         var mod = ""
@@ -1166,7 +1180,22 @@ done
             mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
             if (mod.contains("kernelsu") && mod.contains("Live")) break
         }
-        if (!mod.contains("kernelsu")) throw IllegalStateException("insmod 失败: ${r.stderr}")
+        if (!mod.contains("kernelsu")) {
+            // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
+            // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
+            val insmodOut = runCatching {
+                rootExec("cat $DEV/insmod.out 2>/dev/null").stdout.trim()
+            }.getOrDefault("")
+            val dmesg = runCatching {
+                rootExec("dmesg 2>/dev/null | grep -iE 'kernelsu|ksu|insmod|Unknown symbol|version|relocation|CFI|Oops|BUG|Unable to handle' | tail -30").stdout.trim()
+            }.getOrDefault("")
+            val detail = buildString {
+                if (insmodOut.isNotBlank()) append(" INSMOD_OUT: ").append(insmodOut)
+                if (dmesg.isNotBlank()) append(" DMESG: ").append(dmesg)
+                if (isBlank()) append(' ').append((r.stderr + " " + r.stdout).trim().ifBlank { "模块未出现在 /proc/modules" })
+            }
+            throw IllegalStateException("insmod 失败:$detail")
+        }
         if (!mod.contains("Live")) {
             val insmodOut = rootExec("cat $DEV/insmod.out 2>/dev/null").stdout.trim()
             val dmesg = rootExec("dmesg 2>/dev/null | grep -iE \"kernelsu|ksu|insmod\" | tail -30").stdout.trim()
