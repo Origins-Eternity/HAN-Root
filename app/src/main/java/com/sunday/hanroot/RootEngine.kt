@@ -356,11 +356,13 @@ object RootEngine {
      * Shell 授权仍弹「请给 Shell 授权」。授权名单才是权威依据，不受投影时机抖动影响。
      * allowlist 结构（头部 12 字节 "USK" + 版本 + 标志 + 条目数；每条 0x310 字节）：
      *   0x000 包名(128B)、0x100 uid(u32 LE)、0x104 allow_su(u8, 1=已授权)、0x2bc context。
-     * 走 14444 root shell 读取（App 自身持有，不依赖 su），全程静默不写命令日志。
+     * 走 printf | nc 127.0.0.1 14444（经 Shizuku exec，与 [3/7]~[7/7] 同一条已验证通道）读取，
+     * 不用 execRootSocket 直连：14444 是持久 shell 不主动关闭输出流，Java Socket 的
+     * readText() 会阻塞超时。log=false 避免 base64 刷进运行日志；全程不依赖 su。
      */
     fun isShellRootAuthorized(): Boolean = runCatching {
-        val b64 = execRootSocket("base64 -w0 /data/adb/ksu/.allowlist", 8_000, log = false)
-            .stdout.trim()
+        val script = "printf '%s\\n' 'base64 -w0 /data/adb/ksu/.allowlist' | nc 127.0.0.1 14444"
+        val b64 = exec(script, 8_000, log = false).stdout.trim()
         if (b64.isEmpty()) return@runCatching false
         val data = Base64.decode(b64, Base64.DEFAULT)
         if (data.size < 12 || data[0] != 'U'.code.toByte() ||
@@ -576,7 +578,7 @@ object RootEngine {
     }
 
     /** 直接连接 root_payload 暴露的 127.0.0.1:14444 root shell */
-    private fun execRootSocket(cmd: String, timeoutMs: Int, log: Boolean = true): ExecResult {
+    private fun execRootSocket(cmd: String, timeoutMs: Int): ExecResult {
         val socket = java.net.Socket()
         try {
             socket.connect(java.net.InetSocketAddress("127.0.0.1", 14444), 3_000)
@@ -588,7 +590,7 @@ object RootEngine {
             socket.shutdownOutput()
             val out = socket.getInputStream().bufferedReader().use { it.readText() }
             val result = ExecResult(0, out, "")
-            if (log) logExec(cmd, result, "socket:14444")
+            logExec(cmd, result, "socket:14444")
             return result
         } finally {
             runCatching { socket.close() }
