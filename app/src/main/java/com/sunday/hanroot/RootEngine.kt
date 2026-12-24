@@ -179,6 +179,10 @@ object RootEngine {
                 )
             }.getOrNull()
             if (writeR != null && (writeR.stdout + writeR.stderr).contains("PRESTART_WRITTEN")) {
+                // 先启动「只负责盯新 zygote 并拉 daemon」的看护脚本（经 su -c，继承正确的
+                // ksu context 与 mount namespace）；ksud soft-reboot 仍由 App 的 execSu
+                // 直接下发 —— 17:40 实测把 soft-reboot 放进 14444 的 mount ns 里跑会导致
+                // post-fs-data 后 boot_completed 一直为 0，最终拖成完整重启丢临时 Root。
                 runCatching {
                     execSu(
                         "setsid sh /data/local/tmp/han_lsp_prestart.sh " +
@@ -186,10 +190,12 @@ object RootEngine {
                         8_000
                     )
                 }
-                logSink?.invoke("LSP_PRESTART_SOFT_REBOOT_LAUNCHED")
-                return@runCatching Unit
+                logSink?.invoke("LSP_PRESTART_WATCHER_LAUNCHED")
+                Thread.sleep(300)
+                // 不 return，继续走下方正常 softReboot 下发逻辑（同 su context / mount ns）
+            } else {
+                logSink?.invoke("LSP_PRESTART_SCRIPT_WRITE_FAILED_FALLBACK_NORMAL_SR")
             }
-            logSink?.invoke("LSP_PRESTART_SCRIPT_WRITE_FAILED_FALLBACK_NORMAL_SR")
         }
 
         // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
@@ -429,29 +435,38 @@ object RootEngine {
         isSelfRootAuthorized() || shellSuState() == SuState.OK || isShellRootAuthorized()
 
     private val LSP_PRESTART_SCRIPT: String = """#!/system/bin/sh
-KSUD=/data/adb/ksu/bin/ksud
 DAEMON=/data/adb/modules/zygisk_lsposed/daemon
 TRACE=/data/local/tmp/lsp_prestart_trace.log
-echo "T0 ${'$'}(date '+%H:%M:%S') prestart begin" > "${'$'}TRACE"
+OLD_ZP=${'$'}(pidof zygote64)
+echo "T0 ${'$'}(date '+%H:%M:%S') watcher begin old_zygote=${'$'}OLD_ZP" > "${'$'}TRACE"
+# 先清掉旧 lspd 及其 wrapper，避免多 daemon 抢 monitor
 for p in ${'$'}(ps -A -o PID,ARGS | awk '/zygisk_lsposed\/daemon --force/ && !/awk/ {print ${'$'}1}'); do kill -9 ${'$'}p 2>/dev/null; done
 for p in ${'$'}(pidof lspd); do kill -9 ${'$'}p 2>/dev/null; done
-rm -f /data/adb/lspd/monitor
-"${'$'}KSUD" soft-reboot >>"${'$'}TRACE" 2>&1 &
+# 等 soft-reboot 真正开始（boot_completed 清 0），再等新 zygote64 出现
 i=0
-while [ ${'$'}i -lt 50 ]; do
+while [ ${'$'}i -lt 80 ]; do
   [ "${'$'}(getprop sys.boot_completed)" = "0" ] && break
   sleep 0.1
   i=${'$'}((i+1))
 done
-echo "BC0 ${'$'}(date '+%H:%M:%S') schedule daemon launch" >> "${'$'}TRACE"
-sleep 1.4
+echo "BC0 ${'$'}(date '+%H:%M:%S') boot_completed=0" >> "${'$'}TRACE"
+j=0
+while [ ${'$'}j -lt 300 ]; do
+  NZ=${'$'}(pidof zygote64)
+  if [ -n "${'$'}NZ" ] && [ "${'$'}NZ" != "${'$'}OLD_ZP" ]; then break; fi
+  sleep 0.1
+  j=${'$'}((j+1))
+done
+echo "NEW_ZYGOTE ${'$'}(date '+%H:%M:%S.%N') pid=${'$'}(pidof zygote64) old=${'$'}OLD_ZP" >> "${'$'}TRACE"
+# 此刻 emulated-soft-reboot.sh 早已执行完、post-fs-data/start 已进行；
+# system_server 注入桩还有约 12s 连接重试窗口，此时拉 daemon（约 3s 建 bridge）刚好赶上。
 setsid "${'$'}DAEMON" --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &
 echo "DAEMON_LAUNCHED ${'$'}(date '+%H:%M:%S')" >> "${'$'}TRACE"
-j=0
-while [ ${'$'}j -lt 20 ]; do
+k=0
+while [ ${'$'}k -lt 20 ]; do
   sleep 2
-  echo "poll j=${'$'}j bc=${'$'}(getprop sys.boot_completed) mon=${'$'}(cat /data/adb/lspd/monitor 2>/dev/null)" >> "${'$'}TRACE"
-  j=${'$'}((j+1))
+  echo "poll k=${'$'}k bc=${'$'}(getprop sys.boot_completed) mon=${'$'}(cat /data/adb/lspd/monitor 2>/dev/null)" >> "${'$'}TRACE"
+  k=${'$'}((k+1))
 done
 """
 
