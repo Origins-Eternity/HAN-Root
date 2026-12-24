@@ -1125,7 +1125,12 @@ done
         // 【2026-12-23 DVD-AN80】32 组合 × 3 pass × 40 delay 完整一轮约需 6 分钟，
         // 4 分钟超时只扫到约 20/32 个组合（19:31 日志实证：0 命中即超时）。
         // crow 平台放宽到 8 分钟保证完整扫描表至少跑完一轮；其他内核保持 4 分钟。
-        val exploitTimeoutMs = if (slowSoc) 8 * 60 * 1000L else 4 * 60 * 1000L
+        // 【2026-12-24 MAA-AN00 gd1cdcc28f0f7】5.15.194 荣耀100（MAA）Stage A 用默认调参已能成功，
+        // 但 4 分钟预算在 Stage B 阶段不够扫完 32 组（21:15 日志：卡在 combo 9 的 holder release
+        // 20 秒/attempt 空等，4 分钟耗尽）。holder release bug 已修，同时给 gd1cdcc28f0f7 放宽到
+        // 8 分钟（不加 prefill/groom 调参，避免影响 90GT 等正常默认路径）。
+        val extraTimeout = slowSoc || deviceInfo().kernel.contains("gd1cdcc28f0f7")
+        val exploitTimeoutMs = if (extraTimeout) 8 * 60 * 1000L else 4 * 60 * 1000L
         if (lgeTargeted) {
             runStage(
                 lgeEnv(0),
