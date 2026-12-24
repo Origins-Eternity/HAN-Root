@@ -815,7 +815,12 @@ class MainActivity : AppCompatActivity() {
             // 截图实锤：BakaSU/ReSukiSU 当前 UAPI7；SukiSU Nova/Ultra 3.0.0-r1 是 UAPI7
             // （管理器版本行显示 35189-7，内核驱动 35257-6 是旧 ko 的上报值）
             isBaka || p.contains("ksunext") -> 7
-            isSuki && ver != null && ver.first == 3 && ver.second == 0 -> 7
+            // 【2026-12-24 MAA-AN00 截图实锤】SukiSU Nova v3.0.0 的 APK versionName 只有
+            // "v3.0.0"，UI 里显示的 "v3.0.0 (35000-6)" 是它自己拼的 versionCode-UAPI，
+            // 拿不到括号后缀，必须按 versionCode 分段：35000-6 → UAPI6，35189-7 → UAPI7。
+            // 误判成 7 会让内核报 35257-7，管理器 UAPI6 < 内核7 → 红条「需要更新管理器」。
+            isSuki && ver != null && ver.first == 3 && ver.second == 0 ->
+                if (code >= 35189) 7 else if (code >= 35000) 6 else 7
             // KernelSU 官方同版本名不同构建的 UAPI 也不同，必须按 versionCode 分段：
             // 32680(3.3.1)→5、32735(3.3.1-55)→6、32767(3.3.2)→7（均有截图实锤）
             isKsu && code >= 32767 -> 7
@@ -826,7 +831,8 @@ class MainActivity : AppCompatActivity() {
             isKsu && ver != null && ver.first == 3 && ver.second == 3 && ver.third == 0 -> 5
             code in 33200..33999 -> 7
             code in 32730..32799 -> 6
-            code in 35000..35999 || code in 43000..43999 -> 7
+            code in 35000..35188 -> 6
+            code in 35189..35999 || code in 43000..43999 -> 7
             n.contains("4.3") || n.contains("3.4") -> 7
             n.contains("4.2.0") -> 4
             p.contains("kernelsu") -> 2
