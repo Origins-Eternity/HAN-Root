@@ -316,7 +316,8 @@ class MainActivity : AppCompatActivity() {
                                     performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
                                 }
                             } else if (state == "NEED_REBOOT") {
-                                // Zygisk 注入链断裂，App 内无解；如实提示，不假报成功、不禁用按钮
+                                // daemon 已起但 system_server 未连接（软重启后 daemon 晚于
+                                // system_server fork），再软重启无益；如实提示，不假报成功、不禁用按钮
                                 toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
                             } else {
                                 // 真实检测到 System server: connected 才算修复成功
