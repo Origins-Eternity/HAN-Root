@@ -370,9 +370,12 @@ object RootEngine {
             return@runCatching false
         }
         val recSize = 0x310
+        // 文件尾可能不足整条记录（实测 4 条但末尾少 4 字节），上限必须向上取整，
+        // 否则整除会把最后一条 com.android.shell 截掉；循环内有 off+0x108 越界保护。
+        val maxRecords = (data.size - 12 + recSize - 1) / recSize
         val count = minOf(
             ByteBuffer.wrap(data, 8, 4).order(ByteOrder.LITTLE_ENDIAN).int,
-            (data.size - 12) / recSize
+            maxRecords
         )
         for (i in 0 until count) {
             val off = 12 + i * recSize
@@ -495,8 +498,11 @@ object RootEngine {
         //    zygote 在 ZygiskNext 1.5.3 / Android 17(SDK37) 上会卡屏后整机重启、丢临时 Root。
         //    总根因是 ksud post-fs-data 卡在 sepolicy 阶段不退出，导致 soft-reboot 的 services
         //    阶段没跑、daemon 不自启。App 侧如实返回状态，不假报成功、不误导反复软重启。
-        val afterDaemon = execLocalSuOnly("$LSPCTL status 2>&1", timeoutMs = 8_000)
-        if ((afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
+        // 用 execSu（本地 su 优先、Shizuku su 回退）并容错：只给 Shell 授权、未给 HAN Root 时
+        // 本地 su 不通，绝不能因这一句复检抛异常导致整轮修复失败。
+        val afterDaemon = runCatching { execSu("$LSPCTL status 2>&1", timeoutMs = 8_000) }.getOrNull()
+        if (afterDaemon != null &&
+            (afterDaemon.stdout + afterDaemon.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
         "NEED_REBOOT"
@@ -511,10 +517,10 @@ object RootEngine {
     fun ensureLspDaemon(): Result<String> = runCatching {
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
         val ZNCTL = "/data/adb/ksu/bin/znctl"
-        val zn = runCatching { execLocalSuOnly("$ZNCTL status 2>&1", 8_000) }.getOrNull()
+        val zn = runCatching { execSu("$ZNCTL status 2>&1", 8_000) }.getOrNull()
         val znText = zn?.let { it.stdout + it.stderr }.orEmpty()
         if (!isZygiskInjected(znText)) return@runCatching "SKIP_NO_ZYGISK"
-        val st = runCatching { execLocalSuOnly("$LSPCTL status 2>&1", 8_000) }.getOrNull()
+        val st = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
         val s = st?.let { it.stdout + it.stderr }.orEmpty()
         if (s.contains("LSPosed", ignoreCase = true) &&
             !s.contains("cannot connect", ignoreCase = true)) {
@@ -523,11 +529,11 @@ object RootEngine {
         // 走模块正规自启路径 ksud services（执行 zygisk_lsposed/service.sh 里的
         // "daemon --force &"），实测干净完成且 SELinux 保持 Permissive；这比直接拉 daemon
         // 更符合 LSPosed 的启动设计。
-        runCatching { execLocalSuOnly("/data/adb/ksud services >/dev/null 2>&1", 12_000) }
+        runCatching { execSu("/data/adb/ksud services >/dev/null 2>&1", 12_000) }
         var daemonOnline = false
         for (i in 0 until 20) {
             Thread.sleep(500)
-            val cur = runCatching { execLocalSuOnly("$LSPCTL status 2>&1", 8_000) }.getOrNull()
+            val cur = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
             val c = cur?.let { it.stdout + it.stderr }.orEmpty()
             if (c.contains("LSPosed", ignoreCase = true) &&
                 !c.contains("cannot connect", ignoreCase = true)) {
@@ -538,7 +544,7 @@ object RootEngine {
         }
         if (!daemonOnline) return@runCatching "DAEMON_START_FAILED"
         // 如实记录 system_server 是否已连接；daemon 晚于 system_server fork 时仍可能 not connected。
-        val sys = runCatching { execLocalSuOnly("$LSPCTL status 2>&1", 8_000) }.getOrNull()
+        val sys = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
         val sysText = sys?.let { it.stdout + it.stderr }.orEmpty()
         if (sysText.contains("System server: connected", ignoreCase = true)) {
             "STARTED_CONNECTED"
