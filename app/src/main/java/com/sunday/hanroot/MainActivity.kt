@@ -126,6 +126,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logFile: File
     private var logModel = "UNKNOWN"
     private var logTimeTag = ""
+    /** 分享按钮当前对应的日志文件（启动时指向最近一次尝试日志，而不是内部 startup.log） */
+    private var shareTargetFile: File? = null
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
@@ -519,6 +521,7 @@ class MainActivity : AppCompatActivity() {
         }
         logTimeTag = tag
         logFile = candidate
+        shareTargetFile = candidate
     }
 
     /**
@@ -542,8 +545,13 @@ class MainActivity : AppCompatActivity() {
         val ok = try {
             logFile.exists() && logFile.renameTo(target)
         } catch (_: Exception) { false }
-        if (ok) logFile = target
-        else appendLog("日志改名失败，保留文件名：${logFile.name}")
+        if (ok) {
+            logFile = target
+            shareTargetFile = target
+        } else {
+            shareTargetFile = logFile
+            appendLog("日志改名失败，保留文件名：${logFile.name}")
+        }
     }
 
     /** 失败阶段标签：竞态步骤区分 stageA（Stage A 未就绪）与 stageB（Stage A 已就绪后），其余步骤标 stepN。 */
@@ -605,11 +613,18 @@ class MainActivity : AppCompatActivity() {
         val latest = logDir().listFiles { f ->
             f.isFile && f.name.endsWith(".txt")
         }?.maxByOrNull { it.lastModified() }
+        // 【2026-12-25】启动/检查更新日志不再写入尝试日志，也不在空目录时预建 -RUNNING 占位：
+        // 统一写内部 filesDir/startup.log，避免把启动日志污染进上一次尝试，或下次启动被误标
+        // 成「失败-stepN-异常中断」。只有用户真正点开始 Root 时 newLogFile() 才建尝试日志。
+        logFile = File(filesDir, "startup.log")
         if (latest == null) {
-            newLogFile(RootEngine.deviceInfo().model)
+            logModel = safeNamePart(RootEngine.deviceInfo().model)
+            logTimeTag = ""
+            shareTargetFile = null
             return
         }
-        logFile = latest
+        // 仅用于界面展示与分享：最近一次尝试日志
+        shareTargetFile = latest
         // 从文件名还原型号/时间前缀
         val parts = latest.nameWithoutExtension.split("-")
         if (parts.size >= 2) {
@@ -2056,7 +2071,15 @@ class MainActivity : AppCompatActivity() {
         val line = "[${timeFmt.format(Date())}] $msg"
         synchronized(logLock) {
             logBuf.appendLine(line)
-            try { logFile.appendText(line + "\n") } catch (_: Exception) {}
+            // 【2026-12-25】逐行 fsync 落盘：整机在 6/7 insmod 等阶段突然重启/panic 时，
+            // 页缓存里的日志尾部会丢失，导致下次启动只能看到很早的 [2/7] 并误标 step2-异常中断。
+            try {
+                java.io.FileOutputStream(logFile, true).use { out ->
+                    out.write((line + "\n").toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    out.fd.sync()
+                }
+            } catch (_: Exception) {}
         }
         runOnUiThread {
             tvLog.text = logBuf.toString()
@@ -2084,11 +2107,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun shareLog() {
         try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", logFile)
+            val target = shareTargetFile ?: logFile
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", target)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject) + " " + logFile.name)
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject) + " " + target.name)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(intent, getString(R.string.btn_share)))
