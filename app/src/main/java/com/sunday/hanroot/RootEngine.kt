@@ -531,20 +531,26 @@ done
             throw IllegalStateException("未找到 ksud（$KSUD 不存在或不可执行）")
         }
         // 0) 模块完整性检查：Zygisk Next(zygisksu) 与 LSPosed(zygisk_lsposed) 都必须已安装且未禁用。
-        //    App 不内置模块 zip，缺失时明确列出缺哪个，由 MainActivity 弹引导框，不再笼统弹「修复失败」。
+        //    【2026-12-25 误报修复】ksud 安装脚本里 `$BOOTMODE && MODDIRNAME=modules_update`：
+        //    在运行中的系统里装模块时，文件先落在 /data/adb/modules_update/<id>，要等软重启/
+        //    开机才合并到 /data/adb/modules/<id>。旧检查只看后者，刚装完会误报「缺少模块」。
+        //    现在两处都认；若仅在 modules_update 中，返回 MODULES_PENDING 引导先软重启激活。
         val mchk = execSu(
-            """Z=0; L=0
-                |[ -f /data/adb/modules/zygisksu/module.prop ] && [ ! -e /data/adb/modules/zygisksu/disable ] && Z=1
-                |[ -f /data/adb/modules/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules/zygisk_lsposed/disable ] && L=1
-                |echo Z=${'$'}Z L=${'$'}L""".trimMargin(),
+            """Z=0; L=0; P=0
+                |[ -f /data/adb/modules/zygisksu/module.prop ] && [ ! -e /data/adb/modules/zygisksu/disable ] && [ ! -e /data/adb/modules/zygisksu/remove ] && Z=1
+                |[ "${'$'}Z" = 0 ] && [ -f /data/adb/modules_update/zygisksu/module.prop ] && [ ! -e /data/adb/modules_update/zygisksu/disable ] && [ ! -e /data/adb/modules_update/zygisksu/remove ] && { Z=1; P=1; }
+                |[ -f /data/adb/modules/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules/zygisk_lsposed/remove ] && L=1
+                |[ "${'$'}L" = 0 ] && [ -f /data/adb/modules_update/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/remove ] && { L=1; P=1; }
+                |echo Z=${'$'}Z L=${'$'}L P=${'$'}P""".trimMargin(),
             timeoutMs = 8_000
         )
         if (mchk.exitCode == 126 || mchk.exitCode == 127 || execDenied(mchk)) {
             throw IllegalStateException("Root 通道执行失败（exit=${mchk.exitCode}），请确认已在管理器给 HAN Root 授权")
         }
-        val mm = Regex("""Z=(\d+) L=(\d+)""").find(mchk.stdout + mchk.stderr)
+        val mm = Regex("""Z=(\d+) L=(\d+) P=(\d+)""").find(mchk.stdout + mchk.stderr)
         val hasZygisk = mm?.groupValues?.get(1) == "1"
         val hasLsposed = mm?.groupValues?.get(2) == "1"
+        val modulesPending = mm?.groupValues?.get(3) == "1"
         if (!hasZygisk || !hasLsposed) {
             val missing = buildList {
                 if (!hasZygisk) add("Zygisk Next（zygisksu）")
@@ -555,7 +561,14 @@ done
                     "请先在 KernelSU / SukiSU 管理器中安装并启用这些模块，再点「修复 LSPosed」。"
             )
         }
-        val dchk = execSu("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        if (modulesPending) {
+            // 模块已安装但还在 modules_update 暂存区：此刻还无法注入/拉 daemon，
+            // 明确提示软重启激活，而不是误报「缺少模块」。
+            throw IllegalStateException("MODULES_PENDING:模块已安装，尚未生效，需要软重启激活")
+        }
+        val dchk = execSu(
+            "[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000
+        )
         if (dchk.exitCode == 126 || dchk.exitCode == 127 || execDenied(dchk)) {
             throw IllegalStateException("Root 通道执行失败（exit=${dchk.exitCode}），请确认已在管理器给 HAN Root 授权")
         }

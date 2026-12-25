@@ -319,6 +319,16 @@ class MainActivity : AppCompatActivity() {
                                     getString(R.string.lsposed_modules_missing_title),
                                     msg.removePrefix("MISSING_MODULES:")
                                 ) { openRootManager() }
+                            } else if (msg.startsWith("MODULES_PENDING:")) {
+                                // 模块刚装在 modules_update 暂存区，需软重启合并激活后再修 LSP
+                                showConfirmDialog(
+                                    getString(R.string.lsposed_need_soft_reboot_title),
+                                    getString(R.string.lsposed_need_soft_reboot_message)
+                                ) {
+                                    performPower(getString(R.string.soft_restarting)) {
+                                        RootEngine.softReboot()
+                                    }
+                                }
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
                                 showConfirmDialog(
                                     getString(R.string.root_auth_needed_title),
