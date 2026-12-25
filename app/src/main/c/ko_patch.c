@@ -7,6 +7,21 @@
  * 用法: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic] [uapi]
  *   ks.txt 每行格式: "<addr> <type> <name>"  (即 /proc/kallsyms)
  *   uapi 省略时保持 ko 原值（当前内置 ko 为 6）。
+ *
+ * 【2026-12-25 兼容 GKI ko -> 厂商 5.10 内核】
+ * 官方 KernelSU v3.3.2 lkm-aarch64-android12-5.10 ko 编译自 GKI 5.10.252（开 CFI+KASAN），
+ * 落到厂商 5.10.236-android12-9（clang-12，CFI 用 __cfi_slowpath_diag，无 KASAN）时会缺
+ * __cfi_slowpath / kasan_flag_enabled，个别加固内核还会把 commit_creds 首条 kallsyms 记成 0。
+ * 处理：
+ *   1) find_sym 跳过 addr==0 的首条匹配，继续找非零地址。
+ *   2) 符号别名：__cfi_slowpath -> __cfi_slowpath_diag；
+ *      __ubsan_handle_cfi_check_fail_abort -> __ubsan_handle_cfi_check_fail；
+ *      vmalloc -> vmalloc_noprof。
+ *   3) 名称归一化（去 $ / .llvm. / .cfi_jt / .isra. / .constprop. / .part. 后缀）兜底。
+ *   4) kasan_flag_enabled 若内核未开 KASAN（符号不存在），把它绑到 ko 自身零初始化 .bss
+ *      的节内偏移（SHN_ABS 无法表达节相对，故改 st_shndx=.bss, st_value=bss 内偏移），
+ *      使 static_key.enabled==0，跳过 KASAN 分支，而不是让 insmod 报 Unknown symbol。
+ *   5) 打印 unresolved=N 列表，便于日志直接定位仍缺失的符号。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +31,7 @@
 #define DEFAULT_VERMAGIC "5.15.194-android13-8-gd1cdcc28f0f7 SMP preempt mod_unload modversions aarch64"
 #define DEFAULT_UAPI 6
 
-typedef struct { char *name; uint64_t addr; } Sym;
+typedef struct { char *name; char *norm; uint64_t addr; } Sym;
 
 static unsigned char *buf;
 static size_t buflen;
@@ -47,6 +62,21 @@ static const char *str_at(size_t base, uint32_t off) {
     return (const char *)(buf + p);
 }
 
+/* 去掉 clang LTO / CFI 给符号加的后缀，返回新串（调用方 free） */
+static char *normalize_name(const char *s) {
+    size_t end = strlen(s);
+    const char *markers[] = {"$", ".llvm.", ".cfi_jt", ".isra.", ".constprop.", ".part.", ".cold"};
+    for (size_t m=0; m<sizeof(markers)/sizeof(markers[0]); m++) {
+        const char *p = strstr(s, markers[m]);
+        if (p && (size_t)(p - s) < end) end = (size_t)(p - s);
+    }
+    char *out = malloc(end + 1);
+    if (!out) return NULL;
+    memcpy(out, s, end);
+    out[end] = '\0';
+    return out;
+}
+
 /* 从 kallsyms 读符号表 */
 static Sym *load_syms(const char *path, int *out_n) {
     FILE *f = fopen(path, "r");
@@ -60,6 +90,8 @@ static Sym *load_syms(const char *path, int *out_n) {
         if (sscanf(line, "%63s %7s %255s", addr, type, name) != 3) continue;
         arr[n].addr = strtoull(addr, NULL, 16);
         arr[n].name = strdup(name);
+        arr[n].norm = normalize_name(name);
+        if (!arr[n].name || !arr[n].norm) break;
         n++;
     }
     fclose(f);
@@ -67,17 +99,32 @@ static Sym *load_syms(const char *path, int *out_n) {
     return arr;
 }
 
+/* 精确 + 非零地址优先；命中 addr==0 时继续向后找真正的非零地址 */
 static uint64_t find_sym(Sym *s, int n, const char *name) {
-    /* 线性查找足够（约 58 万行，patch 约 200 个符号，可接受；如需更快可排序） */
-    for (int i=0;i<n;i++) if (strcmp(s[i].name, name)==0) return s[i].addr;
+    for (int i=0;i<n;i++) if (strcmp(s[i].name, name)==0 && s[i].addr) return s[i].addr;
     return 0;
 }
 
-static uint64_t find_or_alias(Sym *s, int n, const char *name, const char *alias) {
-    uint64_t a = find_sym(s, n, name);
+/* 归一化名称兜底（精确定位失败时使用） */
+static uint64_t find_sym_norm(Sym *s, int n, const char *name) {
+    char *norm = normalize_name(name);
+    if (!norm) return 0;
+    uint64_t addr = 0;
+    for (int i=0;i<n;i++) if (s[i].addr && strcmp(s[i].norm, norm)==0) { addr = s[i].addr; break; }
+    free(norm);
+    return addr;
+}
+
+/* 别名解析：先精确、再归一化，按候选列表顺序 */
+static uint64_t resolve_alias(Sym *s, int n, const char *primary, const char *alias) {
+    uint64_t a = find_sym(s, n, primary);
+    if (!a) a = find_sym_norm(s, n, primary);
     if (a) return a;
-    if (alias) return find_sym(s, n, alias);
-    return 0;
+    if (alias) {
+        a = find_sym(s, n, alias);
+        if (!a) a = find_sym_norm(s, n, alias);
+    }
+    return a;
 }
 
 int main(int argc, char **argv) {
@@ -112,6 +159,16 @@ int main(int argc, char **argv) {
     Shdr shstr = sh[shstrndx];
     const char *shstrtab = (const char *)(buf + shstr.offset);
 
+    /* 找到 .bss (SHT_NOBITS==8) 节索引，给缺失的 kasan_flag_enabled 提供零地址兜底 */
+    int bss_idx = -1;
+    uint64_t bss_size = 0;
+    for (int i=0;i<shnum;i++) {
+        const char *sn = shstrtab + sh[i].name;
+        if (sh[i].type == 8 && strcmp(sn, ".bss") == 0) {
+            bss_idx = i; bss_size = sh[i].size; break;
+        }
+    }
+
     /* .symtab (type==2) */
     int si=-1;
     for (int i=0;i<shnum;i++) if (sh[i].type==2) { si=i; break; }
@@ -120,7 +177,8 @@ int main(int argc, char **argv) {
     size_t strtab_off = sh[symsec.link].offset;
     size_t nentries = symsec.size / 24;
 
-    int patched=0;
+    int patched=0, unresolved=0;
+    char unresolved_names[1024] = {0};
     /* 顺带记录 do_get_info 的位置，供 UAPI patch 精确定位（避免误改其他 MOVK） */
     uint64_t get_info_val = 0, get_info_sz = 0;
     uint16_t get_info_shndx = 0;
@@ -137,16 +195,36 @@ int main(int argc, char **argv) {
         if (!nm || !*nm) continue;
         uint64_t addr = 0;
         if (strcmp(nm, "__ubsan_handle_cfi_check_fail_abort")==0)
-            addr = find_sym(syms, ns, "__ubsan_handle_cfi_check_fail");
+            addr = resolve_alias(syms, ns, "__ubsan_handle_cfi_check_fail_abort", "__ubsan_handle_cfi_check_fail");
+        else if (strcmp(nm, "__cfi_slowpath")==0)
+            addr = resolve_alias(syms, ns, "__cfi_slowpath", "__cfi_slowpath_diag");
+        else if (strcmp(nm, "vmalloc")==0)
+            addr = resolve_alias(syms, ns, "vmalloc", "vmalloc_noprof");
         else
-            addr = find_sym(syms, ns, nm);
+            addr = resolve_alias(syms, ns, nm, NULL);
+
         if (addr) {
             wr16(x+6, 0xfff1);   /* SHN_ABS */
             wr64(x+8, addr);
             patched++;
+        } else if (strcmp(nm, "kasan_flag_enabled")==0 && bss_idx >= 0 && bss_size >= 8) {
+            /* 内核未开 KASAN：static_key 绑到本 ko 零初始化 .bss 内偏移，
+             * 加载后该 word 恒为 0 => KASAN 分支关闭，避免 insmod Unknown symbol。 */
+            wr16(x+6, (uint16_t)bss_idx);
+            wr64(x+8, 0);
+            patched++;
+            fprintf(stderr, "kasan_flag_enabled -> .bss zero (KASAN off in kernel)\n");
+        } else {
+            unresolved++;
+            size_t used = strlen(unresolved_names);
+            if (used < sizeof(unresolved_names) - 128) {
+                if (used) strcat(unresolved_names, ",");
+                strcat(unresolved_names, nm);
+            }
         }
     }
     fprintf(stderr, "patched=%d\n", patched);
+    if (unresolved) fprintf(stderr, "unresolved=%d %s\n", unresolved, unresolved_names);
 
     /* .modinfo: 替换 vermagic (原地覆盖，新串不大于旧串) */
     int mi=-1;
