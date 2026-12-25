@@ -507,33 +507,52 @@ done
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
         val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
-        // 0) 先清看门狗计数，避免后续软重启被 rescue-party 抬成完整重启；删不掉就中止修复。
+        // 0) 先实测 su 通道本身能拿到 uid=0，再区分「通道坏」与「文件缺失」。
+        //    【2026-12-25 MAG-AN00 实测】su 未通时 execSu 返回 127 / inaccessible or not found，
+        //    旧逻辑看不到 HAS_KSUD 就误报「未找到 ksud」。错误文案带「Root 通道 / 授权」，
+        //    让 MainActivity 弹「给 HAN Root 授权」引导，而不是笼统的「修复失败」Toast。
+        val probe = runCatching { execSu("id", timeoutMs = 8_000) }.getOrNull()
+        val probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        if (probe == null || !probeText.contains("uid=0")) {
+            throw IllegalStateException("Root 通道不可用（su 未返回 uid=0），请在管理器给 HAN Root 授权后重试")
+        }
+
+        // 0) 再清看门狗计数，避免后续软重启被 rescue-party 抬成完整重启；删不掉就中止修复。
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_LSP_FIX")
 
         // 0) 基础校验：ksud 与 LSPosed daemon 必须在（全部走 su，socket 的 ueventd context 跑不了这些）
+        //    exit 126/127 或被 execDenied 判定为通道拒绝时按 Root 通道报错，只有命令真执行了才判文件缺失。
         val kchk = execSu("[ -x $KSUD ] && echo HAS_KSUD || echo NO_KSUD", timeoutMs = 8_000)
+        if (kchk.exitCode == 126 || kchk.exitCode == 127 || execDenied(kchk)) {
+            throw IllegalStateException("Root 通道执行失败（exit=${kchk.exitCode}），请确认已在管理器给 HAN Root 授权")
+        }
         if (!(kchk.stdout + kchk.stderr).contains("HAS_KSUD")) {
-            throw IllegalStateException("未找到 ksud")
+            throw IllegalStateException("未找到 ksud（$KSUD 不存在或不可执行）")
         }
         val mchk = execSu("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        if (mchk.exitCode == 126 || mchk.exitCode == 127 || execDenied(mchk)) {
+            throw IllegalStateException("Root 通道执行失败（exit=${mchk.exitCode}），请确认已在管理器给 HAN Root 授权")
+        }
         if (!(mchk.stdout + mchk.stderr).contains("HAS_LSP")) {
-            throw IllegalStateException("未找到 LSPosed 模块")
+            throw IllegalStateException("未找到 LSPosed 模块（daemon 不存在或不可执行）")
         }
 
         // 1) 若已注入直接返回成功
-        val before = execSu("$LSPCTL status 2>&1", timeoutMs = 8_000)
+        val before = execSu(
+            "L=$LSPCTL; [ -x \"\${'$'}L\" ] || L=/data/adb/modules/zygisk_lsposed/lspctl; \"\${'$'}L\" status 2>&1",
+            timeoutMs = 8_000
+        )
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
-
-        // 2) 【关键】关闭内置 Zygisk，避免与独立 zygisksu 冲突并在 zygote 重启时 panic。
-        //    仅当 status 明确 enabled:true 时执行，命令幂等。
-        val zst = execSu("$KSUD zygisk status 2>&1", timeoutMs = 8_000)
-        val zstText = zst.stdout + zst.stderr
-        if (zstText.contains("\"enabled\":true", ignoreCase = true)) {
-            execSu("$KSUD zygisk off >/dev/null 2>&1", timeoutMs = 20_000)
+        if (before.exitCode == 126 || before.exitCode == 127) {
+            throw IllegalStateException("Root 通道执行失败（lspctl exit=${before.exitCode}），未执行软重启，请检查 HAN Root 授权")
         }
+
+        // 2) 已移除 `ksud zygisk status/off` 死检查：官方/35257 的 ksud 不支持 zygisk 子命令，
+        //    每次必返回 unrecognized subcommand；本流程使用独立 Zygisk Next（zygisksu），
+        //    其守护进程由软重启的模块 post-fs-data.sh 拉起。
 
         // 3) 已确认 system_server 未连接时，统一交给「预拉 daemon 的软重启」处理：
         //    - 若 ZygiskNext 未注入，软重启的 post-fs-data 会重启 zygiskd 并注入 zygote；
