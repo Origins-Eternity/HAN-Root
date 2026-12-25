@@ -126,7 +126,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logFile: File
     private var logModel = "UNKNOWN"
     private var logTimeTag = ""
-    private var logBootTag = ""
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
@@ -507,24 +506,60 @@ class MainActivity : AppCompatActivity() {
         raw.trim().replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(48).ifEmpty { "UNKNOWN" }
 
     /**
-     * 同一 boot_id 共用一个日志文件（追加写），完整重启后 boot_id 变化才切新文件。
-     * 文件名：型号-yyyyMMdd-BOOT-<boot_id前8位>.txt。
-     * 【2026-12-25】按 boot_id 归并后，同一开机内多次尝试的「二次偶发失效 / 切模式重试」
-     * 都留在同一份日志里，便于核对是否真的属于同一次开机内的恢复。
+     * 每次尝试单独一个日志文件：先建「型号-yyyyMMdd-HHmmss-RUNNING.txt」临时文件，
+     * 本次尝试结束（无论成败）再改名为「型号-时间-成功/失败-阶段-原因.txt」。
+     * 不再按 boot_id 合并同一开机的多次尝试。
      */
-    private fun newLogFile(model: String = "UNKNOWN", bootId: String? = null) {
+    private fun newLogFile(model: String = "UNKNOWN") {
         logModel = safeNamePart(model)
-        logBootTag = bootId?.take(8)?.ifEmpty { "unknown" } ?: "unknown"
-        logTimeTag = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
-        logFile = File(logDir(), "$logModel-$logTimeTag-BOOT-$logBootTag.txt")
+        val baseTime = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
+        var tag = baseTime
+        var seq = 2
+        var candidate = File(logDir(), "$logModel-$tag-RUNNING.txt")
+        while (candidate.exists()) {
+            tag = "$baseTime-$seq"
+            seq++
+            candidate = File(logDir(), "$logModel-$tag-RUNNING.txt")
+        }
+        logTimeTag = tag
+        logFile = candidate
     }
 
-    /** 同 boot 追加日志，不再按单次结果改名；仅在文件内记一行本次尝试结论。 */
-    private fun finalizeLogName(success: Boolean, reason: String?) {
+    /**
+     * 流程结束后把本次尝试的临时日志改名为：
+     *   成功：型号-时间-成功-PWN_SUCCESS.txt
+     *   失败：型号-时间-失败-stageA|stageB|stepN-原因.txt
+     */
+    private fun finalizeLogName(success: Boolean, reason: String?, step: Int, raceStage: String) {
         if (!::logFile.isInitialized) return
         val status = if (success) "成功" else "失败"
-        val cause = if (success) "PWN_SUCCESS" else extractFailCause(reason)
-        appendLog("=== ATTEMPT FINISHED: $status-$cause (boot=$logBootTag) ===")
+        val suffix = if (success) "PWN_SUCCESS"
+            else "${failStageTag(step, raceStage, reason)}-${extractFailCause(reason)}"
+        appendLog("=== ATTEMPT FINISHED: $status-$suffix ===")
+        val dir = logDir()
+        var target = File(dir, "$logModel-$logTimeTag-$status-$suffix.txt")
+        var seq = 2
+        while (target.exists()) {
+            target = File(dir, "$logModel-$logTimeTag-$status-$suffix-$seq.txt")
+            seq++
+        }
+        val ok = try {
+            logFile.exists() && logFile.renameTo(target)
+        } catch (_: Exception) { false }
+        if (ok) logFile = target
+        else appendLog("日志改名失败，保留文件名：${logFile.name}")
+    }
+
+    /** 失败阶段标签：竞态步骤区分 stageA（Stage A 未就绪）与 stageB（Stage A 已就绪后），其余步骤标 stepN。 */
+    private fun failStageTag(step: Int, raceStage: String, reason: String?): String {
+        val r = reason.orEmpty()
+        if (step == 3) {
+            val isStageB = raceStage == "stageB" ||
+                r.contains("Stage A 已就绪") || r.contains("Stage B") ||
+                r.contains("已进入 Stage A") || r.contains("PWN_FAILED")
+            return if (isStageB) "stageB" else "stageA"
+        }
+        return if (step in 1..7) "step$step" else "stageA"
     }
 
     /** 从失败原因里抽一个能进文件名的短标识 */
@@ -532,7 +567,8 @@ class MainActivity : AppCompatActivity() {
         if (reason.isNullOrBlank()) return "UNKNOWN"
         val known = listOf(
             "STAGEA_INVALID", "QUARANTINE", "STEP_ALL_FAILED", "PWN_FAILED",
-            "提权超时", "提权无进展", "pwn_stage 启动失败", "kernel mismatch",
+            "提权超时", "提权无进展", "提权进度停滞", "二次竞态失效", "Stage B 未推进",
+            "pwn_stage 启动失败", "kernel mismatch",
             "无本地 Root 通道", "Shizuku not ready"
         )
         for (k in known) {
@@ -551,35 +587,38 @@ class MainActivity : AppCompatActivity() {
     private fun loadLastLog() {
         // 【2026-12-23】6/7 加载 ko 触发整机重启时流程不会走到 finalizeLogName，
         // 日志文件停在 "-RUNNING.txt"。旧逻辑把它过滤掉导致重启后「日志没了」。
-        // 这里把残留的 RUNNING 日志改名为「失败-异常中断」保留，并纳入最后一次日志选择。
+        // 这里把残留的 RUNNING 日志按中断时所在阶段改名为「失败-<阶段>-异常中断」保留。
         logDir().listFiles { f ->
             f.isFile && f.name.endsWith("-RUNNING.txt")
         }?.forEach { f ->
-            val target = File(logDir(), f.name.removeSuffix("-RUNNING.txt") + "-失败-异常中断.txt")
-            if (!target.exists()) f.renameTo(target) else f.delete()
+            val text = runCatching { f.readText() }.getOrDefault("")
+            val lastStep = Regex("""\[([1-7])/7\]""").findAll(text).lastOrNull()
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val stageTag = when {
+                lastStep == 3 && text.contains("Stage A 已完成") -> "stageB"
+                lastStep == 3 -> "stageA"
+                lastStep in 1..7 -> "step$lastStep"
+                else -> "stageA"
+            }
+            val target = File(
+                logDir(),
+                f.name.removeSuffix("-RUNNING.txt") + "-失败-$stageTag-异常中断.txt"
+            )
+            if (!target.exists()) f.renameTo(target)
         }
         val latest = logDir().listFiles { f ->
             f.isFile && f.name.endsWith(".txt")
         }?.maxByOrNull { it.lastModified() }
         if (latest == null) {
-            newLogFile(RootEngine.deviceInfo().model, RootEngine.bootId())
+            newLogFile(RootEngine.deviceInfo().model)
             return
         }
         logFile = latest
-        // 从文件名还原型号/日期/boot 标签；兼容旧版「型号-时间-成功/失败-原因」命名
-        val bootNamed = Regex("""^(.+)-([0-9]{8})-BOOT-([0-9a-fA-F]{8})$""")
-            .matchEntire(latest.nameWithoutExtension)
-        if (bootNamed != null) {
-            logModel = bootNamed.groupValues[1]
-            logTimeTag = bootNamed.groupValues[2]
-            logBootTag = bootNamed.groupValues[3]
-        } else {
-            val parts = latest.nameWithoutExtension.split("-")
-            if (parts.size >= 2) {
-                logModel = parts[0]
-                logTimeTag = parts[1]
-            }
-            logBootTag = ""
+        // 从文件名还原型号/时间前缀
+        val parts = latest.nameWithoutExtension.split("-")
+        if (parts.size >= 2) {
+            logModel = parts[0]
+            logTimeTag = parts[1]
         }
         val text = try { latest.readText() } catch (_: Exception) { "" }
         synchronized(logLock) {
@@ -1876,13 +1915,9 @@ class MainActivity : AppCompatActivity() {
             tipHandler.removeCallbacks(tipRunnable)
             tipHandler.postDelayed(tipRunnable, 1500)
         }
-        newLogFile(info.model, RootEngine.bootId())
+        newLogFile(info.model)
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
-        val appendedToExistingBootLog = try { logFile.length() > 0 } catch (_: Exception) { false }
-        if (appendedToExistingBootLog) {
-            appendLog("===== NEW ATTEMPT ${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())} (boot=$logBootTag) =====")
-        }
         appendLog("START")
         appendLog("Model: ${info.model} | Board: ${android.os.Build.BOARD}")
         appendLog("System: ${info.systemVersion} (SDK ${android.os.Build.VERSION.SDK_INT})")
@@ -1890,6 +1925,7 @@ class MainActivity : AppCompatActivity() {
         appendLog("Uptime: ${info.uptimeSec}s | Battery: ${batteryLevel()}%")
 
         var step = 0
+        var raceStage = "stageA"
         thread {
             try {
                 // 启动自检：打印完整设备信息 + 门1(网络栈/端口)诊断，便于失败后直接分析。
@@ -1920,6 +1956,9 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[3/7] 竞态提权 $pwnLabel")
                 // 统一全量扫描：payload 内部已把实机成功组合与 delay 前置。
                 RootEngine.runExploit({ line ->
+                    // 跟踪当前所处竞态阶段，供失败日志文件名标注 stageA / stageB
+                    if (line.startsWith("Stage A 已完成")) raceStage = "stageB"
+                    else if (line.startsWith("竞态已命中但")) raceStage = "stageA"
                     appendLog(line)
                     updateRaceProgress(line)
                 }).getOrThrow()
@@ -1999,8 +2038,8 @@ class MainActivity : AppCompatActivity() {
                     appendLog("设备已有 Root 残留：本次失败不代表当前无 Root，日志末尾的 uid=0(root) 可能来自此前成功的 root_payload。")
                 }
             } finally {
-                // 所有 appendLog 已结束，此时按最终结果给日志改名（型号-时间-成功/失败-原因）
-                finalizeLogName(!flowFailed, failReason)
+                // 所有 appendLog 已结束，此时按最终结果给本次尝试的日志改名
+                finalizeLogName(!flowFailed, failReason, step, raceStage)
                 busy = false
                 releaseWakeLock()
                 runOnUiThread {
