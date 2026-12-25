@@ -530,12 +530,39 @@ done
         if (!(kchk.stdout + kchk.stderr).contains("HAS_KSUD")) {
             throw IllegalStateException("未找到 ksud（$KSUD 不存在或不可执行）")
         }
-        val mchk = execSu("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        // 0) 模块完整性检查：Zygisk Next(zygisksu) 与 LSPosed(zygisk_lsposed) 都必须已安装且未禁用。
+        //    App 不内置模块 zip，缺失时明确列出缺哪个，由 MainActivity 弹引导框，不再笼统弹「修复失败」。
+        val mchk = execSu(
+            """Z=0; L=0
+                |[ -f /data/adb/modules/zygisksu/module.prop ] && [ ! -e /data/adb/modules/zygisksu/disable ] && Z=1
+                |[ -f /data/adb/modules/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules/zygisk_lsposed/disable ] && L=1
+                |echo Z=${'$'}Z L=${'$'}L""".trimMargin(),
+            timeoutMs = 8_000
+        )
         if (mchk.exitCode == 126 || mchk.exitCode == 127 || execDenied(mchk)) {
             throw IllegalStateException("Root 通道执行失败（exit=${mchk.exitCode}），请确认已在管理器给 HAN Root 授权")
         }
-        if (!(mchk.stdout + mchk.stderr).contains("HAS_LSP")) {
-            throw IllegalStateException("未找到 LSPosed 模块（daemon 不存在或不可执行）")
+        val mm = Regex("""Z=(\d+) L=(\d+)""").find(mchk.stdout + mchk.stderr)
+        val hasZygisk = mm?.groupValues?.get(1) == "1"
+        val hasLsposed = mm?.groupValues?.get(2) == "1"
+        if (!hasZygisk || !hasLsposed) {
+            val missing = buildList {
+                if (!hasZygisk) add("Zygisk Next（zygisksu）")
+                if (!hasLsposed) add("LSPosed（zygisk_lsposed）")
+            }
+            throw IllegalStateException(
+                "MISSING_MODULES:未安装或未启用：${missing.joinToString("、")}。" +
+                    "请先在 KernelSU / SukiSU 管理器中安装并启用这些模块，再点「修复 LSPosed」。"
+            )
+        }
+        val dchk = execSu("[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000)
+        if (dchk.exitCode == 126 || dchk.exitCode == 127 || execDenied(dchk)) {
+            throw IllegalStateException("Root 通道执行失败（exit=${dchk.exitCode}），请确认已在管理器给 HAN Root 授权")
+        }
+        if (!(dchk.stdout + dchk.stderr).contains("HAS_LSP")) {
+            throw IllegalStateException(
+                "MISSING_MODULES:LSPosed 模块文件不完整（缺少 daemon），请在管理器重新安装 LSPosed 模块。"
+            )
         }
 
         // 1) 若已注入直接返回成功

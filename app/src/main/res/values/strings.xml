@@ -46,6 +46,7 @@
     <string name="lsposed_fixing">正在修复…</string>
     <string name="lsposed_fix_ok">修复成功</string>
     <string name="lsposed_fix_failed">修复失败</string>
+    <string name="lsposed_modules_missing_title">缺少 LSP 模块</string>
     <string name="lsposed_ready">LSPosed 已就绪</string>
     <string name="lsposed_need_reboot">LSPosed daemon 已启动，但仍未连接 system_server。请再点一次修复重试，或重启手机后重新一键 Root。</string>
     <string name="lsposed_need_soft_reboot_title">需要先软重启</string>

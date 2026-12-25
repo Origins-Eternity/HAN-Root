@@ -328,13 +328,19 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             val msg = result.exceptionOrNull()?.message ?: ""
                             appendLog("=== LSP REPAIR FAILED === $msg")
-                            if (msg.contains("Root 通道") || msg.contains("授权")) {
+                            if (msg.startsWith("MISSING_MODULES:")) {
+                                showConfirmDialog(
+                                    getString(R.string.lsposed_modules_missing_title),
+                                    msg.removePrefix("MISSING_MODULES:")
+                                ) { openRootManager() }
+                            } else if (msg.contains("Root 通道") || msg.contains("授权")) {
                                 showConfirmDialog(
                                     getString(R.string.root_auth_needed_title),
                                     getString(R.string.root_auth_needed_message)
                                 ) { openRootManager() }
                             } else {
-                                toastAndLog(getString(R.string.lsposed_fix_failed), Toast.LENGTH_LONG)
+                                // 不再只弹笼统的「修复失败」，把具体原因带出来便于排查
+                                toastAndLog("${getString(R.string.lsposed_fix_failed)}：$msg", Toast.LENGTH_LONG)
                             }
                         }
                     }
