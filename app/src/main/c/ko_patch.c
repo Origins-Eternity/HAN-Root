@@ -21,7 +21,9 @@
  *   4) kasan_flag_enabled 若内核未开 KASAN（符号不存在），把它绑到 ko 自身零初始化 .bss
  *      的节内偏移（SHN_ABS 无法表达节相对，故改 st_shndx=.bss, st_value=bss 内偏移），
  *      使 static_key.enabled==0，跳过 KASAN 分支，而不是让 insmod 报 Unknown symbol。
- *   5) 打印 unresolved=N 列表，便于日志直接定位仍缺失的符号。
+ *   5) commit_creds 被加固内核在 /proc/kallsyms 中隐藏/清零时（REA-AN00 g3f22bda13048 实测），
+ *      用本地已知内核符号表的锚点符号 + 链接期偏移反推 KASLR slide，再算出 commit_creds。
+ *   6) 打印 unresolved=N 列表，便于日志直接定位仍缺失的符号。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,6 +129,46 @@ static uint64_t resolve_alias(Sym *s, int n, const char *primary, const char *al
     return a;
 }
 
+/*
+ * commit_creds 隐藏地址兜底（REA-AN00 / 5.10.236-android12-9-g3f22bda13048 实测）：
+ * 该机 /proc/kallsyms 中 commit_creds 地址为 0/缺失，但同一内核里大量普通符号地址正常。
+ * 用本地完整 kallsyms（5.10-g3f22bda/kallsyms_g3f22bda.txt）里的锚点符号链接期地址反推
+ * KASLR slide：slide = anchor_runtime - anchor_link；要求 slide 2MB 对齐且范围合理，
+ * 多个锚点依次尝试，避免个别锚点也被隐藏。commit_creds = link + slide。
+ */
+static uint64_t resolve_commit_creds_fallback(Sym *s, int n, const char *vermagic,
+                                              uint64_t *out_slide, const char **out_anchor) {
+    if (out_slide) *out_slide = 0;
+    if (out_anchor) *out_anchor = "";
+    if (!vermagic || !strstr(vermagic, "g3f22bda13048")) return 0;
+    static const struct { const char *name; uint64_t link; } anchors[] = {
+        {"_text",                0xffffffc008000000ULL},
+        {"_stext",               0xffffffc008010000ULL},
+        {"do_exit",              0xffffffc00801fa50ULL},
+        {"__cfi_slowpath_diag",  0xffffffc00808ea78ULL},
+        {"sock_rfree",           0xffffffc0081f9d04ULL},
+        {"module_layout",        0xffffffc0084430bcULL},
+        {"__sock_wfree",         0xffffffc0093812c0ULL},
+        {"sys_call_table",       0xffffffc00a14f6e0ULL},
+        {"security_hook_heads",  0xffffffc00a345890ULL},
+        {"init_task",            0xffffffc00a81bf80ULL},
+        {"selinux_state",        0xffffffc00ae84b38ULL},
+    };
+    const uint64_t LINK_COMMIT_CREDS = 0xffffffc008355258ULL;
+    for (size_t i = 0; i < sizeof(anchors) / sizeof(anchors[0]); i++) {
+        uint64_t a = find_sym(s, n, anchors[i].name);
+        if (!a) a = find_sym_norm(s, n, anchors[i].name);
+        if (!a || a < anchors[i].link) continue;
+        uint64_t slide = a - anchors[i].link;
+        if ((slide & 0x1fffffULL) != 0) continue;
+        if (slide >= 0x3000000000ULL) continue;
+        if (out_slide) *out_slide = slide;
+        if (out_anchor) *out_anchor = anchors[i].name;
+        return LINK_COMMIT_CREDS + slide;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) {
         fprintf(stderr, "usage: ko_patch <in.ko> <out.ko> <ks.txt> [vermagic] [uapi]\n");
@@ -200,6 +242,18 @@ int main(int argc, char **argv) {
             addr = resolve_alias(syms, ns, "__cfi_slowpath", "__cfi_slowpath_diag");
         else if (strcmp(nm, "vmalloc")==0)
             addr = resolve_alias(syms, ns, "vmalloc", "vmalloc_noprof");
+        else if (strcmp(nm, "commit_creds")==0) {
+            addr = resolve_alias(syms, ns, nm, NULL);
+            if (!addr) {
+                uint64_t slide = 0;
+                const char *anchor = "";
+                addr = resolve_commit_creds_fallback(syms, ns, vermagic, &slide, &anchor);
+                if (addr) {
+                    fprintf(stderr, "commit_creds -> anchor %s slide=0x%llx addr=0x%llx\n",
+                            anchor, (unsigned long long)slide, (unsigned long long)addr);
+                }
+            }
+        }
         else
             addr = resolve_alias(syms, ns, nm, NULL);
 
