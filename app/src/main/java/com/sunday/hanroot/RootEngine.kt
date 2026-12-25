@@ -985,7 +985,8 @@ done
         }
         // 返回 true=成功；false=本阶段未命中；异常=启动失败/卡死/全量失败。
         fun runStage(
-            env: String, label: String, timeoutMs: Long, stallLimitMs: Long, fatalOnMiss: Boolean
+            env: String, label: String, timeoutMs: Long, stallLimitMs: Long, fatalOnMiss: Boolean,
+            stageBBudgetMs: Long = 180_000L
         ): Boolean {
             onProgress(label)
             killPwn()
@@ -1024,6 +1025,7 @@ done
             // 都不打印），旧看门狗按普通 20s 停滞直接 kill，把已拿到的 cred/slide 一起
             // 丢了。这里单独记住 Stage A 已就绪，放宽阈值并扩大进度行匹配范围。
             var stageAReady = false
+            var stageAReadyAt = 0L
             while (System.currentTimeMillis() < deadline) {
                 val terminal = execSafe(
                     "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
@@ -1063,6 +1065,7 @@ done
                         Thread.sleep(if (lgeTargeted) 1500 else 500)
                         startStage(if (lgeTargeted) lgeEnv(quarantineRetries) else env)
                         stageAReady = false
+                        stageAReadyAt = 0L
                         lastProgress = ""
                         hasProgress = false
                         lastAttempt = -1
@@ -1078,6 +1081,7 @@ done
                         Thread.sleep(1500)
                         startStage(lgeEnv(quarantineRetries))
                         stageAReady = false
+                        stageAReadyAt = 0L
                         lastProgress = ""
                         hasProgress = false
                         lastAttempt = -1
@@ -1093,8 +1097,23 @@ done
                 val stageAMark = execSafe("grep -aE 'STAGEA_READY' $DEV/pwn_auto.log | tail -1").trim()
                 if (stageAMark.isNotEmpty() && !stageAReady) {
                     stageAReady = true
+                    stageAReadyAt = System.currentTimeMillis()
                     onProgress("Stage A 已完成（root=1，cred/sqes/slide 已拿到），等待 Stage B 二次竞态…")
-                    lastChange = System.currentTimeMillis()
+                    lastChange = stageAReadyAt
+                }
+                // 【2026-12-25】按 boot_id 统计 121 份日志：Stage A 成功后同 boot 内 0 例翻盘，
+                // 全部成功案例的 Stage A→PWN 最长 3m02s（多数 3~30s）。
+                // 因此 Stage A 就绪后给 Stage B 单独 180s 预算，无终态标记也直接中止，
+                // 不再空耗到 4/8 分钟总超时；QUARANTINE/PWN_FAILED/STAGEA_INVALID 则更早立即终止。
+                if (stageAReady && stageAReadyAt > 0L &&
+                    System.currentTimeMillis() - stageAReadyAt > stageBBudgetMs
+                ) {
+                    killPwn()
+                    onProgress("二次竞态失效：Stage A 已就绪但 Stage B 超过 ${stageBBudgetMs / 60_000} 分钟未命中")
+                    dumpDiagnostics("STAGEB_TIMEOUT")
+                    throw IllegalStateException(
+                        "二次竞态失效（Stage A 已就绪但 Stage B 超过 ${stageBBudgetMs / 60_000} 分钟未命中），请完整重启后重试"
+                    )
                 }
                 val latest = execSafe(
                     "grep -aE 'STEP SCAN|STAGEA_OPTS|STEP attempt|STEP_ROOT|STAGEA|STEPB|STEPCAPS' $DEV/pwn_auto.log | tail -1"
@@ -1168,15 +1187,14 @@ done
             deviceInfo().kernel.contains("g49e82b2e0691")
         val gfddTune = if (slowSoc)
             " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
-        // 【2026-12-23 DVD-AN80】32 组合 × 3 pass × 40 delay 完整一轮约需 6 分钟，
-        // 4 分钟超时只扫到约 20/32 个组合（19:31 日志实证：0 命中即超时）。
-        // crow 平台放宽到 8 分钟保证完整扫描表至少跑完一轮；其他内核保持 4 分钟。
-        // 【2026-12-24 MAA-AN00 gd1cdcc28f0f7】5.15.194 荣耀100（MAA）Stage A 用默认调参已能成功，
-        // 但 4 分钟预算在 Stage B 阶段不够扫完 32 组（21:15 日志：卡在 combo 9 的 holder release
-        // 20 秒/attempt 空等，4 分钟耗尽）。holder release bug 已修，同时给 gd1cdcc28f0f7 放宽到
-        // 8 分钟（不加 prefill/groom 调参，避免影响 90GT 等正常默认路径）。
+        // 【2026-12-25 按 121 份日志统一统计】40 份完整成功中最慢 4m05s（AMM 12-21，
+        // Stage A 1m03s + Stage B 3m02s），中位 54s；8 分钟档历史上 3 次全部超时失败。
+        // 故放宽档从 8 分钟缩到 5 分钟（覆盖 40/40 全部成功），常规档保持 4 分钟；
+        // 再叠加 Stage A 就绪后 Stage B 180s 独立预算（见 runStage），二次偶发失效直接中止，
+        // 不再空耗到总超时。终态标记 QUARANTINE / PWN_FAILED / STEP_ALL_FAILED / STAGEA_INVALID
+        // 已走立即 killPwn()，'0x4242...' 全 'B' 哨兵不再拖成 4/8 分钟超时。
         val extraTimeout = slowSoc || deviceInfo().kernel.contains("gd1cdcc28f0f7")
-        val exploitTimeoutMs = if (extraTimeout) 8 * 60 * 1000L else 4 * 60 * 1000L
+        val exploitTimeoutMs = if (extraTimeout) 5 * 60 * 1000L else 4 * 60 * 1000L
         if (lgeTargeted) {
             runStage(
                 lgeEnv(0),
