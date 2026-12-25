@@ -905,7 +905,13 @@ done
                 // 拒载，要么按错 cred 偏移写坏凭据。改用 KernelSU 官方 v3.3.2 release 的
                 // 5.10 预编译 ko（原生 5.10 结构布局与符号，原生 UAPI=7，与官方 v3.3.2 管理器配套）。
                 kernelMode == KernelMode.KSU_510 ->
-                    if (kernel.contains("android13")) "ksu-332-android13-510.ko"
+                    // 【2026-12-25 REA-AN00 根因】官方 GKI 5.10.252 ko 按 GKI task_struct 布局
+                    // 编译（pid=0x5c8/cred=0x780/fs=0x7b8），而 REA 厂商 5.10.236 内核实际为
+                    // pid=0x5f8/cred=0x7b8/fs=0x7f0，setup_mount_ns 把 cred 当 fs 操作导致
+                    // [6/7] insmod 直接 panic 重启。改用 ACK 5.10.236 + REA 真实 config 编译的
+                    // 专用 ko（_Static_assert 与反汇编双重校验布局，UAPI6 匹配 SukiSU Nova 35000）。
+                    if (kernel.contains("g3f22bda13048")) "ksu-rea-g3f22bda.ko"
+                    else if (kernel.contains("android13")) "ksu-332-android13-510.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
                 else -> "ksu-magic5-35257-uapi6.ko"
