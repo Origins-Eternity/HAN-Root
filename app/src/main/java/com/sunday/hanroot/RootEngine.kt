@@ -880,6 +880,12 @@ done
                     // g240cf8782771 = AGI-AN00/X60 GT 5.10.252，符号地址整体偏移，单独标定。
                     if (kernel.contains("g240cf8782771")) "pwn_stage_240cf"
                     else if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd"
+                    // 【2026-12-25 ALT-AN00 实验】5.10.252 parrot g839eb53a56c3：12-23/12-25 共 24 组
+                    // 全绿门限全部 pooo=1 rmem=1344 bl=0 root=0，零次 rmem=0；同平台 ALI-AN00(g4b262e)
+                    // 也 6/6 全 1344。单独编 pwn_stage_510_alt 开 KP_RMEM_ALLOW_EXTRA=1344U 做可证伪实验：
+                    // 若 Stage A 能过说明 1344 只是无害残留；若 QUARANTINE stage A leak invalid 则此路不通。
+                    // 只对 g839eb53 生效，不影响 LGE/ALI 等其它 5.10 构建。
+                    else if (kernel.contains("g839eb53a56c3")) "pwn_stage_510_alt"
                     else "pwn_stage_510"
                 else -> "pwn_stage"
             }
