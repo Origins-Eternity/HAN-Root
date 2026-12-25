@@ -126,6 +126,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logFile: File
     private var logModel = "UNKNOWN"
     private var logTimeTag = ""
+    private var logBootTag = ""
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
@@ -505,27 +506,25 @@ class MainActivity : AppCompatActivity() {
     private fun safeNamePart(raw: String): String =
         raw.trim().replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(48).ifEmpty { "UNKNOWN" }
 
-    /** 建日志临时文件：先用型号-时间，流程结束后再按结果改名（成功/失败原因当时未知）。 */
-    private fun newLogFile(model: String = "UNKNOWN") {
+    /**
+     * 同一 boot_id 共用一个日志文件（追加写），完整重启后 boot_id 变化才切新文件。
+     * 文件名：型号-yyyyMMdd-BOOT-<boot_id前8位>.txt。
+     * 【2026-12-25】按 boot_id 归并后，同一开机内多次尝试的「二次偶发失效 / 切模式重试」
+     * 都留在同一份日志里，便于核对是否真的属于同一次开机内的恢复。
+     */
+    private fun newLogFile(model: String = "UNKNOWN", bootId: String? = null) {
         logModel = safeNamePart(model)
-        logTimeTag = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())
-        logFile = File(logDir(), "$logModel-$logTimeTag-RUNNING.txt")
+        logBootTag = bootId?.take(8)?.ifEmpty { "unknown" } ?: "unknown"
+        logTimeTag = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+        logFile = File(logDir(), "$logModel-$logTimeTag-BOOT-$logBootTag.txt")
     }
 
-    /**
-     * 流程结束后把临时日志改名为「型号-时间-成功/失败-原因.txt」。
-     * 成功原因取 PWN_SUCCESS，失败原因从异常信息里抽取关键短语（如 STEP_ALL_FAILED / QUARANTINE）。
-     */
+    /** 同 boot 追加日志，不再按单次结果改名；仅在文件内记一行本次尝试结论。 */
     private fun finalizeLogName(success: Boolean, reason: String?) {
         if (!::logFile.isInitialized) return
         val status = if (success) "成功" else "失败"
         val cause = if (success) "PWN_SUCCESS" else extractFailCause(reason)
-        val target = File(logDir(), "$logModel-$logTimeTag-$status-$cause.txt")
-        val ok = try {
-            if (logFile.exists() && !target.exists()) logFile.renameTo(target) else false
-        } catch (_: Exception) { false }
-        if (ok) logFile = target
-        else appendLog("日志改名失败，保留文件名：${logFile.name}")
+        appendLog("=== ATTEMPT FINISHED: $status-$cause (boot=$logBootTag) ===")
     }
 
     /** 从失败原因里抽一个能进文件名的短标识 */
@@ -563,15 +562,24 @@ class MainActivity : AppCompatActivity() {
             f.isFile && f.name.endsWith(".txt")
         }?.maxByOrNull { it.lastModified() }
         if (latest == null) {
-            newLogFile(RootEngine.deviceInfo().model)
+            newLogFile(RootEngine.deviceInfo().model, RootEngine.bootId())
             return
         }
         logFile = latest
-        // 从文件名还原型号/时间，保证后续改名不会用错前缀
-        val parts = latest.nameWithoutExtension.split("-")
-        if (parts.size >= 2) {
-            logModel = parts[0]
-            logTimeTag = parts[1]
+        // 从文件名还原型号/日期/boot 标签；兼容旧版「型号-时间-成功/失败-原因」命名
+        val bootNamed = Regex("""^(.+)-([0-9]{8})-BOOT-([0-9a-fA-F]{8})$""")
+            .matchEntire(latest.nameWithoutExtension)
+        if (bootNamed != null) {
+            logModel = bootNamed.groupValues[1]
+            logTimeTag = bootNamed.groupValues[2]
+            logBootTag = bootNamed.groupValues[3]
+        } else {
+            val parts = latest.nameWithoutExtension.split("-")
+            if (parts.size >= 2) {
+                logModel = parts[0]
+                logTimeTag = parts[1]
+            }
+            logBootTag = ""
         }
         val text = try { latest.readText() } catch (_: Exception) { "" }
         synchronized(logLock) {
@@ -654,8 +662,12 @@ class MainActivity : AppCompatActivity() {
         val filter = prefs.getString("history_filter", "all") ?: "all"
         val files = logDir().listFiles { f ->
             val statusOk = when (filter) {
-                "success" -> f.name.contains("成功")
-                "failed" -> f.name.contains("失败")
+                "success" -> f.name.contains("成功") ||
+                    (f.name.contains("-BOOT-") &&
+                        runCatching { f.readText().contains("提权成功 PWN_SUCCESS") }.getOrDefault(false))
+                "failed" -> f.name.contains("失败") ||
+                    (f.name.contains("-BOOT-") &&
+                        runCatching { f.readText().contains("=== ATTEMPT FINISHED: 失败") }.getOrDefault(false))
                 else -> true
             }
             f.isFile && f.name.endsWith(".txt") && !f.name.endsWith("-RUNNING.txt") && statusOk
@@ -1864,9 +1876,13 @@ class MainActivity : AppCompatActivity() {
             tipHandler.removeCallbacks(tipRunnable)
             tipHandler.postDelayed(tipRunnable, 1500)
         }
-        newLogFile(info.model)
+        newLogFile(info.model, RootEngine.bootId())
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
+        val appendedToExistingBootLog = try { logFile.length() > 0 } catch (_: Exception) { false }
+        if (appendedToExistingBootLog) {
+            appendLog("===== NEW ATTEMPT ${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())} (boot=$logBootTag) =====")
+        }
         appendLog("START")
         appendLog("Model: ${info.model} | Board: ${android.os.Build.BOARD}")
         appendLog("System: ${info.systemVersion} (SDK ${android.os.Build.VERSION.SDK_INT})")
