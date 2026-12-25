@@ -581,13 +581,85 @@ done
         //    每次必返回 unrecognized subcommand；本流程使用独立 Zygisk Next（zygisksu），
         //    其守护进程由软重启的模块 post-fs-data.sh 拉起。
 
-        // 3) 已确认 system_server 未连接时，统一交给「预拉 daemon 的软重启」处理：
-        //    - 若 ZygiskNext 未注入，软重启的 post-fs-data 会重启 zygiskd 并注入 zygote；
-        //    - 若已注入但 daemon 错过 system_server，预拉脚本会在 system_server specialize
-        //      前把新 lspd 拉起来并写好 monitor，让它首轮即连上。
-        //    【不再在这里原地 setsid daemon --force】旧实现每点一次就多留一个 lspd，
-        //    实测同一台机累积 5 个 lspd、多个 bridge socket 并存，monitor 被反复覆盖。
-        return@runCatching "NEED_SOFT_REBOOT"
+        // 3) 【2026-12-25 PGT-AN10 卡死根因】绝不再调用 `ksud soft-reboot`：
+        //    Zygisk Next 1.5.3 自带 emulated-soft-reboot.sh 只有一行 `zygiskd exit`，
+        //    ksud soft-reboot 会先让它主动退出（日志里的 `err:❌ User requested to exit!`），
+        //    再执行 Android `stop`/`waitsys`/`start` 停启整个 framework，但 ksud 明确
+        //    `services already started, skipping` 跳过模块 post-fs-data/service.sh，
+        //    导致 zygiskd 停了再也没人拉起；同时 ksud 阻塞在 `waiting for boot complete`，
+        //    屏幕黑屏/卡住数分钟（12:03:54→12:08:21 实证）。
+        //    改为定向恢复：ZN 官方脚本重拉 zygiskd → 拉唯一 lspd → 必要时只重启 zygote。
+        //    全程只用 execLocalSuOnly（本地 su），framework 重启窗口绝不回退 Shizuku。
+
+        // 3.1) ZN daemon 死了就跑 ZN 自己的 post-fs-data.sh 重拉（不碰 framework）
+        val znOk = ensureZygiskDaemon()
+        logSink?.invoke("LSP_ZN_RESTORED=$znOk")
+
+        // 3.2) LSPosed daemon 不在线时拉起唯一一个新 daemon
+        var lspText = suLocal("$LSPCTL status 2>&1")
+        if (!lspText.contains("LSPosed", ignoreCase = true) ||
+            lspText.contains("cannot connect", ignoreCase = true)
+        ) {
+            suLocal("setsid $DAEMON --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &")
+            for (i in 0 until 12) {
+                Thread.sleep(1000)
+                lspText = suLocal("$LSPCTL status 2>&1")
+                if (lspText.contains("LSPosed", ignoreCase = true) &&
+                    !lspText.contains("cannot connect", ignoreCase = true)) break
+            }
+        }
+        logSink?.invoke("LSP_DAEMON_STATE: ${lspText.take(160)}")
+
+        // 3.3) system_server 还未连上 bridge 时，只重启 zygote（不执行 stop/start，不丢临时 Root）
+        for (round in 0..1) {
+            if (lspText.contains("System server: connected", ignoreCase = true)) {
+                return@runCatching "OK"
+            }
+            if (round == 1) break
+            logSink?.invoke("LSP_RESTART_ZYGOTE_ONLY")
+            suLocal("setprop ctl.restart zygote", 6_000)
+            for (i in 0 until 15) {
+                Thread.sleep(2000)
+                lspText = suLocal("$LSPCTL status 2>&1")
+                if (lspText.contains("System server: connected", ignoreCase = true)) {
+                    return@runCatching "OK"
+                }
+            }
+        }
+        val znText = suLocal("/data/adb/ksu/bin/znctl status 2>&1")
+        throw IllegalStateException(
+            "修复未完成（ZN: ${znText.take(80)}；LSP: ${lspText.take(80)}），请完整重启后重试"
+        )
+    }
+
+    /** 只走本地 su 执行并合并 stdout/stderr，任何异常都返回空串，避免框架重启窗口卡死或提前中断修复链。 */
+    private fun suLocal(cmd: String, timeoutMs: Int = 8_000): String {
+        val r = runCatching { execLocalSuOnly(cmd, timeoutMs) }.getOrNull() ?: return ""
+        return (r.stdout + "\n" + r.stderr).trim()
+    }
+
+    /** 用 ZN 官方 post-fs-data.sh/service.sh 重拉 zygiskd；不再依赖 ksud soft-reboot。 */
+    private fun ensureZygiskDaemon(): Boolean {
+        val znctl = "/data/adb/ksu/bin/znctl"
+        if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
+        logSink?.invoke("LSP_ZN_RESTART: ${suLocal("$znctl status 2>&1").take(160)}")
+        suLocal(
+            "setsid sh /data/adb/modules/zygisksu/post-fs-data.sh " +
+                "</dev/null >/data/local/tmp/han_zn_start.log 2>&1 &"
+        )
+        for (i in 0 until 8) {
+            Thread.sleep(1000)
+            if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
+        }
+        suLocal(
+            "setsid sh /data/adb/modules/zygisksu/service.sh " +
+                "</dev/null >>/data/local/tmp/han_zn_start.log 2>&1 &"
+        )
+        for (i in 0 until 8) {
+            Thread.sleep(1000)
+            if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
+        }
+        return false
     }
 
     /**
@@ -599,11 +671,10 @@ done
     fun ensureLspDaemon(): Result<String> = runCatching {
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
         val ZNCTL = "/data/adb/ksu/bin/znctl"
-        val zn = runCatching { execSu("$ZNCTL status 2>&1", 8_000) }.getOrNull()
-        val znText = zn?.let { it.stdout + it.stderr }.orEmpty()
-        if (!isZygiskInjected(znText)) return@runCatching "SKIP_NO_ZYGISK"
-        val st = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
-        val s = st?.let { it.stdout + it.stderr }.orEmpty()
+        if (!isZygiskInjected(suLocal("$ZNCTL status 2>&1")) && !ensureZygiskDaemon()) {
+            return@runCatching "SKIP_NO_ZYGISK"
+        }
+        val s = suLocal("$LSPCTL status 2>&1")
         if (s.contains("LSPosed", ignoreCase = true) &&
             !s.contains("cannot connect", ignoreCase = true)) {
             if (s.contains("System server: connected", ignoreCase = true)) {
@@ -612,15 +683,14 @@ done
             logSink?.invoke("LSP_DAEMON_ONLINE_BUT_SYS_NOT_CONNECTED")
             return@runCatching "STARTED_SYS_NOT_CONNECTED"
         }
-        // 走模块正规自启路径 ksud services（执行 zygisk_lsposed/service.sh 里的
-        // "daemon --force &"），实测干净完成且 SELinux 保持 Permissive；这比直接拉 daemon
-        // 更符合 LSPosed 的启动设计。
-        runCatching { execSu("/data/adb/ksud services >/dev/null 2>&1", 12_000) }
+        // ksud services 在软重启后会因 `services already started, skipping` 跳过模块脚本，
+        // 这里直接拉唯一 daemon（脱离 App 生命周期），本地 su 通道执行。
+        suLocal("setsid /data/adb/modules/zygisk_lsposed/daemon --force " +
+            "</dev/null >/data/local/tmp/han_lspd.log 2>&1 &")
         var daemonOnline = false
         for (i in 0 until 20) {
             Thread.sleep(500)
-            val cur = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
-            val c = cur?.let { it.stdout + it.stderr }.orEmpty()
+            val c = suLocal("$LSPCTL status 2>&1")
             if (c.contains("LSPosed", ignoreCase = true) &&
                 !c.contains("cannot connect", ignoreCase = true)) {
                 daemonOnline = true
@@ -630,8 +700,7 @@ done
         }
         if (!daemonOnline) return@runCatching "DAEMON_START_FAILED"
         // 如实记录 system_server 是否已连接；daemon 晚于 system_server fork 时仍可能 not connected。
-        val sys = runCatching { execSu("$LSPCTL status 2>&1", 8_000) }.getOrNull()
-        val sysText = sys?.let { it.stdout + it.stderr }.orEmpty()
+        val sysText = suLocal("$LSPCTL status 2>&1")
         if (sysText.contains("System server: connected", ignoreCase = true)) {
             "STARTED_CONNECTED"
         } else {
