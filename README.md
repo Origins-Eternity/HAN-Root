@@ -19,22 +19,24 @@
 
 ## 兼容范围
 
-| 适配机型 | 内核构建串 | 状态 | 备注 |
-| --- | --- | --- | --- |
-| AGI-AN00（荣耀 X60 GT） | `5.10.252-android12-9-g240cf8782771` | 已验证 | 实机 `PWN_SUCCESS`，KernelSU Live |
-| AMM-AN00（荣耀 300） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 | 专用 ko，`su` 可用 |
-| ELI-AN00（荣耀 200） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 | 实机 `PWN_SUCCESS` |
-| MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 实机 `PWN_SUCCESS` |
-| MAA-AN10（荣耀 100 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
-| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核多机型通过 |
-| PGT-AN00（荣耀 Magic5） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
-| PGT-AN10（荣耀 Magic5 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
-| REA-AN00（荣耀 90） | `5.10.236-android12-9-g3f22bda13048` | 已验证 | 专用参数表 + ko，19 秒完成 |
-| VER-AN10（荣耀 Magic V2） | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | 已验证 | 实机 `PWN_SUCCESS` |
-| ALI-AN00（荣耀 X50） | `5.10.236-android12-9-g4b262e5255ed` | 待实机突破 | `rmem=1344`，实验探测中 |
-| ALT-AN00（荣耀畅玩 60 Plus） | `5.10.252-android12-9-g839eb53a56c3` | 待实机突破 | `rmem=1344`，实验探测中 |
-| DVD-AN80（荣耀 Power） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证 | 参数表已从 boot.img 标定 |
-| LGE-AN00（荣耀 Magic4） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破 | 提权成功，ko 待适配 |
+「已验证」指实机 `PWN_SUCCESS` → `kernelsu ... Live` → `su -c id` 返回 `uid=0(root)`；同内核机型的成功组合已前置。
+
+| 适配机型 | 内核构建串 | 状态与备注 |
+| --- | --- | --- |
+| AGI-AN00（荣耀 X60 GT） | `5.10.252-android12-9-g240cf8782771` | 已验证（KernelSU Live） |
+| AMM-AN00（荣耀 300） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证（专用 ko） |
+| ELI-AN00（荣耀 200） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 |
+| MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 |
+| MAA-AN10（荣耀 100 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
+| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证（同内核多机型） |
+| PGT-AN00（荣耀 Magic5） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
+| PGT-AN10（荣耀 Magic5 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
+| REA-AN00（荣耀 90） | `5.10.236-android12-9-g3f22bda13048` | 已验证（专用参数表 + ko，19s） |
+| VER-AN10（荣耀 Magic V2） | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | 已验证 |
+| ALI-AN00（荣耀 X50） | `5.10.236-android12-9-g4b262e5255ed` | 待实机突破（`rmem=1344`，探测中） |
+| ALT-AN00（荣耀畅玩 60 Plus） | `5.10.252-android12-9-g839eb53a56c3` | 待实机突破（`rmem=1344`，探测中） |
+| DVD-AN80（荣耀 Power） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
+| LGE-AN00（荣耀 Magic4） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破（提权成功，ko 待适配） |
 
 说明：
 
