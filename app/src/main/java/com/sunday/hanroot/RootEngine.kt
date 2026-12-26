@@ -9,6 +9,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.concurrent.thread
 
 /**
  * RootEngine — 通过 Shizuku (adb shell, uid 2000) 执行 native 工具，完成整套提权+加载流程。
@@ -385,6 +386,37 @@ object RootEngine {
     private var preferredSuChannel: Int = -1 // -1=未知 0=han_su 1=Shizuku 2=本地 su
     @Volatile
     private var hanSuUnavailableUntil = 0L
+    @Volatile
+    private var hanSuReviveUntil = 0L
+
+    /**
+     * 14444 root 守护（root_payload）掉线时，借已验证的 su 通道（Shizuku su 或本地 su）
+     * 把它重新拉起，使独立 han_su 恢复。root_payload 只是个监听 127.0.0.1:14444 的
+     * root shell 守护，不需要重新跑竞态提权；恢复后后续命令全程走内置 han_su，
+     * 不再依赖 Shizuku 服务或 KernelSU allowlist。
+     */
+    private fun reviveHanSu(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now < hanSuReviveUntil) return false
+        hanSuReviveUntil = now + 30_000
+        val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
+        val quoted = launch.replace("'", "'\\''")
+        val viaShizuku = runCatching { exec("su -c '$quoted'", 6_000) }.getOrNull()
+        val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
+            !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
+            runCatching { execLocalRoot(launch, 6_000).exitCode == 0 }.getOrDefault(false)
+        if (!started) return false
+        Thread.sleep(400)
+        val probe = runCatching { execIndependentSu("id", 3_000) }.getOrNull()
+            ?: return false
+        val ok = (probe.stdout + probe.stderr).contains("uid=0(root)")
+        if (ok) {
+            hanSuUnavailableUntil = 0L
+            preferredSuChannel = 0
+            logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已重新拉起")
+        }
+        return ok
+    }
 
     private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
@@ -410,6 +442,10 @@ object RootEngine {
             if (first == null) first = r
             if (!execDenied(r)) {
                 preferredSuChannel = channel
+                // 只要任一 su 通道可用，就异步尝试恢复 14444，让后续命令回到内置 han_su
+                if (channel != 0 && System.currentTimeMillis() >= hanSuReviveUntil) {
+                    thread(isDaemon = true) { runCatching { reviveHanSu() } }
+                }
                 return r
             }
         }
