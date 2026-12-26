@@ -408,9 +408,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
-                    <!-- 自选 KSU：root 前手动指定内置 ko，不再按内核自动匹配 -->
+                    <!-- 自选 KSU 管理器：只列当前已安装的管理器，按其 UAPI 匹配 ko -->
                     <LinearLayout
-                        android:id="@+id/rowManualKo"
+                        android:id="@+id/rowManager"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
                         android:clickable="true"
@@ -420,9 +420,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
                         <ImageView android:src="@drawable/ic_settings_fast" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
-                        <TextView android:text="@string/settings_manual_ko" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
-                        <TextView android:id="@+id/rowManualKoValue" android:text="@string/ko_auto" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-                        <TextView android:id="@+id/chevronManualKo" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <TextView android:text="@string/settings_manual_manager" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/rowManagerValue" android:text="@string/manager_none" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/chevronManager" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
 

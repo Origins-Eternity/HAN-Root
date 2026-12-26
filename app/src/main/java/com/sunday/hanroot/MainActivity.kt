@@ -21,7 +21,6 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.LeadingMarginSpan
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
@@ -104,11 +103,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
     private lateinit var chevronLanguage: TextView
-    private lateinit var rowManualKo: View
-    private lateinit var rowManualKoValue: TextView
-    private lateinit var chevronManualKo: TextView
+    private lateinit var rowManager: View
+    private lateinit var rowManagerValue: TextView
+    private lateinit var chevronManager: TextView
     private var optionsPopup: PopupWindow? = null
-    private var koPopup: PopupWindow? = null
+    private var managerPopup: PopupWindow? = null
 
     private lateinit var btnStart: Button
     private lateinit var btnFixLsposed: Button
@@ -238,9 +237,9 @@ class MainActivity : AppCompatActivity() {
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
         chevronLanguage = findViewById(R.id.chevronLanguage)
-        rowManualKo = findViewById(R.id.rowManualKo)
-        rowManualKoValue = findViewById(R.id.rowManualKoValue)
-        chevronManualKo = findViewById(R.id.chevronManualKo)
+        rowManager = findViewById(R.id.rowManager)
+        rowManagerValue = findViewById(R.id.rowManagerValue)
+        chevronManager = findViewById(R.id.chevronManager)
 
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
@@ -375,11 +374,10 @@ class MainActivity : AppCompatActivity() {
             if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
             showOptionsPopup(rowLanguage, false)
         }
-        // 自选 KSU：root 前手动指定内置 ko，不再自动匹配（"" 表示恢复自动）
-        RootEngine.manualKoAsset = prefs.getString("manual_ko", "") ?: ""
-        rowManualKo.setOnClickListener {
+        // 自选 KSU 管理器：只列当前已安装的管理器，按所选管理器匹配 UAPI（"" = 自动取第一个）
+        rowManager.setOnClickListener {
             if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
-            showKoPickerPopup(rowManualKo)
+            showManagerPickerPopup(rowManager)
         }
 
         // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
@@ -825,12 +823,57 @@ class MainActivity : AppCompatActivity() {
         "com.rifsxd.ksunext"
     )
 
-    /** 打开 KernelSU / SukiSU 管理器，让用户给 HAN Root 本体授权 Root。 */
-    private fun openRootManager() {
+    /** 当前已安装的 KSU 系管理器（白名单顺序优先，分支包名关键字兜底去重） */
+    private fun installedManagers(): List<android.content.pm.PackageInfo> {
+        val found = LinkedHashMap<String, android.content.pm.PackageInfo>()
         for (pkg in rootManagerPackages) {
-            val intent = packageManager.getLaunchIntentForPackage(pkg) ?: continue
-            startActivity(intent)
-            return
+            val pi = runCatching { packageManager.getPackageInfo(pkg, 0) }.getOrNull() ?: continue
+            found[pi.packageName] = pi
+        }
+        val matched = runCatching {
+            packageManager.getInstalledPackages(0).filter { pi ->
+                val p = pi.packageName.lowercase(Locale.ROOT)
+                p.contains("kernelsu") || p.contains("sukisu") || p.contains("bakasu") ||
+                        p.contains("resukisu") || p.contains("ksunext") || p.contains(".ksu")
+            }
+        }.getOrDefault(emptyList())
+        matched.forEach { found.putIfAbsent(it.packageName, it) }
+        return found.values.toList()
+    }
+
+    private fun managerVersionCode(pi: android.content.pm.PackageInfo): Long =
+        if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+
+    /** 管理器短名：应用名 + 版本，显示在设置行 */
+    private fun managerShortLabel(pi: android.content.pm.PackageInfo): String {
+        val app = runCatching { pi.applicationInfo?.loadLabel(packageManager)?.toString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != pi.packageName } ?: pi.packageName
+        val v = pi.versionName.orEmpty()
+        return if (v.isEmpty()) app else "$app $v"
+    }
+
+    /** 管理器选项名：应用名 + 版本 + 将匹配的 UAPI */
+    private fun managerLabel(pi: android.content.pm.PackageInfo): String {
+        val uapi = managerUapiFrom(pi.packageName, pi.versionName.orEmpty(), managerVersionCode(pi))
+        return "${managerShortLabel(pi)} · UAPI$uapi"
+    }
+
+    /** 按设置页「自选 KSU 管理器」返回目标管理器；未选或所选已卸载时回退到第一个已安装者 */
+    private fun selectedManager(installed: List<android.content.pm.PackageInfo>): android.content.pm.PackageInfo? {
+        val saved = prefs.getString("manual_manager", "") ?: ""
+        if (saved.isNotEmpty()) installed.firstOrNull { it.packageName == saved }?.let { return it }
+        return installed.firstOrNull()
+    }
+
+    /** 打开 KernelSU / SukiSU 管理器（优先用户自选），让用户给 HAN Root 本体授权 Root。 */
+    private fun openRootManager() {
+        val chosen = selectedManager(installedManagers())
+        if (chosen != null) {
+            val intent = packageManager.getLaunchIntentForPackage(chosen.packageName)
+            if (intent != null) {
+                startActivity(intent)
+                return
+            }
         }
         toast(getString(R.string.root_manager_not_found), Toast.LENGTH_LONG)
     }
@@ -845,32 +888,18 @@ class MainActivity : AppCompatActivity() {
      * 字段偏移不变，只改上报值不会引起结构体错位。
      */
     private fun detectManagerUapi(): Int {
-        val found = LinkedHashMap<String, android.content.pm.PackageInfo>()
-        for (pkg in rootManagerPackages) {
-            val pi = runCatching { packageManager.getPackageInfo(pkg, 0) }.getOrNull() ?: continue
-            found[pi.packageName] = pi
+        val installed = installedManagers()
+        val pi = selectedManager(installed)
+        if (pi == null) {
+            appendLog("MANAGER 未检测到已知管理器，沿用 UAPI7")
+            return 7
         }
-        // 分支包名可能不在白名单内（KSU-Next / ReSukiSU 等），兜底按包名关键字扫描。
-        // 依赖 Manifest 的 QUERY_ALL_PACKAGES，否则 Android 11+ 看不到其它应用。
-        if (found.isEmpty()) {
-            val matched = runCatching {
-                packageManager.getInstalledPackages(0).filter { pi ->
-                    val p = pi.packageName.lowercase(Locale.ROOT)
-                    p.contains("kernelsu") || p.contains("sukisu") || p.contains("bakasu") ||
-                            p.contains("resukisu") || p.contains("ksunext") || p.contains(".ksu")
-                }
-            }.getOrDefault(emptyList())
-            matched.forEach { found[it.packageName] = it }
-        }
-        for ((pkg, pi) in found) {
-            val name = pi.versionName.orEmpty()
-            val code = if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
-            val uapi = managerUapiFrom(pkg, name, code)
-            appendLog("MANAGER $pkg version=$name code=$code -> UAPI$uapi")
-            return uapi
-        }
-        appendLog("MANAGER 未检测到已知管理器，沿用 UAPI7")
-        return 7
+        val name = pi.versionName.orEmpty()
+        val code = managerVersionCode(pi)
+        val uapi = managerUapiFrom(pi.packageName, name, code)
+        val manual = prefs.getString("manual_manager", "").orEmpty().isNotEmpty()
+        appendLog("MANAGER ${pi.packageName} version=$name code=$code -> UAPI$uapi${if (manual) " (自选)" else " (自动)"}")
+        return uapi
     }
 
     private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
@@ -1137,7 +1166,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 外观选项：锚定在设置行下方的浮层，覆盖在页面上，不影响下方行位置 */
     private fun showOptionsPopup(anchor: View, theme: Boolean) {
-        koPopup?.dismiss()
+        managerPopup?.dismiss()
         optionsPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_options, null, false)
         val labels = if (theme) {
@@ -1198,28 +1227,20 @@ class MainActivity : AppCompatActivity() {
         else chevronLanguage.animate().rotation(90f).setDuration(160).start()
     }
 
-    /** 自选 KSU 的显示名：空串 = 自动匹配，其余按 RootEngine.KO_ASSETS 顺序映射 */
-    private fun koLabel(asset: String): String {
-        if (asset.isEmpty()) return getString(R.string.ko_auto)
-        val idx = RootEngine.KO_ASSETS.indexOf(asset)
-        val resIds = intArrayOf(
-            R.string.ko_magic5, R.string.ko_amm, R.string.ko_332_a12,
-            R.string.ko_332_a13, R.string.ko_rea
-        )
-        return if (idx in resIds.indices) getString(resIds[idx]) else asset
-    }
-
-    /** 自选 KSU 浮层：首项「自动匹配」，其后为全部内置 ko，选中后立即持久化 */
-    private fun showKoPickerPopup(anchor: View) {
-        koPopup?.dismiss()
+    /** 设置页「自选 KSU 管理器」浮层：只列当前已安装的管理器，选中后按其 UAPI 匹配 ko */
+    private fun showManagerPickerPopup(anchor: View) {
+        managerPopup?.dismiss()
         optionsPopup?.dismiss()
-        val view = layoutInflater.inflate(R.layout.popup_ko_picker, null, false)
-        val container = view.findViewById<LinearLayout>(R.id.koOptionsContainer)
-        val assets = arrayOf("") + RootEngine.KO_ASSETS
-        val labels = assets.map { koLabel(it) }
-        val selected = assets.indexOf(RootEngine.manualKoAsset).coerceAtLeast(0)
-        val opts = ArrayList<TextView>(assets.size)
-        for (i in assets.indices) {
+        val view = layoutInflater.inflate(R.layout.popup_manager_picker, null, false)
+        val container = view.findViewById<LinearLayout>(R.id.managerOptionsContainer)
+        val installed = installedManagers()
+        val packages = arrayOf("") + installed.map { it.packageName }.toTypedArray()
+        val labels = arrayOf(getString(R.string.manager_auto)) +
+            installed.map { managerLabel(it) }.toTypedArray()
+        val saved = prefs.getString("manual_manager", "") ?: ""
+        val selected = packages.indexOf(saved).coerceAtLeast(0)
+        val opts = ArrayList<TextView>(packages.size)
+        for (i in packages.indices) {
             val tv = TextView(this).apply {
                 text = labels[i]
                 textSize = 13f
@@ -1230,10 +1251,8 @@ class MainActivity : AppCompatActivity() {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    val chosen = assets[i]
-                    RootEngine.manualKoAsset = chosen
-                    prefs.edit().putString("manual_ko", chosen).apply()
-                    koPopup?.dismiss()
+                    prefs.edit().putString("manual_manager", packages[i]).apply()
+                    managerPopup?.dismiss()
                     updateSettingRows()
                 }
             }
@@ -1243,12 +1262,12 @@ class MainActivity : AppCompatActivity() {
         styleOptions(opts.toTypedArray(), selected)
 
         val d = resources.displayMetrics.density
-        val w = (220 * d).toInt()
+        val w = (240 * d).toInt()
         val maxH = (340 * d).toInt()
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         if (view.measuredHeight > maxH) {
-            val lp = view.layoutParams ?: ViewGroup.LayoutParams(w, maxH)
+            val lp = view.layoutParams ?: android.view.ViewGroup.LayoutParams(w, maxH)
             lp.height = maxH
             view.layoutParams = lp
         }
@@ -1257,11 +1276,11 @@ class MainActivity : AppCompatActivity() {
         popup.isOutsideTouchable = true
         popup.elevation = 8f
         popup.setOnDismissListener {
-            chevronManualKo.animate().rotation(0f).setDuration(160).start()
+            chevronManager.animate().rotation(0f).setDuration(160).start()
         }
         popup.showAsDropDown(anchor, anchor.width - w - (6 * d).toInt(), (4 * d).toInt())
-        koPopup = popup
-        chevronManualKo.animate().rotation(90f).setDuration(160).start()
+        managerPopup = popup
+        chevronManager.animate().rotation(90f).setDuration(160).start()
     }
 
     private fun chooseTheme(mode: Int) {
@@ -1736,7 +1755,13 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.lang_follow)
         }
         rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
-        rowManualKoValue.text = getString(R.string.row_theme_value_current, koLabel(RootEngine.manualKoAsset))
+        val savedManager = prefs.getString("manual_manager", "") ?: ""
+        val chosenManager = selectedManager(installedManagers())
+        rowManagerValue.text = when {
+            chosenManager == null -> getString(R.string.manager_none)
+            savedManager.isEmpty() -> getString(R.string.manager_auto_current, managerShortLabel(chosenManager))
+            else -> managerShortLabel(chosenManager)
+        }
     }
 
     private fun styleOptions(opts: Array<TextView>, selected: Int, selected2: Int = -1) {
@@ -2071,8 +2096,7 @@ class MainActivity : AppCompatActivity() {
                 step = 5
                 setPhase(4)
                 appendLog("[5/7] 修补 ko 符号、vermagic 与管理器 UAPI")
-                val chosenKo = RootEngine.deviceInfo().koAsset
-                appendLog("[5/7] KSU=${chosenKo}${if (RootEngine.manualKoAsset.isBlank()) " (自动匹配)" else " (自选)"}")
+                appendLog("[5/7] KO=${RootEngine.deviceInfo().koAsset}")
                 val managerUapi = detectManagerUapi()
                 val patched = RootEngine.patchKo(managerUapi).getOrThrow().trim()
                 patched.lineSequence().forEach { appendLog("[5/7] $it") }

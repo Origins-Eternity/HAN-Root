@@ -29,23 +29,6 @@ object RootEngine {
      * 方便测试新功能时一键抓取完整信息。为 null 时不记录。
      */
     var logSink: ((String) -> Unit)? = null
-
-    /** 设置页「自选 KSU」可选的内置 ko 文件名（顺序与设置弹窗选项一致） */
-    val KO_ASSETS: Array<String> = arrayOf(
-        "ksu-magic5-35257-uapi6.ko",
-        "ksu-amm-gef70c8a.ko",
-        "ksu-332-android12-510.ko",
-        "ksu-332-android13-510.ko",
-        "ksu-rea-g3f22bda.ko"
-    )
-
-    /**
-     * 设置页「自选 KSU」：空串表示按内核自动匹配；非空时强制使用指定 ko（不再自动匹配）。
-     * 由 MainActivity 在启动与选择时从 prefs("manual_ko") 同步，Root 流程直接读取。
-     */
-    @Volatile
-    var manualKoAsset: String = ""
-
     private fun logExec(cmd: String, r: ExecResult, channel: String = "shizuku") {
         if (logSink == null) return
         val out = (r.stdout + if (r.stderr.isNotBlank()) "\n[stderr] " + r.stderr else "").trim()
@@ -912,14 +895,8 @@ done
          */
         val koVermagic: String
             get() = "$kernel SMP preempt mod_unload modversions aarch64"
-        /**
-         * 最终使用的 ko：设置页「自选 KSU」非空时直接采用，不再按内核自动匹配；
-         * 否则按内核构建串与 GKI 分支选择 ABI 匹配的 ko。
-         */
+        /** 按内核构建串与 GKI 分支选择 ABI 匹配的 ko：5.10 用官方 5.10 预编译 ko，AMM 用单独编译 ko，其余沿用 Magic5 ko。 */
         val koAsset: String
-            get() = manualKoAsset.ifBlank { autoKoAsset }
-        /** 自动匹配结果（供日志/对比用） */
-        val autoKoAsset: String
             get() = when {
                 // 【2026-12-24 LGE-AN00 根因】5.10 不能硬套为 5.15 编译的 ksu-magic5 ko：
                 // 符号名不同（_printk vs printk、__alloc_pages vs __alloc_pages_nodemask、

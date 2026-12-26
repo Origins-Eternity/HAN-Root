@@ -4,11 +4,11 @@
     android:background="@drawable/bg_card"
     android:elevation="8dp"
     android:padding="6dp"
-    android:layout_width="220dp"
+    android:layout_width="240dp"
     android:layout_height="wrap_content">
 
     <LinearLayout
-        android:id="@+id/koOptionsContainer"
+        android:id="@+id/managerOptionsContainer"
         android:orientation="vertical"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
