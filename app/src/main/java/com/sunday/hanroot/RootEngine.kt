@@ -1062,7 +1062,7 @@ done
                 !terminal.contains("QUARANTINE") &&
                 !terminal.contains("STAGEA_INVALID")) return
             val combos = execSafe("grep -a 'STEP SCAN combo=' $DEV/pwn_auto.log | tail -n 6").trim()
-            val gates = execSafe("grep -aE 'RACEGATE|RACEPOST' $DEV/pwn_auto.log | tail -n 8").trim()
+            val gates = execSafe("grep -aE 'RACEGATE|RACEPOST|RACETIME|RACELANE' $DEV/pwn_auto.log | tail -n 12").trim()
             // 全绿前置门限（usable_gate=1）与紧邻的 RACEPOST 配对：RACEGATE 后跟
             // RACETIME/RACELANE/（偶发 quarantine）/RACEPOST，用 -A5 取全再过滤，
             // 直接看到 pooo/rmem/bl/rme/root 的真实值，定位 post-gate 清零卡在哪一项。
