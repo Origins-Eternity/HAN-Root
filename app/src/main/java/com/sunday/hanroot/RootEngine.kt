@@ -614,6 +614,14 @@ done
         val probe = runCatching { execSu("id", timeoutMs = 8_000) }.getOrNull()
         val probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
         if (probe == null || !probeText.contains("uid=0")) {
+            // 【2026-12-26】软重启后 shizuku_server 可能进程仍在但 binder 已失效，
+            // 此时 execSu 只剩 14444（可能已断）+ App 本地 su（allowlist 未命中），
+            // 旧文案误导用户去给 Root 授权，实际只需重启 Shizuku 服务。
+            if (!shizukuAvailable()) {
+                throw IllegalStateException(
+                    "SHIZUKU_DOWN:Shizuku 服务不可用（进程可能残留但 binder 已失效），请重启 Shizuku 服务后重试"
+                )
+            }
             throw IllegalStateException("Root 通道不可用（su 未返回 uid=0），请在管理器给 HAN Root 授权后重试")
         }
 
