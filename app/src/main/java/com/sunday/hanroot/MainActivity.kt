@@ -330,14 +330,14 @@ class MainActivity : AppCompatActivity() {
                                 ) { openRootManager() }
                             } else if (msg.startsWith("NEED_SOFT_REBOOT:") ||
                                 msg.startsWith("MODULES_PENDING:")) {
-                                // 对齐 magic-v2：App 内不提供软重启（避免 ksud soft-reboot 重放策略
-                                // 与 WiFi 关态半 teardown 断网），只引导完整重启，重启后重新一键 Root。
+                                // 修复 LSPosed 需先软重启重建 ZN 注入链；软重启保留临时 Root。
+                                // 点确认后执行 ksud soft-reboot，恢复后回来再点「修复 LSPosed」。
                                 showConfirmDialog(
-                                    getString(R.string.lsposed_need_full_reboot_title),
-                                    getString(R.string.lsposed_need_full_reboot_message)
+                                    getString(R.string.lsposed_need_soft_reboot_title),
+                                    getString(R.string.lsposed_need_soft_reboot_message)
                                 ) {
-                                    performPower(getString(R.string.restarting)) {
-                                        RootEngine.restart()
+                                    performPower(getString(R.string.soft_restarting)) {
+                                        RootEngine.softReboot()
                                     }
                                 }
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
@@ -1513,6 +1513,17 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.restart_confirm_title),
                 getString(R.string.restart_confirm_message)
             ) { performPower(getString(R.string.restarting)) { RootEngine.restart() } }
+        }
+        view.findViewById<TextView>(R.id.optSoftRestart).setOnClickListener {
+            popup.dismiss()
+            showConfirmDialog(
+                getString(R.string.soft_restart_confirm_title),
+                getString(R.string.soft_restart_confirm_message)
+            ) {
+                warnWifiBeforeSoftRestart {
+                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
+                }
+            }
         }
         popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
         optionsPopup = popup

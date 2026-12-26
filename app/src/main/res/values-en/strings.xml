@@ -46,8 +46,8 @@
     <string name="lsposed_fix_failed">Fix failed</string>
     <string name="lsposed_ready">LSPosed ready</string>
     <string name="lsposed_need_reboot">LSPosed daemon is running but system_server is still not connected. Tap Fix again, or reboot and run one-tap Root again.</string>
-    <string name="lsposed_need_full_reboot_title">Full reboot required</string>
-    <string name="lsposed_need_full_reboot_message">To avoid Wi-Fi/mobile data issues caused by soft reboot, soft reboot is disabled in this app. This module state requires a full reboot and running one-tap Root again (temporary root is lost). Reboot now?</string>
+    <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
+    <string name="lsposed_need_soft_reboot_message">A soft reboot is needed to activate Zygisk Next / LSPosed, then tap Fix LSPosed again. Temporary root is kept. Soft reboot now?</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Busy</string>
@@ -60,6 +60,10 @@
     <string name="power_off_confirm_message">The device will power off immediately. Continue?</string>
     <string name="restart_confirm_title">Confirm restart</string>
     <string name="restart_confirm_message">The device will restart immediately and temporary root will be lost. Continue?</string>
+    <string name="soft_restart">Soft reboot</string>
+    <string name="soft_restart_confirm_title">Confirm soft reboot</string>
+    <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
+    <string name="soft_restarting">Soft rebooting…</string>
     <string name="power_action_failed">Operation failed</string>
     <string name="wifi_risk_title">WiFi is off</string>
     <string name="wifi_risk_message">WiFi is off or its driver is not ready. A soft reboot may leave WiFi unable to turn back on until a full reboot. Continue anyway?</string>

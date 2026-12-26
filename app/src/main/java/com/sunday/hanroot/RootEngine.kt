@@ -106,6 +106,34 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /**
+     * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
+     * 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket
+     * （u:r:ueventd:s0 下 ksud 静默失败且 socket 执行器把 exit 恒写成 0）。
+     * 全程严格 Enforcing，不改写 SELinux 状态；软重启前清看门狗计数，防止
+     * rescue-party 把软重启抬成完整重启。
+     */
+    fun softReboot(): Result<Unit> = runCatching {
+        val probe = runCatching { execSu("id", 8_000) }.getOrNull()
+            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
+        if (!(probe.stdout + probe.stderr).contains("uid=0(root)")) {
+            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
+        }
+        clearWatchdog().getOrThrow()
+        logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
+        val r = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
+        val text = (r.stdout + r.stderr).trim()
+        logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
+        if (text.contains("No such file", ignoreCase = true) ||
+            text.contains("not found", ignoreCase = true) ||
+            text.contains("Failed to set property", ignoreCase = true) ||
+            r.exitCode == 126 || r.exitCode == 127
+        ) {
+            throw IllegalStateException("软重启失败：$text".ifBlank { "ksud soft-reboot exit=${r.exitCode}" })
+        }
+        Unit
+    }
+
+    /**
      * 检测软重启前 WiFi 是否就绪（开关开 + 驱动 ok），只读不改系统。
      * 【坑 2026-12-23】真机实测规律：软重启前 WiFi 关着 / 未连接（driver=unloaded、
      * cnss/mhi 已 shutdown）→ 软重启只重启 userspace、内核状态机停在半 teardown，
@@ -678,38 +706,16 @@ done
 
         // 3.1) 只读确认 ZN 已注入；未注入时绝不在 live 系统跑 post-fs-data.sh（会硬重启），
         //      改由软重启重建注入链后再点修复。
-        var znOk = ensureZygiskDaemon()
+        val znOk = ensureZygiskDaemon()
         logSink?.invoke("LSP_ZN_RESTORED=$znOk")
         if (!znOk) {
-            // 【2026-12-26 MAG-AN00 实测】完整重启对临时 Root 是死循环：每次开机后无 Root，
-            // 需等 uptime>=180s 才 late-load kernelsu.ko，此时 zygote 早已运行，
-            // ZN 的 post-fs-data 注入窗口已过，zn-daemon64 直接 abort: Last injection failed!。
-            // 12/25 16:37 与 19:29 两次实测证明：WiFi 就绪 + 看门狗已清时执行 ksud soft-reboot，
-            // 可重建 ZN 注入链（inject_state:1），之后继续拉 lspd 即可。
-            logSink?.invoke("LSP_NEED_SOFT_REBOOT: 执行 ksud soft-reboot 重建 ZN 注入链")
-            val soft = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
-            logSink?.invoke("LSP_SOFT_REBOOT: exit=${soft.exitCode} ${(soft.stdout + soft.stderr).take(160)}")
-            // 软重启期间 Shizuku/进程可能短暂断连，任何异常都视为「仍在重启」，直到 boot_completed=1
-            var booted = false
-            for (i in 0 until 60) {
-                Thread.sleep(2_000)
-                val bc = runCatching {
-                    exec("getprop sys.boot_completed", 2_000, log = false).stdout.trim()
-                }.getOrNull()
-                if (bc == "1") { booted = true; break }
-            }
-            if (!booted) {
-                throw IllegalStateException(
-                    "SOFT_REBOOT_TIMEOUT:软重启后 120s 内系统未完成启动，请完整重启后重试"
-                )
-            }
-            znOk = ensureZygiskDaemon()
-            logSink?.invoke("LSP_ZN_AFTER_SOFT_REBOOT=$znOk")
-            if (!znOk) {
-                throw IllegalStateException(
-                    "NEED_SOFT_REBOOT:软重启后 Zygisk Next 仍未注入 zygote，请检查模块状态"
-                )
-            }
+            // 完整重启对临时 Root 是死循环：每次开机后无 Root，需等 uptime>=180s 才
+            // late-load kernelsu.ko，此时 zygote 早已运行，ZN 的 post-fs-data 注入窗口已过。
+            // 交由 MainActivity 弹「需要先软重启」确认框，用户确认后执行 softReboot()，
+            // 软重启保留临时 Root 并重建 ZN 注入链，回来再点「修复 LSPosed」即可。
+            throw IllegalStateException(
+                "NEED_SOFT_REBOOT:当前 Zygisk Next 未注入 zygote，需要先软重启激活模块"
+            )
         }
 
         // 3.2) LSPosed daemon 不在线时拉起唯一一个新 daemon
