@@ -2149,7 +2149,8 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("flow_failed", true)
                     .putString("flow_failed_boot", RootEngine.bootId())
                     .apply()
-                val reason = e.message?.takeIf { it.isNotBlank() } ?: "竞态未命中，请重启后再试"
+                val reason = e.message?.takeIf { it.isNotBlank() }
+                    ?: "竞态未命中，请重启后再试（${e.javaClass.simpleName}）"
                 failReason = reason
                 appendLog("FAILED at step $step/7: $reason")
                 appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请附日志反馈。")

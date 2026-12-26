@@ -1498,7 +1498,9 @@ done
             else -> runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
-                exploitTimeoutMs, 20_000L, fatalOnMiss = true
+                // 【2026-12-26 ELI-AN00 22:50】开机负载 30.59 时单条 attempt 偶发卡 21s，
+                // 旧 20s 停滞阈值在跑满全量扫描前就误杀；放宽到 30s，仍受总超时兜底。
+                exploitTimeoutMs, 30_000L, fatalOnMiss = true
             )
         }
     }
