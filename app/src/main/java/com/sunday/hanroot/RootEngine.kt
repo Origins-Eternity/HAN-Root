@@ -127,6 +127,31 @@ object RootEngine {
     /** 完整重启，会丢失临时 Root */
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
+    /** 软重启后自动拉起 14444 root 守护的看门狗脚本（setsid 脱离 App 生命周期，跨软重启存活）。 */
+    private val POST_SOFT_REBOOT_WATCHDOG: String = """#!/system/bin/sh
+LOG=/data/local/tmp/han_post_sr_watchdog.log
+echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
+i=0
+while [ ${'$'}i -lt 600 ]; do
+  [ "${'$'}(getprop sys.boot_completed)" = "0" ] && break
+  sleep 0.1
+  i=${'$'}((i+1))
+done
+echo "BC0 ${'$'}(date '+%H:%M:%S') i=${'$'}i" >> "${'$'}LOG"
+j=0
+while [ ${'$'}j -lt 1800 ]; do
+  [ "${'$'}(getprop sys.boot_completed)" = "1" ] && break
+  sleep 0.1
+  j=${'$'}((j+1))
+done
+echo "BC1 ${'$'}(date '+%H:%M:%S') j=${'$'}j" >> "${'$'}LOG"
+sleep 1
+if ! pidof root_payload >/dev/null 2>&1; then
+  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
+  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S') pid=${'$'}!" >> "${'$'}LOG"
+fi
+"""
+
     /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
      * 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket
@@ -142,6 +167,21 @@ object RootEngine {
         }
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
+        // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
+        // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后
+        // 内置 han_su 立即可用（不依赖 Shizuku binder 或 KernelSU allowlist）。
+        runCatching {
+            val b64 = Base64.encodeToString(
+                POST_SOFT_REBOOT_WATCHDOG.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+            )
+            execSu(
+                "echo '$b64' | base64 -d > /data/local/tmp/han_post_sr_watchdog.sh && " +
+                    "chmod 755 /data/local/tmp/han_post_sr_watchdog.sh && " +
+                    "setsid sh /data/local/tmp/han_post_sr_watchdog.sh </dev/null >/dev/null 2>&1 &",
+                10_000
+            )
+        }.onSuccess { logSink?.invoke("POST_SR_WATCHDOG_LAUNCHED") }
+            .onFailure { logSink?.invoke("POST_SR_WATCHDOG_LAUNCH_FAILED: ${it.message}") }
         val r = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
         logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
