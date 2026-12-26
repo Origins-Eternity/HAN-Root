@@ -24,9 +24,9 @@
 | AGI-AN00（荣耀 X60 GT） | `5.10.252-android12-9-g240cf8782771` | 已验证 | 实机 `PWN_SUCCESS`，KernelSU Live |
 | AMM-AN00（荣耀 300） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 | 专用 ko，`su` 可用 |
 | ELI-AN00（荣耀 200） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 | 实机 `PWN_SUCCESS` |
-| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核多机型通过 |
 | MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 实机 `PWN_SUCCESS` |
 | MAA-AN10（荣耀 100 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
+| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核多机型通过 |
 | PGT-AN00（荣耀 Magic5） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
 | PGT-AN10（荣耀 Magic5 Pro） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` |
 | REA-AN00（荣耀 90） | `5.10.236-android12-9-g3f22bda13048` | 已验证 | 专用参数表 + ko，19 秒完成 |
