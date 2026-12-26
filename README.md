@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列，以及 MAA-AN00（荣耀 100，5.15.180）上验证可用。
+一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在 MAG-AN00（荣耀 90 GT）、AMM-AN00（荣耀 300）、MAA-AN00（荣耀 100）、PGT-AN10、AGI-AN00（荣耀 X60 GT）等机型上验证可用，完整列表见[兼容范围](#兼容范围)。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -21,16 +21,21 @@
 
 | 适配机型 | 内核构建串 | 状态 | 备注 |
 | --- | --- | --- | --- |
-| MAG-AN00（荣耀 90 GT）、同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列、MAA-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 多机型实机 `PWN_SUCCESS` |
+| AGI-AN00（荣耀 X60 GT，10.0.0.200） | `5.10.252-android12-9-g240cf8782771` | 已验证 | 实机 `PWN_SUCCESS`（18s）→ `[6/7] kernelsu ... Live`，设备侧越狱成功且使用正常；专用参数表 + behind 尺寸轮换 |
+| ALI-AN00（荣耀 X50） | `5.10.236-android12-9-g4b262e5255ed` | 已标定，待实机突破 | 走 143204 竞态链；parrot 平台全绿门限稳定停在 `rmem=1344`，已提供容忍 1344 的实验版待验证 |
+| ALT-AN00（荣耀 60 Plus） | `5.10.252-android12-9-g839eb53a56c3` | 已标定，待实机突破 | 专用参数表已从官方 boot.img 标定；parrot 平台同样停在 `rmem=1344`，Stage A 多缓存自标定探测中 |
 | AMM-AN00（荣耀 300，11.0.0.112） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 | 实机 `PWN_SUCCESS` → `[6/7] kernelsu ... Live (OE)`，`su` 可用；原内置 ko 为 gd1cdcc/5.15.180 ABI（`cred=0x750`），与本机 `0x798` 不兼容会触发 `setup_ksu_cred` Oops、停在 `Loading (OE+)`；现按 ACK `android13-5.15-lts` + 本机真实 config/BTF + BakaSU 源码单独编译 GKI 布局匹配 ko（`stack_canary=0x5e0` / `tasks=0x4d0` / `cred=0x798` / 原生 vermagic 对齐），`ko_patch` 后 UAPI7 加载成功 |
 | DVD-AN80（荣耀 Power，11.0.0.112 SP5） | `5.15.194-android13-8-gfdd1bccc32be` | 已标定，待实机验证 | 专用参数表从官方 boot.img 标定；`io_ring_ctx` 布局与 90GT/荣耀300 不同；Stage A 时序已参数化微调 |
+| ELI-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
+| LGE-AN00（荣耀 Magic4） | `5.10.236-android12-9-g49e82b2e0691` | 已标定，待实机突破 | 走 143204 竞态链并已移植 Stage A 旋钮；实机提权成功，ko 待适配（`Unknown symbol commit_creds`） |
+| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列多机型实机 `PWN_SUCCESS` |
 | MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 参数表来源为 `5.15.180-android13-8-g1c54d617912d`，概率命中 |
+| MAA-AN10 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
+| PGT-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
+| PGT-AN10 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live (OE)`，`su -c id -> uid=0(root)` |
+| REA-AN00 | `5.10.236-android12-9-g3f22bda13048` | 已标定，待实机突破 | 专用参数表与 ko 按完整构建串自动选择；实机提权成功，ko 待适配（`Unknown symbol commit_creds`） |
+| VER-AN10 | `5.15.180-android13-8-g1c54d617912d` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
 | 荣耀 Magic V2 | `5.15.180-android13-8-gb5b2f2620acb` | 已验证 | 实机验证通过；内核完整版本 `v4.2.0-rc3-1c54d6170ReSukiSU` |
-| ALI-AN00（荣耀 X50）、同内核 5.10 设备 | `5.10.236-android12-9-g4b262e5255ed` | 已标定，待实机突破 | 走 143204 竞态链；parrot 平台全绿门限稳定停在 `rmem=1344`，已提供容忍 1344 的实验版待验证 |
-| 5.10 设备 | `5.10.236-android12-9-g3f22bda13048` | 离线标定 | 走 143204 竞态链，按完整构建串自动选择 |
-| AGI-AN00 / X60 GT（10.0.0.200） | `5.10.252-android12-9-g240cf8782771` | 已标定，待实机验证 | 专用参数表已从官方 boot.img 标定 |
-| ALT-AN00 等 5.10.252 设备 | `5.10.252-android12-9-g839eb53a56c3` | 走默认参数表，待实机突破 | 未单独标定，回落 `pwn_stage_510`；同样停在 `rmem=1344` |
-| Magic4 / LGE-AN00 | `5.10.66` | 待验证 | 已纳入 5.10 适配目标，尚无实机结果 |
 
 说明：
 
