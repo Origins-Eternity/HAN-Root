@@ -256,6 +256,7 @@ class MainActivity : AppCompatActivity() {
 
         loadLastLog()
         // 把 RootEngine 所有底层命令执行细节汇聚到日志页，方便测试新功能时一键抓取
+        RootEngine.init(this)
         RootEngine.logSink = { msg -> appendLog(msg) }
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 

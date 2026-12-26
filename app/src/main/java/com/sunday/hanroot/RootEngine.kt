@@ -60,8 +60,29 @@ object RootEngine {
     /** 删除失败时使用固定文案，UI 据此弹出 Root 授权引导。 */
     const val WATCHDOG_NEED_ROOT = "看门狗计数删除失败：请先在管理器给 HAN Root 授权 Root"
 
-    /** 设备是否满足 Shizuku 执行条件 */
+    /** 保存 Application Context，供 Shizuku binder 重绑使用 */
+    @Volatile
+    private var appCtx: Context? = null
+    fun init(ctx: Context) { appCtx = ctx.applicationContext }
+    @Volatile
+    private var shizukuRebindUntil = 0L
+
+    /**
+     * 设备是否满足 Shizuku 执行条件。
+     * 【2026-12-27】软重启/完整重启后 Shizuku 服务会换新 binder，而 App 进程可能缓存旧 binder，
+     * 此时 Shizuku.pingBinder() 为 false（截图里的 SHIZUKU_DOWN）。这里先向 Shizuku 管理器的
+     * Provider 重新取一次 binder（requestBinderForNonProviderProcess），再复检，避免要求用户手动重启 Shizuku。
+     */
     fun shizukuAvailable(): Boolean = try {
+        if (!Shizuku.pingBinder()) {
+            val now = System.currentTimeMillis()
+            if (now >= shizukuRebindUntil) {
+                shizukuRebindUntil = now + 5_000
+                appCtx?.let { ctx ->
+                    runCatching { rikka.shizuku.ShizukuProvider.requestBinderForNonProviderProcess(ctx) }
+                }
+            }
+        }
         Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
     } catch (e: Throwable) {
         Log.w(TAG, "shizuku not available", e)
