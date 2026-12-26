@@ -419,9 +419,9 @@
                         android:paddingBottom="16dp"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
-                        <ImageView android:src="@drawable/ic_settings_fast" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
-                        <TextView android:text="@string/settings_manual_manager" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:layout_height="wrap_content" />
-                        <TextView android:id="@+id/rowManagerValue" android:text="@string/manager_none" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <ImageView android:src="@drawable/ic_settings_manager" android:tint="@color/primary" android:layout_width="20dp" android:layout_height="20dp" />
+                        <TextView android:text="@string/settings_manual_manager" android:textSize="14sp" android:textColor="@color/text_primary" android:layout_marginStart="14dp" android:layout_weight="1" android:layout_width="0dp" android:maxLines="1" android:ellipsize="end" android:layout_height="wrap_content" />
+                        <TextView android:id="@+id/rowManagerValue" android:text="@string/manager_auto" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_marginEnd="8dp" android:maxWidth="130dp" android:maxLines="1" android:ellipsize="end" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                         <TextView android:id="@+id/chevronManager" android:text="›" android:textSize="20sp" android:textColor="@color/text_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />

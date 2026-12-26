@@ -844,18 +844,17 @@ class MainActivity : AppCompatActivity() {
     private fun managerVersionCode(pi: android.content.pm.PackageInfo): Long =
         if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
 
-    /** 管理器短名：应用名 + 版本，显示在设置行 */
-    private fun managerShortLabel(pi: android.content.pm.PackageInfo): String {
-        val app = runCatching { pi.applicationInfo?.loadLabel(packageManager)?.toString() }.getOrNull()
+    /** 管理器短名：仅应用名，显示在设置行右侧，避免一行溢出 */
+    private fun managerShortLabel(pi: android.content.pm.PackageInfo): String =
+        runCatching { pi.applicationInfo?.loadLabel(packageManager)?.toString() }.getOrNull()
             ?.takeIf { it.isNotBlank() && it != pi.packageName } ?: pi.packageName
-        val v = pi.versionName.orEmpty()
-        return if (v.isEmpty()) app else "$app $v"
-    }
 
     /** 管理器选项名：应用名 + 版本 + 将匹配的 UAPI */
     private fun managerLabel(pi: android.content.pm.PackageInfo): String {
         val uapi = managerUapiFrom(pi.packageName, pi.versionName.orEmpty(), managerVersionCode(pi))
-        return "${managerShortLabel(pi)} · UAPI$uapi"
+        val v = pi.versionName.orEmpty()
+        return if (v.isEmpty()) "${managerShortLabel(pi)} · UAPI$uapi"
+               else "${managerShortLabel(pi)} $v · UAPI$uapi"
     }
 
     /** 按设置页「自选 KSU 管理器」返回目标管理器；未选或所选已卸载时回退到第一个已安装者 */
@@ -1244,6 +1243,8 @@ class MainActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = labels[i]
                 textSize = 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding((14 * resources.displayMetrics.density).toInt(),
                     (11 * resources.displayMetrics.density).toInt(),
                     (10 * resources.displayMetrics.density).toInt(),
@@ -1755,12 +1756,13 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.lang_follow)
         }
         rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
+        val installed = installedManagers()
         val savedManager = prefs.getString("manual_manager", "") ?: ""
-        val chosenManager = selectedManager(installedManagers())
+        val exact = installed.firstOrNull { it.packageName == savedManager }
         rowManagerValue.text = when {
-            chosenManager == null -> getString(R.string.manager_none)
-            savedManager.isEmpty() -> getString(R.string.manager_auto_current, managerShortLabel(chosenManager))
-            else -> managerShortLabel(chosenManager)
+            exact != null -> managerShortLabel(exact)
+            installed.isEmpty() -> getString(R.string.manager_none)
+            else -> getString(R.string.manager_auto)
         }
     }
 
