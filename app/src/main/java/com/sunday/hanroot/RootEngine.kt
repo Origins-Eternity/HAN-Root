@@ -1449,22 +1449,28 @@ done
             [ -x "${'$'}INSMOD" ] || INSMOD=insmod
             (setsid "${'$'}INSMOD" $KSU_FINAL > $DEV/insmod.out 2>&1 &)
         """.trimIndent()
-        val r = rootExec(cmd)
+        val r = rootExec(cmd, 20_000)
+        // 【2026-12-26 X60 GT 13:27】insmod 后 pwn_stage 的 14444 root shell 可能失去响应
+        // （nc 每次 60s 超时 exit=-1），但 KernelSU 模块已 Live、su 本地可用，设备实际已 Root。
+        // 故模块与 su 验证一律走本地 shizuku shell，不依赖 14444；没拿到 su uid=0 才算失败。
         var mod = ""
-        for (i in 0 until 12) {
+        var suOut = ""
+        for (i in 0 until 20) {
             Thread.sleep(1000)
-            mod = rootExec("grep -i kernelsu /proc/modules").stdout.trim()
-            if (mod.contains("kernelsu") && mod.contains("Live")) break
+            mod = execSafe("grep -i kernelsu /proc/modules 2>/dev/null", 5_000).trim()
+            if (mod.contains("kernelsu") && mod.contains("Live")) {
+                suOut = execSafe("su -c id 2>&1", 8_000).trim()
+                if (suOut.contains("uid=0")) break
+            }
         }
-        if (!mod.contains("kernelsu")) {
+        val suOk = suOut.contains("uid=0")
+        if (!mod.contains("kernelsu") && !suOk) {
             // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
             // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
-            val insmodOut = runCatching {
-                rootExec("cat $DEV/insmod.out 2>/dev/null").stdout.trim()
-            }.getOrDefault("")
-            val dmesg = runCatching {
-                rootExec("dmesg 2>/dev/null | grep -iE 'kernelsu|ksu|insmod|Unknown symbol|version|relocation|CFI|Oops|BUG|Unable to handle' | tail -30").stdout.trim()
-            }.getOrDefault("")
+            val insmodOut = localOrRoot("cat $DEV/insmod.out 2>/dev/null")
+            val dmesg = localOrRoot(
+                "dmesg 2>/dev/null | grep -iE 'kernelsu|ksu|insmod|Unknown symbol|version|relocation|CFI|Oops|BUG|Unable to handle' | tail -30"
+            )
             val detail = buildString {
                 if (insmodOut.isNotBlank()) append(" INSMOD_OUT: ").append(insmodOut)
                 if (dmesg.isNotBlank()) append(" DMESG: ").append(dmesg)
@@ -1472,16 +1478,27 @@ done
             }
             throw IllegalStateException("insmod 失败:$detail")
         }
-        if (!mod.contains("Live")) {
-            val insmodOut = rootExec("cat $DEV/insmod.out 2>/dev/null").stdout.trim()
-            val dmesg = rootExec("dmesg 2>/dev/null | grep -iE \"kernelsu|ksu|insmod\" | tail -30").stdout.trim()
+        if (!suOk && !mod.contains("Live")) {
+            val insmodOut = localOrRoot("cat $DEV/insmod.out 2>/dev/null")
+            val dmesg = localOrRoot("dmesg 2>/dev/null | grep -iE \"kernelsu|ksu|insmod\" | tail -30")
             return@runCatching buildString {
                 append(mod).append('\n').append("KO_NOT_LIVE (模块停在 Loading，请完整重启后重试或附此诊断)")
                 if (insmodOut.isNotBlank()) append('\n').append("INSMOD_OUT: ").append(insmodOut)
                 if (dmesg.isNotBlank()) append('\n').append("DMESG: ").append(dmesg)
             }.trim()
         }
-        mod
+        return@runCatching buildString {
+            append(mod.ifBlank { "kernelsu (仅 su 通道可见)" })
+            if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
+            if (!mod.contains("Live")) append('\n').append("KO_PROC_NOT_LIVE_BUT_SU_OK (14444 通道可能已卡死，Root 已生效)")
+        }.trim()
+    }
+
+    /** 诊断命令优先本地 shizuku shell，读不到再退回 14444（insmod 后 14444 可能卡死）。 */
+    private fun localOrRoot(cmd: String): String {
+        val local = execSafe(cmd, 8_000).trim()
+        if (local.isNotBlank()) return local
+        return runCatching { rootExec(cmd, 8_000).stdout.trim() }.getOrDefault("")
     }
 
     /** 通过 14444 root shell 执行（提权成功后监听） */
@@ -1532,7 +1549,8 @@ done
     }
 
     /** 高频轮询专用：不写命令日志，避免 waitForIdle/runExploit 刷屏 */
-    private fun execSafe(cmd: String): String = try { exec(cmd, log = false).stdout } catch (e: Throwable) { "" }
+    private fun execSafe(cmd: String, timeoutMs: Int = 30_000): String =
+        try { exec(cmd, timeoutMs, log = false).stdout } catch (e: Throwable) { "" }
 
     /**
      * 启动自检 + 详细设备信息采集。走 shell（Shizuku）只读命令，不依赖 root，
