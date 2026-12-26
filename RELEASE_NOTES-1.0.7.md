@@ -1,33 +1,42 @@
 # HAN Root v1.0.7 更新说明
 
-相对 v1.0.6，v1.0.7 主要更新兼容范围、5.10 竞态提权与 KernelSU 模块适配、LSPosed 修复安全性及手动选择能力。适配机型和内核构建串以 README 表格为准。
+相对 v1.0.6，v1.0.7 主要更新独立内置 su、5.10 竞态提权与 KernelSU 模块适配、LSPosed 修复与软重启交互、电源命令可靠性。适配机型与内核构建串以 README 表格为准。
 
-## 新增兼容
+## 内置 Root 通道
+
+- 新增独立 `han_su` 客户端（`assets/bin/han_su`）：直连 `127.0.0.1:14444` root 守护，执行前自动切 `u:r:ksu:s0`，读到 `__HAN_SU_RC__` 退出码标记即返回，不依赖 KernelSU `su_compat` / allowlist 或 Shizuku 服务。
+- 三通道动态降级：`han_su` → Shizuku su（`allow_shell=1`）→ App 本地 su；记住上次成功通道，失效秒级切换并带失败短缓存。
+- 14444 守护掉线时自动复活：借任一可用 su 通道重新拉起 `root_payload --serve`，恢复后后续命令全部回到内置 `han_su`，软重启后无需重启 Shizuku 或给 App 授权即可继续使用。
+- `clearWatchdog()` / LSP 修复链路统一走内置 su 优先，读取 allowlist 的 `nc` 加 `-q 1 -w 2` 消除 8 秒空等；点击「修复 LSPosed」立即显示反馈。
+
+## 新增兼容与 5.10 竞态提权
 
 - 新增已验证机型：REA-AN00（荣耀 90）、AGI-AN00（荣耀 X60 GT）、ELI-AN00（荣耀 200）、MAA-AN10（荣耀 100 Pro）、PGT-AN00（荣耀 Magic5）、PGT-AN10（荣耀 Magic5 Pro）。
 - 新增 5.10 专用参数表：AGI-AN00、REA-AN00，并为 REA-AN00 配套专用 KernelSU ko。
-
-## 5.10 竞态提权
-
 - X60 GT：Stage B 围绕 Stage A 获胜几何循环热组合，全局端口序号，`behind` 尺寸轮换至 kmalloc-2k，预写 `sk+0x100` 触发 `cap_effective` 下溢。
-- QUARANTINE 时不再调用 `reboot`，改为打印诊断并重试。
+- QUARANTINE 时不再调用 `reboot`，改为打印诊断并自动重试；5.15 机型重试时轮换 `REBIRTH_DELAYS` 命中邻域，重试上限提高。
+- 荣耀 X50（ALI-AN00）、荣耀畅玩 60 Plus（ALT-AN00）实机验证仅存在 `rmem=1344` 假阳性门限、零次真正悬挂释放，当前提权原语无法利用，已从兼容范围移除并拦截，不再尝试。
 
 ## KernelSU 模块
 
 - 5.10 内核改用官方 KernelSU v3.3.2 LKM ko；`ko_patch` 支持隐藏 `commit_creds` 的锚点 slide 回退解析。
-- insmod 后改由本地 shizuku shell 验证模块与 su，不再依赖可能已卡死的 14444 通道，避免已 Root 却误报 step6 异常中断。
+- `ko_patch` 支持任意长度 vermagic：放不下时重建 `.modinfo` 并更新 ELF 节表，解决 X60 GT / X50 等 77 字符 vermagic 导致的 `vermagic too long` → `[6/7]` insmod 失败。
+- insmod 后改由本地 shizuku shell 验证模块与 su，不再依赖可能已卡死的 14444 通道，避免已 Root 却误报 step6 异常中断；移除未使用的 `ksu-332-android13-510.ko`。
 
-## LSPosed 修复
+## LSPosed 修复与电源
 
-- 不再在已启动系统上 live 执行 ZN `post-fs-data.sh`（会触发内核硬重启），改为只读检测，未注入时弹窗引导执行软重启后再点修复。
+- 不再在已启动系统上 live 执行 ZN `post-fs-data.sh`（会触发内核硬重启），改为只读检测；未注入时弹「需要先软重启」确认框，保留临时 Root 重建注入链，回来再点修复。
+- 电源菜单恢复「软重启」按钮（含 WiFi 风险提示与确认弹窗）；完整重启改以 `/system/bin/reboot` 为主并核对生效，解决部分 MagicOS 上 `setprop sys.powerctl` 静默空操作导致的「点确定不重启」。
+- 移除修复 LSPosed 的旧 allowlist 授权前置门；Shizuku 服务 binder 失效时明确提示重启 Shizuku 服务，不再误导为 Root 授权问题。
+- 全程严格 Enforcing，不使用 `setenforce 0` 回退。
 
 ## 界面
 
 - 设置页新增手动选择 KernelSU ko 与管理器。
+- 点击「修复 LSPosed」即时反馈，不再等待授权检测完成。
 
 ## 使用注意
 
-- 首次 Root 前仍需安装并授权 Shizuku。
-- Root 成功后，请在管理器中给 HAN Root 本体授权 Root。
-- 完整重启后临时 Root 会失效，需要重新执行一键 Root。
+- 首次 Root 前仍需安装并授权 Shizuku；Root 成功后可在管理器中给 HAN Root 本体授权 Root（使用内置 `han_su` 时非必需）。
+- 完整重启后临时 Root 会失效，需要重新执行一键 Root；软重启保留临时 Root。
 - 竞态命中属概率事件，首次失败可重启设备后重试。
