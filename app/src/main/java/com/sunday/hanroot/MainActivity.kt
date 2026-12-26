@@ -849,12 +849,10 @@ class MainActivity : AppCompatActivity() {
         runCatching { pi.applicationInfo?.loadLabel(packageManager)?.toString() }.getOrNull()
             ?.takeIf { it.isNotBlank() && it != pi.packageName } ?: pi.packageName
 
-    /** 管理器选项名：应用名 + 版本 + 将匹配的 UAPI */
+    /** 管理器选项名：应用名 + 版本（UAPI 由内部自动匹配，不在选项中展示） */
     private fun managerLabel(pi: android.content.pm.PackageInfo): String {
-        val uapi = managerUapiFrom(pi.packageName, pi.versionName.orEmpty(), managerVersionCode(pi))
         val v = pi.versionName.orEmpty()
-        return if (v.isEmpty()) "${managerShortLabel(pi)} · UAPI$uapi"
-               else "${managerShortLabel(pi)} $v · UAPI$uapi"
+        return if (v.isEmpty()) managerShortLabel(pi) else "${managerShortLabel(pi)} $v"
     }
 
     /** 按设置页「自选 KSU 管理器」返回目标管理器；未选或所选已卸载时回退到第一个已安装者 */
