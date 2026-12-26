@@ -1085,6 +1085,17 @@ done
             val stageA = execSafe(
                 "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 24"
             ).trim()
+            // 全量汇总不被 tail 截断：96 轮里只要任一 bsize 档出现 PIPEHIT/非 'B' 读回/排空命中都能看到
+            val altSummary = execSafe(
+                "echo pipehit=\$(grep -ac 'STAGEA_PIPEHIT' $DEV/pwn_auto.log); " +
+                "echo drainhit=\$(grep -ac 'STAGEA_DRAINHIT' $DEV/pwn_auto.log); " +
+                "echo drainempty=\$(grep -ac 'STAGEA_DRAINEMPTY' $DEV/pwn_auto.log); " +
+                "echo miss=\$(grep -ac 'STAGEA_MISS' $DEV/pwn_auto.log); " +
+                "echo non_sentinel=\$(grep -a 'STAGEA_BATCH' $DEV/pwn_auto.log | grep -acv 'raw=0x0 work1=0x0'); " +
+                "grep -aE 'STAGEA_PIPEHIT|STAGEA_DRAINHIT|STAGEA_DRAINEMPTY' $DEV/pwn_auto.log | head -6; " +
+                "grep -a 'STAGEA_BATCH' $DEV/pwn_auto.log | grep -av 'raw=0x0 work1=0x0' | head -6; " +
+                "grep -a 'STAGEA_MISS' $DEV/pwn_auto.log | awk '{print \$3, \$6}' | sort | uniq -c | head -12"
+            ).trim()
             val stages = execSafe(
                 "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
             ).trim()
@@ -1097,6 +1108,7 @@ done
                 "grep -a 'RACEGATE ' $DEV/pwn_auto.log | grep -a 'pi=1' | head -1"
             ).trim()
             if (combos.isNotEmpty()) onProgress("扫描组合尾部:\n$combos")
+            if (altSummary.isNotEmpty()) onProgress("Stage A 汇总:\n$altSummary")
             if (stageA.isNotEmpty()) onProgress("Stage A 采样:\n$stageA")
             if (gates.isNotEmpty()) onProgress("门限采样:\n$gates")
             if (gatePost.isNotEmpty()) onProgress("全绿门限配对:\n$gatePost")
