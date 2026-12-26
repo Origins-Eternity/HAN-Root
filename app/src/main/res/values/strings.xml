@@ -127,6 +127,13 @@
     <string name="settings_appearance">外观</string>
     <string name="settings_theme">主题模式</string>
     <string name="settings_language">语言</string>
+    <string name="settings_manual_ko">自选 KSU</string>
+    <string name="ko_auto">自动匹配</string>
+    <string name="ko_magic5">Magic5 5.15.180/194</string>
+    <string name="ko_amm">荣耀300 5.15.194</string>
+    <string name="ko_332_a12">官方 5.10 Android12</string>
+    <string name="ko_332_a13">官方 5.10 Android13</string>
+    <string name="ko_rea">荣耀90 5.10.236 专用</string>
     <string name="settings_about">关于</string>
     <string name="theme_follow">跟随系统</string>
     <string name="theme_light">浅色</string>

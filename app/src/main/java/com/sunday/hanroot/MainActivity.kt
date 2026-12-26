@@ -21,6 +21,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.LeadingMarginSpan
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
@@ -103,7 +104,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowLanguageValue: TextView
     private lateinit var chevronTheme: TextView
     private lateinit var chevronLanguage: TextView
+    private lateinit var rowManualKo: View
+    private lateinit var rowManualKoValue: TextView
+    private lateinit var chevronManualKo: TextView
     private var optionsPopup: PopupWindow? = null
+    private var koPopup: PopupWindow? = null
 
     private lateinit var btnStart: Button
     private lateinit var btnFixLsposed: Button
@@ -233,6 +238,9 @@ class MainActivity : AppCompatActivity() {
         rowLanguageValue = findViewById(R.id.rowLanguageValue)
         chevronTheme = findViewById(R.id.chevronTheme)
         chevronLanguage = findViewById(R.id.chevronLanguage)
+        rowManualKo = findViewById(R.id.rowManualKo)
+        rowManualKoValue = findViewById(R.id.rowManualKoValue)
+        chevronManualKo = findViewById(R.id.chevronManualKo)
 
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
@@ -366,6 +374,12 @@ class MainActivity : AppCompatActivity() {
         rowLanguage.setOnClickListener {
             if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
             showOptionsPopup(rowLanguage, false)
+        }
+        // 自选 KSU：root 前手动指定内置 ko，不再自动匹配（"" 表示恢复自动）
+        RootEngine.manualKoAsset = prefs.getString("manual_ko", "") ?: ""
+        rowManualKo.setOnClickListener {
+            if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
+            showKoPickerPopup(rowManualKo)
         }
 
         // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
@@ -1123,6 +1137,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 外观选项：锚定在设置行下方的浮层，覆盖在页面上，不影响下方行位置 */
     private fun showOptionsPopup(anchor: View, theme: Boolean) {
+        koPopup?.dismiss()
         optionsPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_options, null, false)
         val labels = if (theme) {
@@ -1181,6 +1196,72 @@ class MainActivity : AppCompatActivity() {
         optionsPopup = popup
         if (theme) chevronTheme.animate().rotation(90f).setDuration(160).start()
         else chevronLanguage.animate().rotation(90f).setDuration(160).start()
+    }
+
+    /** 自选 KSU 的显示名：空串 = 自动匹配，其余按 RootEngine.KO_ASSETS 顺序映射 */
+    private fun koLabel(asset: String): String {
+        if (asset.isEmpty()) return getString(R.string.ko_auto)
+        val idx = RootEngine.KO_ASSETS.indexOf(asset)
+        val resIds = intArrayOf(
+            R.string.ko_magic5, R.string.ko_amm, R.string.ko_332_a12,
+            R.string.ko_332_a13, R.string.ko_rea
+        )
+        return if (idx in resIds.indices) getString(resIds[idx]) else asset
+    }
+
+    /** 自选 KSU 浮层：首项「自动匹配」，其后为全部内置 ko，选中后立即持久化 */
+    private fun showKoPickerPopup(anchor: View) {
+        koPopup?.dismiss()
+        optionsPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_ko_picker, null, false)
+        val container = view.findViewById<LinearLayout>(R.id.koOptionsContainer)
+        val assets = arrayOf("") + RootEngine.KO_ASSETS
+        val labels = assets.map { koLabel(it) }
+        val selected = assets.indexOf(RootEngine.manualKoAsset).coerceAtLeast(0)
+        val opts = ArrayList<TextView>(assets.size)
+        for (i in assets.indices) {
+            val tv = TextView(this).apply {
+                text = labels[i]
+                textSize = 13f
+                setPadding((14 * resources.displayMetrics.density).toInt(),
+                    (11 * resources.displayMetrics.density).toInt(),
+                    (10 * resources.displayMetrics.density).toInt(),
+                    (11 * resources.displayMetrics.density).toInt())
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val chosen = assets[i]
+                    RootEngine.manualKoAsset = chosen
+                    prefs.edit().putString("manual_ko", chosen).apply()
+                    koPopup?.dismiss()
+                    updateSettingRows()
+                }
+            }
+            container.addView(tv)
+            opts.add(tv)
+        }
+        styleOptions(opts.toTypedArray(), selected)
+
+        val d = resources.displayMetrics.density
+        val w = (220 * d).toInt()
+        val maxH = (340 * d).toInt()
+        view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        if (view.measuredHeight > maxH) {
+            val lp = view.layoutParams ?: ViewGroup.LayoutParams(w, maxH)
+            lp.height = maxH
+            view.layoutParams = lp
+        }
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.setOnDismissListener {
+            chevronManualKo.animate().rotation(0f).setDuration(160).start()
+        }
+        popup.showAsDropDown(anchor, anchor.width - w - (6 * d).toInt(), (4 * d).toInt())
+        koPopup = popup
+        chevronManualKo.animate().rotation(90f).setDuration(160).start()
     }
 
     private fun chooseTheme(mode: Int) {
@@ -1655,6 +1736,7 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.lang_follow)
         }
         rowLanguageValue.text = getString(R.string.row_theme_value_current, langLabel)
+        rowManualKoValue.text = getString(R.string.row_theme_value_current, koLabel(RootEngine.manualKoAsset))
     }
 
     private fun styleOptions(opts: Array<TextView>, selected: Int, selected2: Int = -1) {
@@ -1989,6 +2071,8 @@ class MainActivity : AppCompatActivity() {
                 step = 5
                 setPhase(4)
                 appendLog("[5/7] 修补 ko 符号、vermagic 与管理器 UAPI")
+                val chosenKo = RootEngine.deviceInfo().koAsset
+                appendLog("[5/7] KSU=${chosenKo}${if (RootEngine.manualKoAsset.isBlank()) " (自动匹配)" else " (自选)"}")
                 val managerUapi = detectManagerUapi()
                 val patched = RootEngine.patchKo(managerUapi).getOrThrow().trim()
                 patched.lineSequence().forEach { appendLog("[5/7] $it") }
