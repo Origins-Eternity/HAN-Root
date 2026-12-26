@@ -579,7 +579,7 @@ class MainActivity : AppCompatActivity() {
             "STAGEA_INVALID", "QUARANTINE", "STEP_ALL_FAILED", "PWN_FAILED",
             "提权超时", "提权无进展", "提权进度停滞", "二次竞态失效", "Stage B 未推进",
             "pwn_stage 启动失败", "kernel mismatch",
-            "无本地 Root 通道", "Shizuku not ready"
+            "SU_VERIFIED=0", "无本地 Root 通道", "Shizuku not ready"
         )
         for (k in known) {
             if (reason.contains(k, ignoreCase = true)) {
@@ -2030,6 +2030,7 @@ class MainActivity : AppCompatActivity() {
         synchronized(logLock) { logBuf.clear() }
         runOnUiThread { tvLog.text = "" }
         appendLog("START")
+        appendLog("App: HAN Root ${appVersionString()}")
         appendLog("Model: ${info.model} | Board: ${android.os.Build.BOARD}")
         appendLog("System: ${info.systemVersion} (SDK ${android.os.Build.VERSION.SDK_INT})")
         appendLog("Kernel: ${info.kernel}")
@@ -2037,6 +2038,9 @@ class MainActivity : AppCompatActivity() {
 
         var step = 0
         var raceStage = "stageA"
+        // 仅真正走完 [7/7] DONE 分支才记为成功；不能只看 flowFailed（KO_NOT_LIVE / SU_VERIFIED=0
+        // 分支不抛异常但并未成功，旧逻辑会把这种尝试误命名为「成功-PWN_SUCCESS」）。
+        var logSuccess = false
         thread {
             try {
                 // 启动自检：打印完整设备信息 + 门1(网络栈/端口)诊断，便于失败后直接分析。
@@ -2108,6 +2112,7 @@ class MainActivity : AppCompatActivity() {
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
                 if (RootEngine.lastLoadKoSuOk) {
+                    logSuccess = true
                     markRootDone()
                     appendLog("[7/7] 完成，可在管理器给 HAN Root 授权")
                     appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
@@ -2136,6 +2141,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     // 模块 Live 但 su 未就绪：绝不假报已 Root（之前会导致界面显示已 Root、点修复 LSP 全失败并乱跳管理器）
                     rootDone = false
+                    failReason = "SU_VERIFIED=0：su 未就绪，未标记已 Root"
                     appendLog("[7/7] SU_VERIFIED=0：su 未就绪，未标记已 Root；请附本日志反馈，勿在同次开机重复叠跑提权")
                     runOnUiThread {
                         applyRootButtonState()
@@ -2161,8 +2167,9 @@ class MainActivity : AppCompatActivity() {
                     appendLog("设备已有 Root 残留：本次失败不代表当前无 Root，日志末尾的 uid=0(root) 可能来自此前成功的 root_payload。")
                 }
             } finally {
-                // 所有 appendLog 已结束，此时按最终结果给本次尝试的日志改名
-                finalizeLogName(!flowFailed, failReason, step, raceStage)
+                // 所有 appendLog 已结束，此时按最终结果给本次尝试的日志改名。
+                // 成功判定用 logSuccess（仅 DONE 分支置 true），不再用 !flowFailed。
+                finalizeLogName(logSuccess, failReason, step, raceStage)
                 busy = false
                 releaseWakeLock()
                 runOnUiThread {
@@ -2178,6 +2185,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun firstNonBlank(text: String): String =
         text.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+
+    /** 日志开头打印的软件版本，如 1.0.7 (8) */
+    private fun appVersionString(): String = try {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        "${pi.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)})"
+    } catch (_: Throwable) {
+        "unknown"
+    }
 
     private fun appendLog(msg: String) {
         val line = "[${timeFmt.format(Date())}] $msg"
