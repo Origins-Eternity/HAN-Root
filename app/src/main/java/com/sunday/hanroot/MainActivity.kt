@@ -328,6 +328,14 @@ class MainActivity : AppCompatActivity() {
                                     getString(R.string.lsposed_modules_missing_title),
                                     msg.removePrefix("MISSING_MODULES:")
                                 ) { openRootManager() }
+                            } else if (msg.startsWith("NEED_SOFT_REBOOT:")) {
+                                // 绝不在 live 系统强行重拉 ZN（会内核 panic 硬重启），
+                                // 也避免 ksud soft-reboot 在 ZN daemon 已退时黑屏卡死；
+                                // 引导用户在 SukiSU 管理器里点软重启重建注入链。
+                                showConfirmDialog(
+                                    getString(R.string.lsposed_need_soft_reboot_title),
+                                    msg.removePrefix("NEED_SOFT_REBOOT:")
+                                ) { openRootManager() }
                             } else if (msg.startsWith("MODULES_PENDING:")) {
                                 // 模块刚装在 modules_update 暂存区，需软重启合并激活后再修 LSP
                                 showConfirmDialog(
@@ -1369,7 +1377,7 @@ class MainActivity : AppCompatActivity() {
                 // 【2026-12-25】ksud soft-reboot 会先执行 ZN 的 emulated-soft-reboot.sh
                 // (`zygiskd exit`) 再跳过模块脚本，导致 ZN daemon 停了没人拉、LSP 连不上。
                 // 每次已 Root 进页面都做一次轻量自愈检查：ZN 正常时仅两条本地 su 查询即返回；
-                // 若发现 ZN daemon 掉了则跑 ZN 官方脚本重拉并补拉 lspd（不碰 framework）。
+                // 若发现 ZN 未注入则只读返回 SKIP_NO_ZYGISK，绝不在 live 系统跑 ZN 脚本（会硬重启）。
                 if (prefs.getBoolean("lsp_fix_pending", false)) {
                     prefs.edit().putBoolean("lsp_fix_pending", false).apply()
                 }

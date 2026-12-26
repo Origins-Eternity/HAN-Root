@@ -580,7 +580,7 @@ done
 
         // 1) 若已注入直接返回成功
         val before = execSu(
-            "L=$LSPCTL; [ -x \"\${'$'}L\" ] || L=/data/adb/modules/zygisk_lsposed/lspctl; \"\${'$'}L\" status 2>&1",
+            "L=$LSPCTL; [ -x \"${'$'}L\" ] || L=/data/adb/modules/zygisk_lsposed/lspctl; \"${'$'}L\" status 2>&1",
             timeoutMs = 8_000
         )
         if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
@@ -604,9 +604,16 @@ done
         //    改为定向恢复：ZN 官方脚本重拉 zygiskd → 拉唯一 lspd → 必要时只重启 zygote。
         //    全程只用 execLocalSuOnly（本地 su），framework 重启窗口绝不回退 Shizuku。
 
-        // 3.1) ZN daemon 死了就跑 ZN 自己的 post-fs-data.sh 重拉（不碰 framework）
+        // 3.1) 只读确认 ZN 已注入；未注入时绝不在 live 系统跑 post-fs-data.sh（会硬重启），
+        //      改由软重启重建注入链后再点修复。
         val znOk = ensureZygiskDaemon()
         logSink?.invoke("LSP_ZN_RESTORED=$znOk")
+        if (!znOk) {
+            throw IllegalStateException(
+                "NEED_SOFT_REBOOT:当前 Zygisk Next 未注入 zygote，请在 KernelSU/SukiSU 管理器内执行软重启" +
+                    "（保留临时 Root），完成后再点「修复 LSPosed」"
+            )
+        }
 
         // 3.2) LSPosed daemon 不在线时拉起唯一一个新 daemon
         var lspText = suLocal("$LSPCTL status 2>&1")
@@ -651,27 +658,21 @@ done
         return (r.stdout + "\n" + r.stderr).trim()
     }
 
-    /** 用 ZN 官方 post-fs-data.sh/service.sh 重拉 zygiskd；不再依赖 ksud soft-reboot。 */
+    /**
+     * 只读检查 Zygisk Next 是否已注入 zygote；绝不在已启动的系统上执行 ZN 的
+     * post-fs-data.sh / service.sh 去强制重拉 zygiskd。
+     *
+     * 【2026-12-26 硬重启根因】PGT-AN10 11:35:11 与 REA-AN00 22:21:16 两份日志
+     * 都停在 `LSP_ZN_RESTART:` 之后立刻硬重启：late-load KernelSU 后 zygote 已运行，
+     * 此时跑 ZN post-fs-data.sh 会拉起 zygiskd 对正在运行的 zygote 做 live ptrace
+     * 注入，触发内核 panic（AP_S_PANIC）。ZN 注入只能由软重启/开机流程重建，
+     * 不能在 live 系统里强推。这里改成只读判定，由调用方引导用户软重启。
+     */
     private fun ensureZygiskDaemon(): Boolean {
         val znctl = "/data/adb/ksu/bin/znctl"
-        if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
-        logSink?.invoke("LSP_ZN_RESTART: ${suLocal("$znctl status 2>&1").take(160)}")
-        suLocal(
-            "setsid sh /data/adb/modules/zygisksu/post-fs-data.sh " +
-                "</dev/null >/data/local/tmp/han_zn_start.log 2>&1 &"
-        )
-        for (i in 0 until 8) {
-            Thread.sleep(1000)
-            if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
-        }
-        suLocal(
-            "setsid sh /data/adb/modules/zygisksu/service.sh " +
-                "</dev/null >>/data/local/tmp/han_zn_start.log 2>&1 &"
-        )
-        for (i in 0 until 8) {
-            Thread.sleep(1000)
-            if (isZygiskInjected(suLocal("$znctl status 2>&1"))) return true
-        }
+        val znText = suLocal("$znctl status 2>&1")
+        if (isZygiskInjected(znText)) return true
+        logSink?.invoke("LSP_ZN_NOT_INJECTED: ${znText.take(160)}")
         return false
     }
 
