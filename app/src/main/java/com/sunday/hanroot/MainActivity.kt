@@ -284,6 +284,9 @@ class MainActivity : AppCompatActivity() {
             warnWifiBeforeSoftRestart {
                 // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
                 btnFixLsposed.isEnabled = false
+                // 【2026-12-26】点击即给可见反馈，不等 isRootedViaSu()/allowlist 读取完成；
+                // 旧实现把「正在修复…」放在检测之后，14444 等待 8s 时用户以为按钮失灵。
+                toast(getString(R.string.lsposed_fixing))
                 thread {
                     // 必须先确认 HAN Root 本体在 KernelSU 授权名单里；仅 Shell/Shizuku 有 root 不算。
                     if (!RootEngine.isRootedViaSu()) {
@@ -299,9 +302,6 @@ class MainActivity : AppCompatActivity() {
                     acquireWakeLock()
                     var fixResult: Result<String>? = null
                     try {
-                        runOnUiThread {
-                            toast(getString(R.string.lsposed_fixing))
-                        }
                         fixResult = RootEngine.fixLsposed()
                     } finally {
                         releaseWakeLock()
@@ -328,22 +328,16 @@ class MainActivity : AppCompatActivity() {
                                     getString(R.string.lsposed_modules_missing_title),
                                     msg.removePrefix("MISSING_MODULES:")
                                 ) { openRootManager() }
-                            } else if (msg.startsWith("NEED_SOFT_REBOOT:")) {
-                                // 绝不在 live 系统强行重拉 ZN（会内核 panic 硬重启），
-                                // 也避免 ksud soft-reboot 在 ZN daemon 已退时黑屏卡死；
-                                // 引导用户在 SukiSU 管理器里点软重启重建注入链。
+                            } else if (msg.startsWith("NEED_SOFT_REBOOT:") ||
+                                msg.startsWith("MODULES_PENDING:")) {
+                                // 对齐 magic-v2：App 内不提供软重启（避免 ksud soft-reboot 重放策略
+                                // 与 WiFi 关态半 teardown 断网），只引导完整重启，重启后重新一键 Root。
                                 showConfirmDialog(
-                                    getString(R.string.lsposed_need_soft_reboot_title),
-                                    msg.removePrefix("NEED_SOFT_REBOOT:")
-                                ) { openRootManager() }
-                            } else if (msg.startsWith("MODULES_PENDING:")) {
-                                // 模块刚装在 modules_update 暂存区，需软重启合并激活后再修 LSP
-                                showConfirmDialog(
-                                    getString(R.string.lsposed_need_soft_reboot_title),
-                                    getString(R.string.lsposed_need_soft_reboot_message)
+                                    getString(R.string.lsposed_need_full_reboot_title),
+                                    getString(R.string.lsposed_need_full_reboot_message)
                                 ) {
-                                    performPower(getString(R.string.soft_restarting)) {
-                                        RootEngine.softReboot()
+                                    performPower(getString(R.string.restarting)) {
+                                        RootEngine.restart()
                                     }
                                 }
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
@@ -1368,8 +1362,7 @@ class MainActivity : AppCompatActivity() {
             if (rooted) {
                 // 【2026-12-20】成功后清掉本开机周期的失败锁，避免残留标记
                 prefs.edit().putBoolean("flow_failed", false).apply()
-                // 软重启后自动校准 SELinux 保持 Permissive（对齐 TimerRoot，静默无感）
-                RootEngine.ensureNetworkPermissive()
+                // SELinux 已在 Root 收尾（postRootCleanup）恢复 Enforcing；此处不反复改写状态
                 markRootDone()
                 runOnUiThread {
                     if (!busy) showRootedState()
@@ -1520,17 +1513,6 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.restart_confirm_title),
                 getString(R.string.restart_confirm_message)
             ) { performPower(getString(R.string.restarting)) { RootEngine.restart() } }
-        }
-        view.findViewById<TextView>(R.id.optSoftRestart).setOnClickListener {
-            popup.dismiss()
-            showConfirmDialog(
-                getString(R.string.soft_restart_confirm_title),
-                getString(R.string.soft_restart_confirm_message)
-            ) {
-                warnWifiBeforeSoftRestart {
-                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
-                }
-            }
         }
         popup.showAsDropDown(anchor, -(20 * d).toInt(), (4 * d).toInt())
         optionsPopup = popup
@@ -2122,29 +2104,39 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.postRootCleanup()
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
-                markRootDone()
-                appendLog("[7/7] 完成，可在管理器给 HAN Root 授权")
-                appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
-                appendLog("DONE")
-                // 【2026-12-24 更新】只需给 HAN Root 本体授权即可：本地 su 优先走 HAN Root 的
-                // KernelSU 授权（allowlist 权威判定兜底 magic mount 投影抖动），无需给 Shell 授权。
-                appendLog("[7/7] 检测 Root su 通道…")
-                // 异步探测，避免未授权时 su 超时阻塞主流程 thread 的 finally 收尾（日志改名/按钮恢复）。
-                // 必须容错：探测异常绝不能冒泡到外层 catch，否则会把已成功的 Root 误标 flowFailed。
-                thread {
-                    val shellRootReady = runCatching { RootEngine.isRootedViaSu() }.getOrDefault(false)
-                    if (shellRootReady) {
-                        appendLog("[7/7] Root su 已就绪")
-                    } else {
-                        appendLog("[7/7] HAN Root 未授权 su，弹授权引导")
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                showConfirmDialog(
-                                    getString(R.string.root_auth_needed_title),
-                                    getString(R.string.root_auth_needed_message)
-                                ) { openRootManager() }
+                if (RootEngine.lastLoadKoSuOk) {
+                    markRootDone()
+                    appendLog("[7/7] 完成，可在管理器给 HAN Root 授权")
+                    appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
+                    appendLog("DONE")
+                    // 【2026-12-24 更新】只需给 HAN Root 本体授权即可：本地 su 优先走 HAN Root 的
+                    // KernelSU 授权（allowlist 权威判定兜底 magic mount 投影抖动），无需给 Shell 授权。
+                    appendLog("[7/7] 检测 Root su 通道…")
+                    // 异步探测，避免未授权时 su 超时阻塞主流程 thread 的 finally 收尾（日志改名/按钮恢复）。
+                    // 必须容错：探测异常绝不能冒泡到外层 catch，否则会把已成功的 Root 误标 flowFailed。
+                    thread {
+                        val shellRootReady = runCatching { RootEngine.isRootedViaSu() }.getOrDefault(false)
+                        if (shellRootReady) {
+                            appendLog("[7/7] Root su 已就绪")
+                        } else {
+                            appendLog("[7/7] HAN Root 未授权 su，弹授权引导")
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    showConfirmDialog(
+                                        getString(R.string.root_auth_needed_title),
+                                        getString(R.string.root_auth_needed_message)
+                                    ) { openRootManager() }
+                                }
                             }
                         }
+                    }
+                } else {
+                    // 模块 Live 但 su 未就绪：绝不假报已 Root（之前会导致界面显示已 Root、点修复 LSP 全失败并乱跳管理器）
+                    rootDone = false
+                    appendLog("[7/7] SU_VERIFIED=0：su 未就绪，未标记已 Root；请附本日志反馈，勿在同次开机重复叠跑提权")
+                    runOnUiThread {
+                        applyRootButtonState()
+                        applyLsposedButtonState()
                     }
                 }
             } catch (e: Throwable) {

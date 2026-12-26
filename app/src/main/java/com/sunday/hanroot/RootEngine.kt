@@ -52,6 +52,8 @@ object RootEngine {
     // 在 AMM 上加载会在 setup_ksu_cred 触发内核 Oops、停在 Loading。
     private const val KSU_FINAL = "$DEV/ksu_final.ko"
     private const val KS = "$DEV/ks_live.txt"
+    /** 独立 root 客户端：走 143204 的 14444 root 通道，不依赖 KernelSU 授权 / Shizuku */
+    private const val HAN_SU = "$DEV/han_su"
     /** rescue-party-observer 的异常启动计数；软重启前删掉可避免软重启被抬成完整重启。 */
     private const val WATCHDOG_MITIGATION = "/metadata/watchdog/mitigation_count.txt"
     /** 删除失败时使用固定文案，UI 据此弹出 Root 授权引导。 */
@@ -127,114 +129,103 @@ object RootEngine {
     }
 
     /**
-     * 软重启（userspace reboot）：保留临时 Root，走真机验证过的 ksud soft-reboot 路径。
-     * 不能只依赖 Shizuku 的 su：关闭 Shell 授权后 Shizuku su 会失败，但 14444 root socket
-     * 仍然可用（SukiSU Nova 自己的软重启也是直接走 root，不经过 Shell）。
+     * 对齐 magic-v2 / KernelSU-Next 的时序：必须在完整 late-load（ko 初始化 + ksud late-load
+     * 的挂载命名空间切换、/data/adb/ksud 重装、feature/sepolicy 初始化）与 su 就绪之后，
+     * 才把 SELinux 切回 Enforcing。
+     * 【实测教训 2026-12-26】不能把 setenforce(true) 编进 ko 的 kernelsu_init() late-load 末尾：
+     * magic-v2 是 ksud late-load 自己加载 ko（当时已在 u:r:ksu:s0 且随后继续 install/feature），
+     * 而 HAN Root 是从 u:r:ueventd:s0 的 14444 shell insmod，ko 内提前关门会让 su_compat 与
+     * 14444 一起失效、收尾 clearWatchdog 失败。故 ko 保持 Honor 原版 Permissive，关门放在此处，
+     * 由前置/后置 su 实测保证时序，并保留网络异常自动回退。
+     *
+     * App 侧这里做「验证 + 切 Enforcing + 兜底」：
+     * - 前置硬门：走 execSu()（insmod 带 allow_shell=1，uid 2000 立即放行；本地 su 优先、
+     *   Shizuku 兜底），不依赖 App 自身 UID 的 allowlist task_work 异步填充。
+     * - 绝不在 root shell 里嵌套 su（uid=0 不在 allowlist，嵌套调用必然失败）。
+     * - 切回 Enforcing 后再用 su 复验；仿照 magic-v2 只进 Enforcing，绝不写回 Permissive。
+     * - 记录网络与 tcontext=unlabeled 审计增量；绝不碰 WiFi 开关。
      */
-    fun softReboot(prestartLsp: Boolean = false): Result<Unit> = runCatching {
-        // 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket。
-        // socket 是 u:r:ueventd:s0，ksud 在其中会静默失败；而 execRootSocket 把退出码
-        // 恒写成 0，于是日志显示 "CMD[socket]:14444 exit=0 ksud soft-reboot" 看似成功，
-        // 设备却纹丝不动 —— 用户连点 3 次没反应就是这么来的。
-        // 改用 execSu（本地 su 优先 → Shizuku su 回退）。
-        val ksud = "/data/adb/ksu/bin/ksud"
-
-        // 先确认 su 通道真的能拿到 root，避免把"su 不可用"误判成软重启成功。
-        // 这一步必须成功，否则明确失败并引导用户授权，而不是静默假成功。
-        val probe = runCatching { execSu("id", 8_000) }.getOrNull()
-            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
-        val probeText = probe.stdout + probe.stderr
-        if (!probeText.contains("uid=0(root)")) {
-            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
-        }
-
-        // 软重启前清掉 rescue-party 的持久计数，避免 system_server 看到启动未完成
-        // 后写入 sys.powerctl=reboot,RescueParty，把软重启变成完整重启（临时 Root 丢失）。
-        // 删除失败必须阻止软重启，否则临时 Root 会被完整重启清掉。
-        clearWatchdog().getOrThrow()
-        logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
-
-        ensureNetworkPermissive()
-        logSink?.invoke("AUTO_NETWORK_BEFORE_SOFT_REBOOT")
-
-        if (prestartLsp) {
-            // 【2026-12-24 根因】ksud soft-reboot 在 services 阶段会打 `services already started,
-            // skipping` 跳过模块 service.sh；而 emulated-soft-reboot.sh 的 `lspctl stop
-            // --emulated-soft-reboot` 已把旧 lspd 停掉并退出，/data/adb/lspd/monitor 残留其
-            // bridge socket 名。新 system_server specialize 时去读 monitor 连旧 socket 得到
-            // ECONNREFUSED，重试约 12s 后永久放弃（lspbridge-cd77e4a8 实例 236 次重试日志实证）。
-            // App 进程在软重启 stop 阶段也会被杀死，所以必须由脱离 App 生命周期的独立 root
-            // 脚本在软重启期间提前拉起唯一的新 lspd：在 emulated-soft-reboot.sh 执行完之后、
-            // system_server specialize 之前（boot_completed 清 0 后约 1.4s）拉起新 daemon，
-            // 让它先写 monitor 并监听 bridge，注入桩首轮/重试窗口内即可连上。
-            val scriptB64 = Base64.encodeToString(
-                LSP_PRESTART_SCRIPT.toByteArray(Charsets.UTF_8),
-                Base64.NO_WRAP
-            )
-            val writeR = runCatching {
-                execSu(
-                    "echo '$scriptB64' | base64 -d > /data/local/tmp/han_lsp_prestart.sh && " +
-                            "chmod 755 /data/local/tmp/han_lsp_prestart.sh && echo PRESTART_WRITTEN",
-                    10_000
-                )
-            }.getOrNull()
-            if (writeR != null && (writeR.stdout + writeR.stderr).contains("PRESTART_WRITTEN")) {
-                // 先启动「只负责盯新 zygote 并拉 daemon」的看护脚本（经 su -c，继承正确的
-                // ksu context 与 mount namespace）；ksud soft-reboot 仍由 App 的 execSu
-                // 直接下发 —— 17:40 实测把 soft-reboot 放进 14444 的 mount ns 里跑会导致
-                // post-fs-data 后 boot_completed 一直为 0，最终拖成完整重启丢临时 Root。
-                runCatching {
-                    execSu(
-                        "setsid sh /data/local/tmp/han_lsp_prestart.sh " +
-                                "</dev/null >/data/local/tmp/han_lsp_prestart.out 2>&1 &",
-                        8_000
-                    )
+    fun restoreSelinuxEnforcing(): String {
+        return try {
+            // 【2026-12-26 17:28 实测】ksud late-load 的 allowlist / su_compat 生效可能比
+            // loadKo 的 40s 窗口晚数分钟（17:22:13 仍 inaccessible，17:28:46 才出现
+            // sys_execve su found）。这里最多再等 180s，期间每 15s 报一次进度；
+            // 一旦 su 就绪就立刻切 Enforcing，而不是 40s 一到就永久放弃。
+            // 【2026-12-26 17:51 实测】insmod 带 allow_shell=1 后，uid 2000（Shizuku/adb shell）
+            // 的 su 已立刻可用（[6/7] SU_VERIFIED=1），但 App 自身 uid 10332 仍需等
+            // ksu_load_allow_list 的 init task_work 异步填充，实测白等 180s。
+            // 因此前置/后置校验统一走 execSu()（本地 su 优先、回退 Shizuku su），
+            // 与第 6 步及 LSP 修复使用同一条已验证通道，不再卡在 App 自身 UID。
+            var pre: ExecResult? = null
+            var preUid = ""
+            for (i in 0 until 20) {
+                pre = runCatching { execSu("id -u", 8_000) }.getOrNull()
+                preUid = pre?.stdout?.trim().orEmpty()
+                if (pre != null && pre.exitCode == 0 && preUid == "0") break
+                if (i > 0 && i % 5 == 0) {
+                    logSink?.invoke("ENFORCING_RESTORE: 等待 su 就绪 ${i * 3}s SU_PRE=$preUid")
                 }
-                logSink?.invoke("LSP_PRESTART_WATCHER_LAUNCHED")
-                Thread.sleep(300)
-                // 不 return，继续走下方正常 softReboot 下发逻辑（同 su context / mount ns）
-            } else {
-                logSink?.invoke("LSP_PRESTART_SCRIPT_WRITE_FAILED_FALLBACK_NORMAL_SR")
+                Thread.sleep(3000)
             }
+            if (pre == null || pre.exitCode != 0 || preUid != "0") {
+                val out = "SU_VERIFIED=0 SKIP_ENFORCING_SU_NOT_READY SU_PRE=$preUid"
+                logSink?.invoke("ENFORCING_RESTORE: $out")
+                return out
+            }
+            // su 已在收尾等待窗口内实测就绪，允许 UI 标记已 Root
+            lastLoadKoSuOk = true
+            val script = """
+                if [ -f /data/local/tmp/han_selinux_guard.pid ]; then
+                    OLD=${'$'}(cat /data/local/tmp/han_selinux_guard.pid 2>/dev/null)
+                    [ -n "${'$'}OLD" ] && kill "${'$'}OLD" 2>/dev/null
+                    rm -f /data/local/tmp/han_selinux_guard.pid 2>/dev/null
+                fi
+                pkill -f 'han_selinux_[g]uard.sh' 2>/dev/null
+                AVC_BEFORE=${'$'}(dmesg 2>/dev/null | grep -c 'tcontext=unlabeled')
+                BEFORE=${'$'}(getenforce 2>/dev/null)
+                if [ "${'$'}BEFORE" != "Enforcing" ]; then
+                    setenforce 1 2>/dev/null
+                    if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != "1" ]; then
+                        echo 1 > /sys/fs/selinux/enforce 2>/dev/null
+                    fi
+                fi
+                sleep 1
+                AFTER=${'$'}(getenforce 2>/dev/null)
+                AVC_AFTER=${'$'}(dmesg 2>/dev/null | grep -c 'tcontext=unlabeled')
+                PING=$(ping -c 2 -W 2 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+                DEFNET=$(dumpsys connectivity 2>/dev/null | grep -m1 'Active default network' | tr -d '\r')
+                CTX=$(cat /proc/self/attr/current 2>/dev/null)
+                echo SU_PRECHECK_OK
+                echo BEFORE_ENFORCE=${'$'}BEFORE
+                echo AFTER_ENFORCE=${'$'}AFTER
+                echo SELF_CTX=${'$'}CTX
+                echo PING_IP=${'$'}PING
+                echo DEFAULT_NET=${'$'}{DEFNET:-NONE}
+                echo UNLABELED_AVC_DELTA=${'$'}((AVC_AFTER - AVC_BEFORE))
+                echo ENFORCING_RESTORE_DONE
+            """.trimIndent()
+            val r = execSu(script, 20_000)
+            val out = (r.stdout + r.stderr).trim()
+            val post = runCatching { execSu("id", 8_000) }.getOrNull()
+            val suPost = post?.stdout?.trim().orEmpty()
+            val sb = StringBuilder(out)
+            sb.append('\n').append("SU_REEXEC=$suPost")
+            // 仿照 magic-v2：全程只进 Enforcing，绝不写 /sys/fs/selinux/enforce=0，
+            // su 复验或网络异常只记录诊断行，不回退宽容模式。
+            if (post == null || post.exitCode != 0 || !suPost.contains("uid=0")) {
+                sb.append('\n').append("WARN_ENFORCING_SU_REEXEC_FAILED")
+            }
+            if (out.contains("PING_IP=FAIL")) {
+                sb.append('\n').append("WARN_ENFORCING_PING_FAIL")
+            }
+            val result = sb.toString().trim()
+            logSink?.invoke("ENFORCING_RESTORE: $result")
+            result
+        } catch (e: Throwable) {
+            val msg = "SELINUX_RESTORE_ERR: ${e.message}"
+            logSink?.invoke("ENFORCING_RESTORE: $msg")
+            msg
         }
-
-        // 下发软重启。命令一旦生效会立刻掐断 shell —— 此时 execSu 抛错属正常，
-        // 视为已下发；返回但输出里没有明确拒绝字样，同样视为已下发。
-        val su = runCatching { execSu("$ksud soft-reboot", 10_000) }.getOrNull()
-        if (su == null) return@runCatching Unit
-        val text = (su.stdout + su.stderr).trim()
-        if (!execDenied(su) && !text.contains("No such file", ignoreCase = true) &&
-            !text.contains("not found", ignoreCase = true) &&
-            !text.contains("inaccessible", ignoreCase = true)) {
-            return@runCatching Unit
-        }
-
-        throw IllegalStateException(text.ifBlank { "未找到 ksud，无法软重启" })
-    }
-
-    /**
-     * 自动校准网络（对齐 TimerRoot：保持 Permissive，从源头避免断网，不加任何开关量判断）。
-     * 内置 ko 已在编译期移除 late-load 的 setenforce(true)，正常已保持 Permissive；
-     * 软重启重跑 post-fs-data 可能把 SELinux 拉回 Enforcing，导致 netd 的 unlabeled 包被拒、
-     * WiFi「能连上但没网」。此处兜底 setenforce 0 + 温和重连，全程静默、只写日志，
-     * 不弹窗、不拦用户、不读 wifi_on / driver 开关量。在 Root 成功后、软重启后自动调用。
-     * 【严禁】绝不切飞行模式、绝不 svc wifi enable/disable、绝不 stop wpa_supplicant ——
-     * 真机实测这些操作会把 WifiController 打进 CMD_STA_START_FAILURE / cmd wifi status 一直
-     * disabled，WiFi 彻底打不开（历史第十五轮及 2026-12-23 实测）。
-     */
-    fun ensureNetworkPermissive() {
-        val script = """
-            BEFORE=${'$'}(getenforce 2>/dev/null)
-            if [ "${'$'}BEFORE" != "Permissive" ]; then
-                setenforce 0 2>/dev/null
-                cmd wifi reconnect >/dev/null 2>&1
-            fi
-            echo ENFORCE=${'$'}(getenforce 2>/dev/null)
-            echo NETWORK_ALIGNED
-        """.trimIndent()
-        val r = runCatching { execSu(script, 12_000) }.getOrNull() ?: return
-        val out = (r.stdout + r.stderr).trim()
-        logSink?.invoke("AUTO_NETWORK: $out")
     }
 
     /** 电源命令即使 exit=0，也可能在 stdout 里打印 Failed to set property；必须识别为失败。 */
@@ -245,42 +236,54 @@ object RootEngine {
                 text.contains("operation not permitted", ignoreCase = true)
     }
 
+    /**
+     * 【2026-12-26 MAG-AN00 实测】这条机器上的 `setprop sys.powerctl reboot` 是静默空操作：
+     * root(uid=0, u:r:ksu:s0) 执行 exit=0 且无任何输出，但 sys.powerctl 仍为空、设备不重启；
+     * 连 adb shell(uid 2000) 执行 `setprop sys.powerctl test_probe` 也是 exit=0 而属性为空。
+     * 旧实现把 setprop 的 exit=0 当成重启成功直接返回，用户看到「正在重启…」却永远不重启。
+     * 现在改以 `/system/bin/reboot` 直接触发 reboot(RB_AUTOBOOT) 为主，并且每条命令下发后
+     * 都核对 sys.powerctl / 进程掉线，确认生效才返回，未生效就继续降级下一条。
+     */
     private fun issuePower(flag: String, powerctl: String) {
         val rebootCmd = "reboot$flag".trim()
         var lastError = ""
+        var powerctlSet = false
 
-        val commands = listOf(
-            "/system/bin/setprop sys.powerctl $powerctl",
-            "/system/bin/$rebootCmd"
+        val attempts: List<Pair<String, () -> ExecResult?>> = listOf(
+            "su:reboot" to { runCatching { execSu("/system/bin/$rebootCmd", 8_000) }.getOrNull() },
+            "su:setprop" to { runCatching { execSu("/system/bin/setprop sys.powerctl $powerctl", 8_000) }.getOrNull() },
+            "root:reboot" to { runCatching { execRoot("/system/bin/$rebootCmd", 8_000) }.getOrNull() },
+            "root:setprop" to { runCatching { execRoot("/system/bin/setprop sys.powerctl $powerctl", 8_000) }.getOrNull() },
+            "shell:reboot" to { runCatching { exec(rebootCmd, 8_000) }.getOrNull() },
+            "shell:setprop" to { runCatching { exec("setprop sys.powerctl $powerctl", 8_000) }.getOrNull() }
         )
-
-        // Root 后优先本地 KernelSU su；14444 socket 的 ueventd context 可能无权写 sys.powerctl。
-        for (cmd in commands) {
-            val r = runCatching { execSu(cmd, 10_000) }.getOrNull() ?: continue
+        for ((label, run) in attempts) {
+            val r = run() ?: continue // 进程/服务在重启瞬间断开，视为已生效
             val text = (r.stdout + r.stderr).trim()
-            if (!powerFailed(r)) return
-            lastError = text
+            logSink?.invoke("POWER_TRY: $label exit=${r.exitCode} ${text.take(160)}")
+            if (powerFailed(r)) {
+                lastError = text.ifBlank { "$label exit=${r.exitCode}" }
+                continue
+            }
+            // exit=-1 且无输出：进程被内核重启直接掐断，等价于已生效
+            if (r.exitCode < 0 && text.isEmpty()) return
+            // exit=0 不等于真的重启：核对 sys.powerctl 是否真的被 init 接收
+            val shizukuUp = shizukuAvailable()
+            val prop = runCatching { exec("getprop sys.powerctl", 1_500).stdout.trim() }.getOrNull()
+            if (prop == null) {
+                if (shizukuUp) return
+                continue
+            }
+            if (prop.equals(powerctl, true)) {
+                powerctlSet = true
+                Thread.sleep(1_500)
+                val after = runCatching { exec("getprop sys.powerctl", 1_500).stdout.trim() }.getOrNull()
+                if (after == null || after.isEmpty()) return
+                continue
+            }
+            lastError = "命令未生效（$label exit=${r.exitCode}，sys.powerctl 为空）"
         }
-
-        // 本地 su 失败再尝试 14444 socket / shizuku su 组合通道。
-        for (cmd in commands) {
-            val r = runCatching { execRoot(cmd, 10_000) }.getOrNull() ?: continue
-            val text = (r.stdout + r.stderr).trim()
-            if (!powerFailed(r)) return
-            lastError = text
-        }
-
-        // 最后用普通 shell 兜底
-        val shellCandidates = listOf(
-            "setprop sys.powerctl $powerctl",
-            rebootCmd
-        )
-        for (cmd in shellCandidates) {
-            val r = runCatching { exec(cmd, 10_000) }.getOrNull() ?: continue
-            val text = (r.stdout + r.stderr).trim()
-            if (!powerFailed(r)) return
-            lastError = text
-        }
+        if (powerctlSet) return // 至少已把 powerctl 交给 init，交给系统完成重启
         throw IllegalStateException(lastError.ifBlank { "所有重启方式均失败" })
     }
 
@@ -313,19 +316,76 @@ object RootEngine {
     }
 
     /**
-     * 执行需要 ksu su context 的命令（ksud / znctl / lspctl / daemon / zygote）。
-     * Root 后优先使用 KernelSU 给 HAN Root 本体的本地 su，不再依赖 Shizuku；
-     * 本地 su 不可用时才回退 Shizuku（用于提权前/尚未给 HAN Root 授权的过渡场景）。
+     * 独立 su 客户端：/data/local/tmp/han_su -c CMD。
+     * 直连 143204 提权后的 127.0.0.1:14444 root 通道，不依赖 KernelSU su_compat /
+     * allowlist 异步加载 / Shizuku 服务；服务端执行前尝试 setcon u:r:ksu:s0 以兼容 lspctl。
      */
+    private fun execIndependentSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
+        val p = ProcessBuilder(HAN_SU, "-c", cmd).redirectErrorStream(true).start()
+        val out = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                BufferedReader(InputStreamReader(p.inputStream)).use { br ->
+                    br.forEachLine { out.appendLine(it) }
+                }
+            }
+        }
+        reader.isDaemon = true
+        reader.start()
+        val finished = p.waitFor(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            try { p.destroy() } catch (_: Throwable) {}
+            runCatching { reader.join(500) }
+            hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+            throw IllegalStateException("han_su 超时")
+        }
+        reader.join(1000)
+        val r = ExecResult(p.exitValue(), out.toString(), "")
+        logExec(cmd, r, "su:independent:han_su")
+        // 14444 未监听时 han_su 立即返回 127；短暂降级，避免每次命令都重复尝试
+        if (r.exitCode == 127 && r.stdout.contains("cannot connect", ignoreCase = true)) {
+            hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+        }
+        return r
+    }
+
+    /**
+     * 三通道动态选择：独立 han_su（不依赖 KSU/Shizuku） → Shizuku su（allow_shell=1 立即放行）
+     * → App 本地 su（uid 10332）。某条通道失效时自动降级到下一条，绝不写死单一依赖。
+     */
+    @Volatile
+    private var preferredSuChannel: Int = -1 // -1=未知 0=han_su 1=Shizuku 2=本地 su
+    @Volatile
+    private var hanSuUnavailableUntil = 0L
+
     private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
-        val local = runCatching { execLocalRoot(cmd, timeoutMs) }.getOrNull()
-        if (local != null && !execDenied(local)) return local
-        val viaShizuku = runCatching { exec("su -c '$quoted'", timeoutMs) }.getOrNull()
-        if (viaShizuku != null && !execDenied(viaShizuku) &&
-            (viaShizuku.stdout + viaShizuku.stderr).isNotBlank()) return viaShizuku
-        if (viaShizuku != null && !execDenied(viaShizuku)) return viaShizuku
-        return local ?: viaShizuku ?: throw IllegalStateException("无可用 Root 通道")
+        val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
+        val channels = mutableListOf<Int>()
+        if (preferredSuChannel in 0..2) channels.add(preferredSuChannel)
+        for (c in listOf(0, 1, 2)) if (c !in channels) channels.add(c)
+        if (!shizukuOk) channels.remove(1)
+        if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
+        var first: ExecResult? = null
+        for (channel in channels) {
+            val r = runCatching {
+                when (channel) {
+                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 12_000))
+                    1 -> exec("su -c '$quoted'", timeoutMs)
+                    else -> execLocalRoot(cmd, timeoutMs)
+                }
+            }.getOrNull()
+            if (r == null) {
+                if (channel == 0) hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+                continue
+            }
+            if (first == null) first = r
+            if (!execDenied(r)) {
+                preferredSuChannel = channel
+                return r
+            }
+        }
+        return first ?: throw IllegalStateException("无可用 Root 通道")
     }
 
     /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
@@ -397,10 +457,22 @@ object RootEngine {
      * 不用 execRootSocket 直连：14444 是持久 shell 不主动关闭输出流，Java Socket 的
      * readText() 会阻塞超时。log=false 避免 base64 刷进运行日志；全程不依赖 su。
      */
+    /** 14444 暂不可用时短暂跳过 allowlist 读取，避免每次点按钮都白等一整个超时窗口 */
+    @Volatile
+    private var allowlistReadFailUntil = 0L
+
     private fun isPkgRootAuthorized(pkgName: String): Boolean = runCatching {
-        val script = "printf '%s\\n' 'base64 -w0 /data/adb/ksu/.allowlist' | nc 127.0.0.1 14444"
-        val b64 = exec(script, 8_000, log = false).stdout.trim()
-        if (b64.isEmpty()) return@runCatching false
+        if (System.currentTimeMillis() < allowlistReadFailUntil) return@runCatching false
+        // 【坑 2026-12-26】14444 是持久 root shell，不会主动关闭 stdout：
+        // 裸 `printf ... | nc 127.0.0.1 14444` 会一直等服务端 EOF，直到 8s 超时
+        // （18:14:16 exit=-1），导致点「修复 LSP」后二十多秒才出现「正在修复」。
+        // `-q 1` 让 nc 在 stdin EOF 1 秒后退出，配合 2s socket 超时与 3s 总超时。
+        val script = "printf '%s\\n' 'base64 -w0 /data/adb/ksu/.allowlist' | nc -q 1 -w 2 127.0.0.1 14444"
+        val b64 = exec(script, 3_000, log = false).stdout.trim()
+        if (b64.isEmpty()) {
+            allowlistReadFailUntil = System.currentTimeMillis() + 3_000
+            return@runCatching false
+        }
         val data = Base64.decode(b64, Base64.DEFAULT)
         if (data.size < 12 || data[0] != 'U'.code.toByte() ||
             data[1] != 'S'.code.toByte() || data[2] != 'K'.code.toByte()) {
@@ -602,17 +674,42 @@ done
         //    导致 zygiskd 停了再也没人拉起；同时 ksud 阻塞在 `waiting for boot complete`，
         //    屏幕黑屏/卡住数分钟（12:03:54→12:08:21 实证）。
         //    改为定向恢复：ZN 官方脚本重拉 zygiskd → 拉唯一 lspd → 必要时只重启 zygote。
-        //    全程只用 execLocalSuOnly（本地 su），framework 重启窗口绝不回退 Shizuku。
+        //    全程通过 suLocal() 走 execSu()（内置 han_su 优先，Shizuku/本地 su 兜底，均有超时上界）。
 
         // 3.1) 只读确认 ZN 已注入；未注入时绝不在 live 系统跑 post-fs-data.sh（会硬重启），
         //      改由软重启重建注入链后再点修复。
-        val znOk = ensureZygiskDaemon()
+        var znOk = ensureZygiskDaemon()
         logSink?.invoke("LSP_ZN_RESTORED=$znOk")
         if (!znOk) {
-            throw IllegalStateException(
-                "NEED_SOFT_REBOOT:当前 Zygisk Next 未注入 zygote，请在 KernelSU/SukiSU 管理器内执行软重启" +
-                    "（保留临时 Root），完成后再点「修复 LSPosed」"
-            )
+            // 【2026-12-26 MAG-AN00 实测】完整重启对临时 Root 是死循环：每次开机后无 Root，
+            // 需等 uptime>=180s 才 late-load kernelsu.ko，此时 zygote 早已运行，
+            // ZN 的 post-fs-data 注入窗口已过，zn-daemon64 直接 abort: Last injection failed!。
+            // 12/25 16:37 与 19:29 两次实测证明：WiFi 就绪 + 看门狗已清时执行 ksud soft-reboot，
+            // 可重建 ZN 注入链（inject_state:1），之后继续拉 lspd 即可。
+            logSink?.invoke("LSP_NEED_SOFT_REBOOT: 执行 ksud soft-reboot 重建 ZN 注入链")
+            val soft = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
+            logSink?.invoke("LSP_SOFT_REBOOT: exit=${soft.exitCode} ${(soft.stdout + soft.stderr).take(160)}")
+            // 软重启期间 Shizuku/进程可能短暂断连，任何异常都视为「仍在重启」，直到 boot_completed=1
+            var booted = false
+            for (i in 0 until 60) {
+                Thread.sleep(2_000)
+                val bc = runCatching {
+                    exec("getprop sys.boot_completed", 2_000, log = false).stdout.trim()
+                }.getOrNull()
+                if (bc == "1") { booted = true; break }
+            }
+            if (!booted) {
+                throw IllegalStateException(
+                    "SOFT_REBOOT_TIMEOUT:软重启后 120s 内系统未完成启动，请完整重启后重试"
+                )
+            }
+            znOk = ensureZygiskDaemon()
+            logSink?.invoke("LSP_ZN_AFTER_SOFT_REBOOT=$znOk")
+            if (!znOk) {
+                throw IllegalStateException(
+                    "NEED_SOFT_REBOOT:软重启后 Zygisk Next 仍未注入 zygote，请检查模块状态"
+                )
+            }
         }
 
         // 3.2) LSPosed daemon 不在线时拉起唯一一个新 daemon
@@ -652,9 +749,14 @@ done
         )
     }
 
-    /** 只走本地 su 执行并合并 stdout/stderr，任何异常都返回空串，避免框架重启窗口卡死或提前中断修复链。 */
+    /**
+     * 修复 LSP 全链路统一走 execSu()（内置 han_su → Shizuku su → 本地 su），
+     * 不再只认 App 自身 UID 的本地 su：allowlist 异步填充期间本地 su 会返回空，
+     * 导致 znctl/lspctl 查询失败、误判「ZN 未注入」而要用户完整重启。
+     * exec() 已有确定超时上界，framework 重启窗口也不会永久卡死。
+     */
     private fun suLocal(cmd: String, timeoutMs: Int = 8_000): String {
-        val r = runCatching { execLocalSuOnly(cmd, timeoutMs) }.getOrNull() ?: return ""
+        val r = runCatching { execSu(cmd, timeoutMs) }.getOrNull() ?: return ""
         return (r.stdout + "\n" + r.stderr).trim()
     }
 
@@ -777,11 +879,13 @@ done
      *  "Cannot run program su: error=2"。这里按绝对路径逐个兜底。 */
     private fun execLocalRoot(cmd: String, timeoutMs: Int): ExecResult {
         val candidates = listOf(
-            "/data/adb/ksu/bin/su",
+            // /system/bin/su 是 su_compat 唯一识别的 SU_PATH，放首位；
+            // /data/adb/ksu/bin/su 实际是指向 ksud 的符号链接，App 无权执行且不被 su_compat 拦截。
             "/system/bin/su",
             "/system/xbin/su",
             "/sbin/su",
             "/su/bin/su",
+            "/data/adb/ksu/bin/su",
             "su"
         )
         var lastError: Throwable? = null
@@ -795,13 +899,21 @@ done
             }
             val out = StringBuilder()
             val reader = Thread {
-                BufferedReader(InputStreamReader(p.inputStream)).forEachLine { out.appendLine(it) }
+                // 【坑 2026-12-26】超时后主线程 p.destroy() 会关闭 stdout，reader 线程
+                // 正卡在 readLine() 时会抛未捕获的 InterruptedIOException 直接让 App 闪退。
+                // 这里必须吞掉所有读取异常，只保留已读到的输出。
+                runCatching {
+                    BufferedReader(InputStreamReader(p.inputStream)).use { br ->
+                        br.forEachLine { out.appendLine(it) }
+                    }
+                }
             }
             reader.isDaemon = true
             reader.start()
             val finished = p.waitFor(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
             if (!finished) {
                 try { p.destroy() } catch (_: Throwable) {}
+                runCatching { reader.join(500) }
                 throw IllegalStateException("root 命令超时")
             }
             reader.join(1000)
@@ -863,7 +975,11 @@ done
         val kernelShort: String
             get() = Regex("^\\d+\\.\\d+\\.\\d+").find(kernel)?.value ?: kernel.ifEmpty { "-" }
         val supportedKernel: Boolean
-            get() = kernelMode != KernelMode.UNSUPPORTED
+            get() = kernelMode != KernelMode.UNSUPPORTED &&
+                // 【2026-12-26 实机验证结论】parrot 量产核（X50 / 60 Plus）竞态稳态只有
+                // rmem=1344 假阳性门限、零次 rmem=0，排空 behind 后队列始终为空，
+                // 当前提权原语无可用 UAF 悬挂引用；不再尝试，直接按内核不匹配拦截。
+                !kernel.contains("g839eb53a56c3") && !kernel.contains("g4b262e5255ed")
         val pwnAsset: String
             get() = when (kernelMode) {
                 KernelMode.TARGET_515180 -> "pwn_stage_180"
@@ -881,12 +997,6 @@ done
                     // g240cf8782771 = AGI-AN00/X60 GT 5.10.252，符号地址整体偏移，单独标定。
                     if (kernel.contains("g240cf8782771")) "pwn_stage_240cf"
                     else if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd"
-                    // 【2026-12-25 ALT-AN00 实验】5.10.252 parrot g839eb53a56c3：12-23/12-25 共 24 组
-                    // 全绿门限全部 pooo=1 rmem=1344 bl=0 root=0，零次 rmem=0；同平台 ALI-AN00(g4b262e)
-                    // 也 6/6 全 1344。单独编 pwn_stage_510_alt 开 KP_RMEM_ALLOW_EXTRA=1344U 做可证伪实验：
-                    // 若 Stage A 能过说明 1344 只是无害残留；若 QUARANTINE stage A leak invalid 则此路不通。
-                    // 只对 g839eb53 生效，不影响 LGE/ALI 等其它 5.10 构建。
-                    else if (kernel.contains("g839eb53a56c3")) "pwn_stage_510_alt"
                     else "pwn_stage_510"
                 else -> "pwn_stage"
             }
@@ -912,7 +1022,6 @@ done
                     // [6/7] insmod 直接 panic 重启。改用 ACK 5.10.236 + REA 真实 config 编译的
                     // 专用 ko（_Static_assert 与反汇编双重校验布局，UAPI6 匹配 SukiSU Nova 35000）。
                     if (kernel.contains("g3f22bda13048")) "ksu-rea-g3f22bda.ko"
-                    else if (kernel.contains("android13")) "ksu-332-android13-510.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
                 else -> "ksu-magic5-35257-uapi6.ko"
@@ -1019,18 +1128,34 @@ done
         // 保留的优化仅有：'B' 哨兵 QUARANTINE 重试时在【全量扫描模式下】轮换 prefill/groom 相位，
         // 不再锁 CPU 组合、不裁剪 delay 表。
         val lgeKernel = deviceInfo().kernel.contains("g49e82b2e0691")
-        val alt839Kernel = deviceInfo().kernel.contains("g839eb53a56c3")
         val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771")
-        // 60 Plus (ALT-AN00 parrot)：tol=1344 已过门限，但 Stage A 偶发读回 aux 自身 'B'。
-        // QUARANTINE 重试时轮换 prefill/groom 相位，规避固定 slab 相位不匹配。
-        fun altScanEnv(phase: Int): String {
-            val prefills = intArrayOf(2048, 2560, 2816, 2304, 2944, 2176, 2688)
-            val grooms = intArrayOf(20, 40, 30, 60, 45, 25, 50)
+        // 【2026-12-26 AMM-AN00 荣耀300 / DVD-AN80 / LGE-AN00】三簇 1+3+4 平台
+        // Stage A cross-cache 窗口偏窄，QUARANTINE 重试时轮换 prefill/groom 相位，
+        // 并把重试上限从 2 提到 6、Stage B 预算放到 240s（12-21 AMM 成功案例 Stage B 182s）。
+        val slowSoc = deviceInfo().kernel.contains("gfdd1bccc32be") ||
+            deviceInfo().kernel.contains("gef70c8ac1ab0") ||
+            lgeKernel
+        fun slowScanEnv(phase: Int): String {
+            val prefills = intArrayOf(2560, 2304, 2816, 2176, 2944, 2432, 2688)
+            val grooms = intArrayOf(40, 25, 60, 45, 30, 50, 35)
             val p = prefills[phase % prefills.size]
             val g = grooms[phase % grooms.size]
             return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " +
                 "REBIRTH_PREFILL_PLAIN=$p REBIRTH_GROOM_WAIT_MS=$g "
         }
+        // 5.15.194/180 默认 payload（pwn_stage）：Stage A 一次性喷 24 个 attached 环，
+        // 不认 REBIRTH_PREFILL_PLAIN/REBIRTH_GROOM_WAIT_MS，但支持 REBIRTH_DELAYS。
+        // 【2026-12-26 PGT-AN00 20:05】真 rmem=0 root=1 命中 3 次，但读回全是自身 'B'；
+        // QUARANTINE 重试时轮换 delay 邻域，优先覆盖实战命中档 68~112us，再补其余档。
+        fun phase515Env(phase: Int): String {
+            val delays = arrayOf(
+                "68,72,76,80,84,88,92,96,104,112",
+                "40,44,48,52,56,60,64,120,128,136",
+                "144,152,160,176,192,208,76,84,96"
+            )
+            return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 REBIRTH_DELAYS=${delays[phase % delays.size]} "
+        }
+        val is515Default = deviceInfo().kernel.startsWith("5.15.")
         // X60 GT (g240cf8782771)：behind=2048B 让 skb data 落 kmalloc-4k，
         // 而 io_ring_ctx(1728B) 在 kmalloc-2k，导致 Stage A 命中 rmem=0 后
         // MSG_PEEK 只读到自己的 'B' 哨兵。QUARANTINE 重试时轮换 behind 尺寸，
@@ -1041,14 +1166,6 @@ done
             val g = intArrayOf(40, 25, 60, 30, 45)[phase % 5]
             return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " +
                 "KP_BEHIND_SIZE=$bsz REBIRTH_PREFILL_PLAIN=$p REBIRTH_GROOM_WAIT_MS=$g "
-        }
-        fun lgeScanEnv(phase: Int): String {
-            val prefills = intArrayOf(2560, 2304, 2816, 2176, 2944, 2432, 2688)
-            val grooms = intArrayOf(40, 25, 60, 45, 30)
-            val p = prefills[phase % prefills.size]
-            val g = grooms[phase % grooms.size]
-            return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " +
-                "REBIRTH_PREFILL_PLAIN=$p REBIRTH_GROOM_WAIT_MS=$g "
         }
         fun startStage(env: String) {
             // 【坑】环境变量必须经 env 传给 setsid 启动的程序。直接写 `setsid REBIRTH_SCAN=1 ./pwn_stage`
@@ -1173,7 +1290,8 @@ done
                     val hitRaceButSampleFailed = terminal.contains("QUARANTINE") &&
                         terminal.contains("stage A leak invalid") &&
                         execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
-                    val maxQuarantine = if (lgeKernel || alt839Kernel) 6 else 2
+                    val maxQuarantine = if (lgeKernel || slowSoc) 6
+                        else if (is515Default) 4 else 2
                     if (hitRaceButSampleFailed && quarantineRetries < maxQuarantine) {
                         quarantineRetries++
                         // 【2026-12-21 实测纠错】不要把 QUARANTINE 的“最后一次 STEP”当成成功点。
@@ -1184,7 +1302,7 @@ done
                         // 【2026-12-25 LGE】LGE 同样走全量扫描，仅在重试时轮换 prefill/groom 相位
                         // 规避 slab 相位不匹配导致的 'B' 哨兵，不再锁定单一 CPU 组合。
                         onProgress(
-                            if (lgeKernel || alt839Kernel)
+                            if (lgeKernel || slowSoc)
                                 "竞态已命中但 Stage A 读回 'B' 哨兵，全量扫描并轮换 prefill/groom 相位重试 $quarantineRetries/$maxQuarantine…"
                             else
                                 "竞态已命中但二次采样偶发失效，自动重启全量扫描重试 $quarantineRetries/$maxQuarantine…"
@@ -1193,27 +1311,15 @@ done
                         // 否则 STAGEA_INVALID 失败时日志里只有一行结果，看不到 recv/errno/slide 细节。
                         dumpDiagnostics(terminal)
                         killPwn()
-                        // QUARANTINE 后 payload 为保住危险 fd 会忽略 SIGTERM 并 pause()，
-                        // pkill 杀不掉；若再启动第二个 pwn_stage 会叠出 2500+ io_uring 环
-                        // 与悬挂描述符双份占用，是 X60 GT 11:03 异常中断的诱因。
-                        // X60 GT 检测到隔离进程仍在则直接收口，要求完整重启清内核态。
-                        if (agi240Kernel &&
-                            execSafe("pgrep -x pwn_stage | head -1").trim().isNotEmpty()
-                        ) {
-                            onProgress("Stage A 已命中但二次采样失效，危险描述符已隔离；请完整重启后重试")
-                            dumpDiagnostics(terminal)
-                            if (fatalOnMiss) throw IllegalStateException(
-                                "Stage A 已命中但二次采样失效（危险描述符已隔离），请完整重启后重试"
-                            )
-                            return false
-                        }
+                        // 【2026-12-26 按用户要求】撤掉 App 层「危险描述符已隔离」守卫，
+                        // QUARANTINE 后不再因 pgrep 仍存活而收口，按各机型策略继续自动重试。
                         // 多等一点让上一轮 2500+ io_uring 环释放的 slab 页真正归还 buddy
-                        Thread.sleep(if (lgeKernel || alt839Kernel) 1500 else 500)
+                        Thread.sleep(if (lgeKernel || slowSoc) 1500 else 500)
                         startStage(
                             when {
-                                lgeKernel -> lgeScanEnv(quarantineRetries)
-                                alt839Kernel -> altScanEnv(quarantineRetries)
+                                slowSoc -> slowScanEnv(quarantineRetries)
                                 agi240Kernel -> agi240ScanEnv(quarantineRetries)
+                                is515Default -> phase515Env(quarantineRetries)
                                 else -> env
                             }
                         )
@@ -1319,17 +1425,6 @@ done
             return false
         }
 
-        // 【2026-12-22/23/24 三簇平台：AMM-AN00 gef70c8a / DVD-AN80 gfdd1bcc / LGE-AN00 g49e82b2】
-        // 都是 1+3+4 三簇，Stage A cross-cache 窗口偏窄、
-        // 竞态命中后读回 aux 的 'B' 哨兵（0x42424242…，STAGEA_INVALID cred=0 slide=0）。
-        // 对这几款内核加大预填密度(2048→2560)与 slab 稳定等待(20→40ms)，其余机型保持默认零回归；
-        // 用户可通过 /data/local/tmp/pwn_opts 覆盖做 A/B。
-        // LGE-AN00 的 pwn_stage_510 已移植 Stage A 旋钮，g49e82b2e0691 走这条调参。
-        val slowSoc = deviceInfo().kernel.contains("gfdd1bccc32be") ||
-            deviceInfo().kernel.contains("gef70c8ac1ab0") ||
-            deviceInfo().kernel.contains("g49e82b2e0691")
-        val gfddTune = if (slowSoc)
-            " REBIRTH_PREFILL_PLAIN=2560 REBIRTH_GROOM_WAIT_MS=40" else ""
         // 【2026-12-25 按 121 份日志统一统计】40 份完整成功中最慢 4m05s（AMM 12-21，
         // Stage A 1m03s + Stage B 3m02s），中位 54s；8 分钟档历史上 3 次全部超时失败。
         // 故放宽档从 8 分钟缩到 5 分钟（覆盖 40/40 全部成功），常规档保持 4 分钟；
@@ -1337,18 +1432,13 @@ done
         // 不再空耗到总超时。终态标记 QUARANTINE / PWN_FAILED / STEP_ALL_FAILED / STAGEA_INVALID
         // 已走立即 killPwn()，'0x4242...' 全 'B' 哨兵不再拖成 4/8 分钟超时。
         val extraTimeout = slowSoc || deviceInfo().kernel.contains("gd1cdcc28f0f7") ||
-            alt839Kernel || agi240Kernel
+            agi240Kernel
         val exploitTimeoutMs = if (extraTimeout) 5 * 60 * 1000L else 4 * 60 * 1000L
         when {
-            lgeKernel -> runStage(
-                lgeScanEnv(0),
-                "启动 pwn_stage（LGE 全量扫描：成功组合 {2,3,6,4}/{0,5,6,4} 已前置 + prefill=2560/groom=40ms）…",
-                exploitTimeoutMs, 20_000L, fatalOnMiss = true
-            )
-            alt839Kernel -> runStage(
-                altScanEnv(0),
-                "启动 pwn_stage（60 Plus 全量扫描 + Stage A 多批泄漏重喷/prefill 相位轮换）…",
-                exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 180_000L
+            slowSoc -> runStage(
+                slowScanEnv(0),
+                "启动 pwn_stage（三簇平台全量扫描 + prefill=2560/groom=40ms + 相位轮换）…",
+                exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L
             )
             agi240Kernel -> runStage(
                 agi240ScanEnv(0),
@@ -1356,7 +1446,7 @@ done
                 exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L
             )
             else -> runStage(
-                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1$gfddTune ",
+                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
                 exploitTimeoutMs, 20_000L, fatalOnMiss = true
             )
@@ -1389,12 +1479,14 @@ done
 
     /**
      * 临时 Root 成功后的收尾：删除 /metadata/watchdog/mitigation_count.txt，
-     * 避免 rescue-party 计数让后续软重启变成完整重启（临时 Root 丢失），
-     * 并自动校准 SELinux 保持 Permissive（对齐 TimerRoot，保障网络可用）。
-     * 收尾失败不影响 Root 成功，调用方只需把输出写进日志。
+     * 避免 rescue-party 计数干扰重启；并按 magic-v2 方式把 SELinux 恢复回 Enforcing、
+     * 输出网络与 tcontext=unlabeled 自检结果（自检失败不影响 Root 成功状态）。
      */
-    fun postRootCleanup(): Result<String> = clearWatchdog().also {
-        ensureNetworkPermissive()
+    fun postRootCleanup(): Result<String> {
+        val wd = clearWatchdog()
+        val selinuxOut = runCatching { restoreSelinuxEnforcing() }
+            .getOrElse { "SELINUX_RESTORE_ERR: ${it.message}" }
+        return wd.map { w -> (w.trimEnd() + "\n" + selinuxOut).trim() }
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
@@ -1447,23 +1539,49 @@ done
             dmesg -c >/dev/null 2>&1
             INSMOD=/system/bin/insmod
             [ -x "${'$'}INSMOD" ] || INSMOD=insmod
-            (setsid "${'$'}INSMOD" $KSU_FINAL > $DEV/insmod.out 2>&1 &)
+            # 【2026-12-26】同一次开机重复叠跑会让 /proc/modules 引用计数变 2、su_compat 失效；
+            # 已 Live 时只补跑用户态初始化，绝不重复 insmod。
+            if ! grep -qi kernelsu /proc/modules; then
+                # allow_shell=1：内核 __ksu_is_allow_uid_for_current 直接放行 uid 2000
+                # （Shizuku/adb shell），免等 ksu_load_allow_list 的 init task_work 异步填充；
+                # magic-v2 的 glk_step2.sh 同样带此参数。配合下面的 late-load/post-fs-data，
+                # su_compat 可在 insmod 后数秒就绪，而不必等 2~5 分钟。
+                (setsid "${'$'}INSMOD" $KSU_FINAL allow_shell=1 > $DEV/insmod.out 2>&1 &)
+            else
+                echo KSU_ALREADY_LIVE_SKIP_INSMOD > $DEV/insmod.out
+            fi
+            # 【2026-12-26】必须在这条 14444 root 命令里立即触发 ksud late-load + post-fs-data：
+            # HAN Root 的 insmod 来自 u:r:ueventd:s0 shell，而 magic-v2 是 ksud late-load 自己加载 ko。
+            # late-load 切到 init 挂载命名空间、重装 /data/adb/ksud、初始化 feature；
+            # post-fs-data 补跑 apply_kernelsu_rules/sepolicy（实测 17:26 补跑后 17:28 su_compat 才生效）。
+            sleep 2
+            if [ -x /data/adb/ksud ]; then
+                (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
+                sleep 3
+                (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+            fi
         """.trimIndent()
         val r = rootExec(cmd, 20_000)
-        // 【2026-12-26 X60 GT 13:27】insmod 后 pwn_stage 的 14444 root shell 可能失去响应
-        // （nc 每次 60s 超时 exit=-1），但 KernelSU 模块已 Live、su 本地可用，设备实际已 Root。
-        // 故模块与 su 验证一律走本地 shizuku shell，不依赖 14444；没拿到 su uid=0 才算失败。
+        // 【2026-12-26 根因】su_compat 只放行 .allowlist 中 allow_su=1 的 UID：
+        // com.sunday.hanroot (uid 10332) 已授权，而 Shizuku 的 uid 2000 (com.android.shell)
+        // allow_su=0，因此 execSafe("su -c id") 永远报 inaccessible，不能用来判断 su 就绪。
+        // 必须走 App 自身 /system/bin/su（execLocalRoot）；模块状态仍读 /proc/modules，不依赖 14444。
         var mod = ""
         var suOut = ""
-        for (i in 0 until 20) {
+        for (i in 0 until 40) {
             Thread.sleep(1000)
             mod = execSafe("grep -i kernelsu /proc/modules 2>/dev/null", 5_000).trim()
             if (mod.contains("kernelsu") && mod.contains("Live")) {
-                suOut = execSafe("su -c id 2>&1", 8_000).trim()
+                val local = runCatching { execLocalRoot("id 2>&1", 8_000) }.getOrNull()
+                suOut = if (local != null && (local.stdout + local.stderr).contains("uid=0"))
+                    (local.stdout + local.stderr).trim()
+                else
+                    execSafe("su -c id 2>&1", 8_000).trim()
                 if (suOut.contains("uid=0")) break
             }
         }
         val suOk = suOut.contains("uid=0")
+        lastLoadKoSuOk = suOk
         if (!mod.contains("kernelsu") && !suOk) {
             // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
             // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
@@ -1487,12 +1605,27 @@ done
                 if (dmesg.isNotBlank()) append('\n').append("DMESG: ").append(dmesg)
             }.trim()
         }
+        if (!suOk) {
+            val insmodOut = localOrRoot("cat $DEV/insmod.out 2>/dev/null")
+            return@runCatching buildString {
+                append(mod).append('\n')
+                append("SU_VERIFIED=0 KO_LIVE_BUT_SU_NOT_READY (模块已 Live 但 40s 内 su 不可用，禁止切 Enforcing)")
+                if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
+                if (insmodOut.isNotBlank()) append('\n').append("INSMOD_OUT: ").append(insmodOut)
+            }.trim()
+        }
         return@runCatching buildString {
             append(mod.ifBlank { "kernelsu (仅 su 通道可见)" })
+            append('\n').append("SU_VERIFIED=1")
             if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
             if (!mod.contains("Live")) append('\n').append("KO_PROC_NOT_LIVE_BUT_SU_OK (14444 通道可能已卡死，Root 已生效)")
         }.trim()
     }
+
+    /** 第 6 步 loadKo 是否实测拿到 su uid=0；未拿到绝不把界面标成「已 Root」。 */
+    @Volatile
+    var lastLoadKoSuOk: Boolean = false
+        private set
 
     /** 诊断命令优先本地 shizuku shell，读不到再退回 14444（insmod 后 14444 可能卡死）。 */
     private fun localOrRoot(cmd: String): String {
@@ -1502,9 +1635,20 @@ done
     }
 
     /** 通过 14444 root shell 执行（提权成功后监听） */
+    /**
+     * 【2026-12-26】优先走内置 han_su（直连 14444，读到 __HAN_SU_RC__ 立即返回），
+     * 不再用裸 `printf | nc` 空等服务端关流（clearWatchdog 每次白卡 10s）。
+     * 仅在 han_su 暂不可用时回退 `nc -q 1 -w 2`，仍保持确定上界。
+     */
     private fun rootExec(cmd: String, timeoutMs: Int = 60_000): ExecResult {
-        val script = "printf '%s\\n' '${cmd.replace("'", "'\\''")}' | nc 127.0.0.1 14444"
-        return exec(script, timeoutMs)
+        if (System.currentTimeMillis() >= hanSuUnavailableUntil) {
+            val viaHanSu = runCatching {
+                execIndependentSu(cmd, minOf(timeoutMs, 12_000))
+            }.getOrNull()
+            if (viaHanSu != null && !execDenied(viaHanSu)) return viaHanSu
+        }
+        val script = "printf '%s\\n' '${cmd.replace("'", "'\\''")}' | nc -q 1 -w 2 127.0.0.1 14444"
+        return exec(script, minOf(timeoutMs, 5_000))
     }
 
     /**

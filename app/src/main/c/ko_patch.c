@@ -199,13 +199,15 @@ int main(int argc, char **argv) {
     for (int i=0;i<shnum;i++) read_shdr(shoff + (size_t)i*shentsize, &sh[i]);
 
     Shdr shstr = sh[shstrndx];
-    const char *shstrtab = (const char *)(buf + shstr.offset);
+    size_t shstr_off = shstr.offset;
+    /* 注意：后面 vermagic 放不下时可能 realloc(buf)，所以不要缓存指向 buf 的指针，
+     * 所有地方统一用 buf + shstr_off 现算。 */
 
     /* 找到 .bss (SHT_NOBITS==8) 节索引，给缺失的 kasan_flag_enabled 提供零地址兜底 */
     int bss_idx = -1;
     uint64_t bss_size = 0;
     for (int i=0;i<shnum;i++) {
-        const char *sn = shstrtab + sh[i].name;
+        const char *sn = (const char *)(buf + shstr_off) + sh[i].name;
         if (sh[i].type == 8 && strcmp(sn, ".bss") == 0) {
             bss_idx = i; bss_size = sh[i].size; break;
         }
@@ -280,29 +282,64 @@ int main(int argc, char **argv) {
     fprintf(stderr, "patched=%d\n", patched);
     if (unresolved) fprintf(stderr, "unresolved=%d %s\n", unresolved, unresolved_names);
 
-    /* .modinfo: 替换 vermagic (原地覆盖，新串不大于旧串) */
+    /* .modinfo: 替换 vermagic。
+     * 【2026-12-26 X50/X60GT 根因】原实现只做原地覆盖，若新 vermagic 长于 ko 内原串
+     * （ksu-332-android12-510.ko 原串 "5.10.252-dirty ..." 仅 57 字符，而
+     * X50 g4b262e / X60GT g240cf 需要 77 字符），就打印 "vermagic too long, kept original"，
+     * 导致 insmod 必然 vermagic mismatch，[6/7] 反复卡死/异常中断。
+     * 现在放不下时把整段 .modinfo 追加到文件末尾重建，并把 ELF 节表里的
+     * sh_offset / sh_size 指向新位置（内核模块加载器按 sh_offset 读 .modinfo，
+     * 其余节不受影响），从而支持任意长度 vermagic。 */
     int mi=-1;
     for (int i=0;i<shnum;i++) {
-        const char *sn = shstrtab + sh[i].name;
+        const char *sn = (const char *)(buf + shstr_off) + sh[i].name;
         if (strcmp(sn, ".modinfo")==0) { mi=i; break; }
     }
     if (mi>=0) {
         size_t mo=sh[mi].offset, mz=sh[mi].size, pos=mo;
+        int found = 0;
         while (pos < mo+mz) {
             const char *e = (const char *)(buf+pos);
             size_t elen = strlen(e);
             if (strncmp(e, "vermagic=", 9)==0) {
+                found = 1;
                 size_t need = strlen("vermagic=")+strlen(vermagic)+1;
                 if (need <= elen+1) {
                     memset(buf+pos, 0, elen+1);
                     snprintf((char*)(buf+pos), elen+1, "vermagic=%s", vermagic);
                 } else {
-                    fprintf(stderr, "vermagic too long, kept original\n");
+                    size_t new_off = buflen;
+                    size_t extra = need + 256;
+                    unsigned char *nb = realloc(buf, buflen + extra);
+                    if (!nb) {
+                        fprintf(stderr, "vermagic too long, kept original (oom)\n");
+                    } else {
+                        buf = nb;
+                        size_t w = new_off, p2 = mo;
+                        while (p2 < mo+mz) {
+                            const char *e2 = (const char *)(buf+p2);
+                            size_t l2 = strlen(e2)+1;
+                            if (strncmp(e2, "vermagic=", 9)==0) {
+                                int n = snprintf((char*)(buf+w), extra, "vermagic=%s", vermagic);
+                                w += (size_t)n + 1;
+                            } else {
+                                memcpy(buf+w, e2, l2);
+                                w += l2;
+                            }
+                            p2 += l2;
+                        }
+                        /* .modinfo 节头: sh_offset @+24, sh_size @+32 */
+                        wr64(shoff + (size_t)mi*shentsize + 24, new_off);
+                        wr64(shoff + (size_t)mi*shentsize + 32, w - new_off);
+                        buflen = w;
+                        fprintf(stderr, "vermagic relocated to 0x%zx (%zu bytes)\n", new_off, w - new_off);
+                    }
                 }
                 break;
             }
             pos += elen+1;
         }
+        if (!found) fprintf(stderr, "vermagic= not found in .modinfo\n");
     }
 
     /*
@@ -331,7 +368,7 @@ int main(int argc, char **argv) {
         if (hit == (size_t)-1 && precise) {
             /* 符号大小不可靠时，退回整个 .text 搜索；该指令在 ko 中只出现一次 */
             for (int i=0;i<shnum;i++) {
-                const char *sn = shstrtab + sh[i].name;
+                const char *sn = (const char *)(buf + shstr_off) + sh[i].name;
                 if (strcmp(sn, ".text") != 0) continue;
                 begin = (size_t)sh[i].offset;
                 end = begin + (size_t)sh[i].size;
@@ -350,7 +387,7 @@ int main(int argc, char **argv) {
              * 目标也是 7 时无需改二进制，如实报原生匹配，避免日志误显 uapi_patched=0。 */
             int native_uapi7 = 0;
             for (int i=0;i<shnum && !native_uapi7;i++) {
-                const char *sn = shstrtab + sh[i].name;
+                const char *sn = (const char *)(buf + shstr_off) + sh[i].name;
                 if (strcmp(sn, ".text") != 0) continue;
                 size_t t0 = (size_t)sh[i].offset, t1 = t0 + (size_t)sh[i].size;
                 for (size_t p = t0; p + 4 <= t1; p += 4) {

@@ -36,22 +36,4 @@
         android:focusable="true"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/card_stroke" />
-
-    <TextView
-        android:id="@+id/optSoftRestart"
-        android:text="@string/soft_restart"
-        android:textSize="14sp"
-        android:textColor="@color/text_primary"
-        android:paddingStart="12dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
 </LinearLayout>
