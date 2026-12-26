@@ -28,9 +28,9 @@
 | DVD-AN80（荣耀 Power，11.0.0.112 SP5） | `5.15.194-android13-8-gfdd1bccc32be` | 已标定，待实机验证 | 专用参数表从官方 boot.img 标定；`io_ring_ctx` 布局与 90GT/荣耀300 不同；Stage A 时序已参数化微调 |
 | ELI-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
 | LGE-AN00（荣耀 Magic4） | `5.10.236-android12-9-g49e82b2e0691` | 已标定，待实机突破 | 走 143204 竞态链并已移植 Stage A 旋钮；实机提权成功，ko 待适配（`Unknown symbol commit_creds`） |
-| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列多机型实机 `PWN_SUCCESS` |
 | MAA-AN00（荣耀 100） | `5.15.180-android13-8-g8a5665422aad` | 已验证 | 参数表来源为 `5.15.180-android13-8-g1c54d617912d`，概率命中 |
 | MAA-AN10 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
+| MAG-AN00（荣耀 90 GT） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 同内核 Magic5 系列、Magic VS3、荣耀 100 / 200 系列多机型实机 `PWN_SUCCESS` |
 | PGT-AN00 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live`，`su -c id -> uid=0(root)` |
 | PGT-AN10 | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 | 实机 `PWN_SUCCESS` → `kernelsu ... Live (OE)`，`su -c id -> uid=0(root)` |
 | REA-AN00 | `5.10.236-android12-9-g3f22bda13048` | 已标定，待实机突破 | 专用参数表与 ko 按完整构建串自动选择；实机提权成功，ko 待适配（`Unknown symbol commit_creds`） |
