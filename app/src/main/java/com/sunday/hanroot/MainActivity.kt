@@ -284,21 +284,12 @@ class MainActivity : AppCompatActivity() {
             warnWifiBeforeSoftRestart {
                 // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
                 btnFixLsposed.isEnabled = false
-                // 【2026-12-26】点击即给可见反馈，不等 isRootedViaSu()/allowlist 读取完成；
-                // 旧实现把「正在修复…」放在检测之后，14444 等待 8s 时用户以为按钮失灵。
+                // 【2026-12-26】点击即给可见反馈；不再用旧的 isRootedViaSu()/.allowlist
+                // 做前置门（LSP 正常、内置 han_su 可用时 allowlist 读取失败也会误弹授权）。
+                // 真实 Root 通道由 RootEngine.fixLsposed() 开头的 execSu("id") 探测，
+                // 失败时同样会弹授权引导。
                 toast(getString(R.string.lsposed_fixing))
                 thread {
-                    // 必须先确认 HAN Root 本体在 KernelSU 授权名单里；仅 Shell/Shizuku 有 root 不算。
-                    if (!RootEngine.isRootedViaSu()) {
-                        runOnUiThread {
-                            btnFixLsposed.isEnabled = true
-                            showConfirmDialog(
-                                getString(R.string.root_auth_needed_title),
-                                getString(R.string.root_auth_needed_message)
-                            ) { openRootManager() }
-                        }
-                        return@thread
-                    }
                     acquireWakeLock()
                     var fixResult: Result<String>? = null
                     try {
