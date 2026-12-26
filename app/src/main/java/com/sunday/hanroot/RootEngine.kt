@@ -1090,7 +1090,16 @@ done
         // 先清掉上一轮残留进程，避免 cp 到正在执行的二进制时报 Text file busy
         // 同时删除陈旧的 KASLR/标记文件：重启后 KASLR 重新随机化，旧 slide 会导致
         // pwn_stage stage2 写错内核地址触发 panic，必须每次从干净状态开始
-        exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; rm -f $DEV/SLIDE_FLAG $DEV/ROOTED_FLAG $DEV/pwn_auto.log; sleep 0.2")
+        // 【2026-12-26 跨版本污染防护】所有 pwn_stage 启动时都会读 /data/local/tmp/pwn_opts
+        // 并 setenv(...,1) 覆盖外部传入的 env；旧实验包写入的 pwn_opts / pwn_crash_combo /
+        // han_lsp_prestart* 与旧机型专用 payload 若不清理，会静默影响新版本的竞态参数。
+        // 每次一键 Root 的 [1/7] 统一清掉，再释放当前包自带的全部二进制。
+        exec(
+            "pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; " +
+                "rm -f $DEV/SLIDE_FLAG $DEV/ROOTED_FLAG $DEV/pwn_auto.log " +
+                "$DEV/pwn_opts $DEV/pwn_crash_combo $DEV/han_lsp_prestart.sh $DEV/han_lsp_prestart.out " +
+                "$DEV/pwn_stage_510_ali $DEV/pwn_stage_510_alt $DEV/ksu-332-android13-510.ko; sleep 0.2"
+        )
         val list = context.assets.list("bin") ?: emptyArray()
         for (name in list) {
             val publicFile = java.io.File(extDir, name)
@@ -1223,8 +1232,8 @@ done
             // 这里的 env 可能由全量扫描分支传入（已含 env），也可能由 QUARANTINE 定向重试分支传入
             // （只有 KEY=VALUE），统一补齐 env 前缀，避免重试分支再次踩坑。
             val finalEnv = if (env.trimStart().startsWith("env ")) env else "env $env"
-            // LGE 下清掉可能残留的 /data/local/tmp/pwn_opts（load_opts_file 用 setenv(...,1) 会覆盖 env）
-            val cleanOpts = if (lgeKernel) "rm -f $DEV/pwn_opts; " else ""
+            // 所有机型都清掉可能残留的 /data/local/tmp/pwn_opts（load_opts_file 用 setenv(...,1) 覆盖 env）
+            val cleanOpts = "rm -f $DEV/pwn_opts; "
             exec("cd $DEV && $cleanOpts rm -f pwn_auto.log && (setsid ${finalEnv}./pwn_stage > pwn_auto.log 2>&1 < /dev/null &)", timeoutMs = 15_000)
             Thread.sleep(1500)
             val alive = execSafe("pgrep -x pwn_stage | head -1").trim()
