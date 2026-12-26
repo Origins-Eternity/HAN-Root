@@ -1071,7 +1071,7 @@ done
                 "grep -aE 'RACEGATE|RACEPOST' | head -12"
             ).trim()
             val stageA = execSafe(
-                "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 12"
+                "grep -aE 'STAGEA|STEPSCAN|STEPCRED|STEPRING|STEPTIMING|STAGEA_INVALID' $DEV/pwn_auto.log | tail -n 24"
             ).trim()
             val stages = execSafe(
                 "grep -aE 'STEPBINFO|STEPBAUX|STEPB2_GONE|STEPFCLONE|STEPSPRAY|STEPCAPS|STEPBTRIGGER|STEP attempt' $DEV/pwn_auto.log | tail -n 6"
@@ -1272,7 +1272,11 @@ done
                 Thread.sleep(3000)
             }
             killPwn()
-            if (fatalOnMiss) throw IllegalStateException("提权超时（${timeoutMs / 60_000} 分钟），建议重启后重试")
+            if (fatalOnMiss) {
+                // 超时也抓一份门限统计与 Stage A 采样，否则日志只剩超时一行无从调参
+                dumpDiagnostics("STEP_ALL_FAILED")
+                throw IllegalStateException("提权超时（${timeoutMs / 60_000} 分钟），建议重启后重试")
+            }
             return false
         }
 
