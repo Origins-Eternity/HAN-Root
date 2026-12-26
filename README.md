@@ -33,10 +33,8 @@
 | 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 X60 GT（AGI-AN00） | `5.10.252-android12-9-g240cf8782771` | 已验证 |
-| 荣耀畅玩 60 Plus（ALT-AN00） | `5.10.252-android12-9-g839eb53a56c3` | 待实机突破（`rmem=1344`，探测中） |
 | 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破（提权成功，ko 待适配） |
 | 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
-| 荣耀 X50（ALI-AN00） | `5.10.236-android12-9-g4b262e5255ed` | 待实机突破（`rmem=1344`，探测中） |
 
 说明：
 
