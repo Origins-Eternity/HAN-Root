@@ -6,16 +6,15 @@
 
 ## 功能
 
-- 一键获取临时 Root
-- 自动检查运行环境与内核兼容性
-- 现场重定位并加载 KernelSU 模块
-- 自动识别已安装管理器的 UAPI 版本（4/5/6/7），避免“请更新内核 / 识别不到管理器”
+- 一键获取 5.15.194 / 5.15.180 / 5.10 内核的临时 Root，完整重启后自动失效
+- 自动检查运行环境与内核兼容性；未检测到 KSU / SukiSU 管理器时阻止执行并提示先安装
+- 现场重定位并加载 KernelSU 模块，自动识别已安装管理器的 UAPI 版本（4/5/6/7）
+- 独立内置 `han_su`：直连 `127.0.0.1:14444` root 守护，不依赖 KernelSU allowlist 或 Shizuku 服务
+- 14444 守护自愈，软重启后自动恢复内置 su 通道
 - Root 成功后清理 watchdog 计数，避免软重启被 rescue-party 抬成完整重启
-- 显示执行进度，失败时停止并说明原因
-- 保存最后一次 Root 日志，再次打开 App 可回看
-- 软重启后一键修复 LSPosed（拉起守护并重启 zygote）
-- 设置页检查 GitHub 上的最新版本
-- Root 状态可验证，重启后自动失效
+- 显示执行进度，失败时停止并说明原因；每次尝试单独保存日志，可在历史页回看
+- 修复 LSPosed：需要时先软重启重建 ZN 注入链，再拉起守护并重启 zygote
+- 启动时自动检查 GitHub 最新版本（设置页可关闭）
 
 ## 兼容范围
 
@@ -32,22 +31,22 @@
 | 荣耀 Magic V2（VER-AN10） | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | 已验证 |
 | 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
-| 荣耀 X60 GT（AGI-AN00） | `5.10.252-android12-9-g240cf8782771` | 已验证 |
+| 荣耀 X60 GT（AGI-AN00） | `5.10.252-android12-9-g240cf8782771` | 已验证（限 10.0.0.200；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
 | 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破（提权成功，ko 待适配） |
 | 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
 
 说明：
 
-- 竞态提权属概率命中，没有“一组参数必成”的保证。当前统一走全量扫描，并保留完整 32 组 CPU × 40 档 delay × 8 组 lead/qlag 覆盖；已验证成功的 CPU 组合与 delay 会前置。
+- 竞态提权属概率命中，没有“一组参数必成”的保证。设置页「竞速模式」默认「快速」：只跑各机型已验证成功的 CPU + delay 固定组合，每组轮转全部 8 组 lead/qlag；全部未命中直接失败，不自动切全量。关闭快速模式后才走 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 40 档 delay × 8 组 lead/qlag），成功组合与 delay 前置。
 - 已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=1 v=4 q=7`、`old=0 morph=7 v=5 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，但同一机型不同次运行命中的 delay/时序并不相同。
 
 ## 使用
 
-1. 安装并启动 Shizuku，授权 HAN Root。
-2. 打开 App，确认内核兼容且电量大于 20%。
+1. 安装 KSU / SukiSU 管理器，并安装启动 Shizuku、授权 HAN Root（首次一键 Root 需要 Shizuku 启动 payload）。
+2. 打开 App，确认内核兼容且电量大于 20%；若管理器列表为空，按弹窗提示先安装管理器。
 3. 点击「一键 Root」，阅读风险提示并手动确认。
-4. 等待流程完成，到已安装的管理器（SukiSU Nova / SukiSU Ultra / KernelSU / BakaSU）授权 Shell。App 会在加载 ko 前自动识别管理器 UAPI 并调整上报值，无需手动换包。
-5. 用 `su -c id` 验证，应返回 `uid=0(root)`。
+4. 等待流程完成。App 会在加载 ko 前自动识别管理器 UAPI 并调整上报值，无需手动换包；成功后自动把 14444 守护重建为 `u:r:ksu:s0`，内置 `han_su` 优先可用。如需使用 KernelSU su / 管理器授权，可在管理器中给 HAN Root 本体或 Shell 授权（非必需）。
+5. 验证：App 内置 su 或 `su -c id` 应返回 `uid=0(root)`。
 
 临时 Root 在完整重启后失效，需要重新执行。
 
@@ -57,11 +56,10 @@
 
 1. 打开 KernelSU / SukiSU Nova 管理器，在模块或设置里**关闭或卸载内置 Zygisk（NyaZygisk）**。它和独立 Zygisksu 同时开启时，手机可能会完整重启并丢失 Root。
 2. 确认独立 Zygisksu / ZygiskNext 已启用，LSPosed（Zygisk 版）模块也已启用。刚改过的话，先用管理器里的软重启让设置生效。
-3. 在 SukiSU Nova / KernelSU 管理器里给 HAN Root 本体授权 Root。仅 Shell/Shizuku 有 Root 不够；Root 后 LSP 修复、软重启和完整重启都走 HAN Root 自己的本地 su。
-4. 在首页点「修复 LSPosed」。App 会自动完成剩下的操作，期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
-5. 恢复后回到 App，按钮显示「LSPosed 已就绪」且不能点击，说明已经成功；也可以打开 LSPosed 管理器确认模块列表正常。
+3. 在首页点「修复 LSPosed」。修复全程内置 `han_su` 优先，不需要先给 HAN Root 授权或开着 Shizuku；期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
+4. 恢复后回到 App，按钮显示「LSPOSED 已就绪」且不能点击，说明已经成功；也可以打开 LSPosed 管理器确认模块列表正常。
 
-如果按钮提示「需要 Root 授权」，回到第 3 步给 HAN Root 授权；如果提示「LSPosed 注入暂未恢复」，按提示先软重启一次，再回来重试；仍失败的话，重新执行一键 Root 并从第 1 步开始。
+如果提示「需要先软重启」，按提示软重启一次再回来点修复；如果提示 `SHIZUKU_DOWN`（内置 su 守护未就绪），先跑一次一键 Root 或重启 Shizuku 服务后重试；仍失败的话附日志反馈。
 
 注意：完整重启后临时 Root 和 LSPosed 都会失效，需要重新一键 Root 并按本节重新启用。
 
@@ -110,7 +108,7 @@ HAN-Root/
 ├── app/src/main/
 │   ├── java/com/sunday/hanroot/
 │   │   ├── MainActivity.kt     # UI、流程编排、弹窗、日志
-│   │   ├── RootEngine.kt       # Shizuku 执行、提权、patch、insmod
+│   │   ├── RootEngine.kt       # 内置 han_su / Shizuku 执行、提权、patch、insmod
 │   │   └── AboutActivity.kt
 │   ├── cpp/                    # native 辅助模块
 │   ├── jniLibs/arm64-v8a/      # 预编译 native 库

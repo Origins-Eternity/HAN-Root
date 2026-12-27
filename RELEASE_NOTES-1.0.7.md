@@ -8,6 +8,8 @@
 - 三通道动态降级：`han_su` → Shizuku su（`allow_shell=1`）→ App 本地 su；记住上次成功通道，失效秒级切换并带失败短缓存。
 - 14444 守护掉线时自动复活：借任一可用 su 通道重新拉起 `root_payload --serve`，恢复后后续命令全部回到内置 `han_su`，软重启后无需重启 Shizuku 或给 App 授权即可继续使用。
 - `clearWatchdog()` / LSP 修复链路统一走内置 su 优先，读取 allowlist 的 `nc` 加 `-q 1 -w 2` 消除 8 秒空等；点击「修复 LSPosed」立即显示反馈。
+- 内置 `han_su` 与 LSP 按钮状态判定统一改为 `han_su` 优先：不再因 allowlist 未授权或 Shizuku 停用而在 LSPosed 已连接时误显示「修复 LSPosed」。
+- 修复 `han_su` 连接与后台命令：socket 超时选项移到 `connect()` 之后（解决 App UID 连接 14444 报 EINPROGRESS），命令标记改用换行拼接（解决 `&` 结尾产生 `&; echo` 语法错误），软重启严格判定 su 成功。
 
 ## 新增兼容与 5.10 竞态提权
 
@@ -32,8 +34,8 @@
 
 ## 界面
 
-- 设置页新增手动选择 KernelSU ko 与管理器。
-- 点击「修复 LSPosed」即时反馈，不再等待授权检测完成。
+- 设置页新增手动选择 KernelSU ko 与管理器；管理器列表为空时阻止执行并弹窗提示先安装管理器。
+- 点击「修复 LSPosed」即时反馈，不再等待授权检测完成，也不再被 WiFi 或授权弹窗阻断。
 
 ## 使用注意
 
