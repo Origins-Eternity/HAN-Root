@@ -316,10 +316,16 @@ class MainActivity : AppCompatActivity() {
                             val msg = result.exceptionOrNull()?.message ?: ""
                             appendLog("=== LSP REPAIR FAILED === $msg")
                             if (msg.startsWith("MISSING_MODULES:")) {
-                                showConfirmDialog(
-                                    getString(R.string.lsposed_modules_missing_title),
-                                    msg.removePrefix("MISSING_MODULES:")
-                                ) { openRootManager() }
+                                val body = msg.removePrefix("MISSING_MODULES:")
+                                val missZ = body.contains("Zygisk Next（zygisksu）")
+                                val missL = body.contains("LSPosed（zygisk_lsposed）") ||
+                                    body.contains("LSPosed 模块文件不完整")
+                                val titleRes = when {
+                                    missZ && missL -> R.string.modules_missing_title
+                                    missZ -> R.string.zygisk_module_missing_title
+                                    else -> R.string.lsposed_modules_missing_title
+                                }
+                                showConfirmDialog(getString(titleRes), body) { openRootManager() }
                             } else if (msg.startsWith("NEED_SOFT_REBOOT:") ||
                                 msg.startsWith("MODULES_PENDING:")) {
                                 // 修复 LSPosed 需先软重启重建 ZN 注入链；软重启保留临时 Root。

@@ -46,6 +46,9 @@
     <string name="lsposed_fixing">Fixing…</string>
     <string name="lsposed_fix_ok">Fixed</string>
     <string name="lsposed_fix_failed">Fix failed</string>
+    <string name="lsposed_modules_missing_title">Missing LSP module</string>
+    <string name="zygisk_module_missing_title">Missing Zygisk module</string>
+    <string name="modules_missing_title">Missing required modules</string>
     <string name="lsposed_ready">LSPosed ready</string>
     <string name="lsposed_need_reboot">LSPosed daemon is running but system_server is still not connected. Tap Fix again, or reboot and run one-tap Root again.</string>
     <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
