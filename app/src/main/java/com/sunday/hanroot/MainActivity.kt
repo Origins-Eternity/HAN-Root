@@ -279,7 +279,7 @@ class MainActivity : AppCompatActivity() {
             showRiskDialog { checkAndStartFlow() }
         }
         btnFixLsposed.setOnClickListener {
-            if (busy || !rootDone) return@setOnClickListener
+            if (busy || !rootDone || !requireRootManager()) return@setOnClickListener
             // 【2026-12-27】修复 LSP 全程内置 han_su（14444 ksu 域）优先，不再用 WiFi 弹窗拦在入口：
             // 14444 的 ueventd/shell 域下 `settings get global wifi_on` 会失败并误判 WiFi 未开。
             // 真正的软重启风险提示只在电源菜单手动软重启时保留。
@@ -853,6 +853,16 @@ class MainActivity : AppCompatActivity() {
         val saved = prefs.getString("manual_manager", "") ?: ""
         if (saved.isNotEmpty()) installed.firstOrNull { it.packageName == saved }?.let { return it }
         return installed.firstOrNull()
+    }
+
+    /** 管理器列表为空时阻止执行并弹窗提示先安装管理器；返回 true 表示允许继续执行。 */
+    private fun requireRootManager(): Boolean {
+        if (installedManagers().isNotEmpty()) return true
+        showConfirmDialog(
+            getString(R.string.manager_missing_title),
+            getString(R.string.manager_missing_message)
+        ) {}
+        return false
     }
 
     /** 打开 KernelSU / SukiSU 管理器（优先用户自选），让用户给 HAN Root 本体授权 Root。 */
@@ -1962,6 +1972,11 @@ class MainActivity : AppCompatActivity() {
      * 不通过则静默 return（不弹提示、不写日志），攻击者改 smali 分支无效。
      */
     private fun checkAndStartFlow() {
+        // 管理器列表为空时直接阻止执行，弹窗提示先安装 KernelSU / SukiSU 管理器
+        if (!requireRootManager()) {
+            appendLog("BLOCKED 未检测到 KSU/SukiSU 管理器，请先安装管理器")
+            return
+        }
         val passed = runCatching {
             var ok = false
             NativeGate.runGuarded(applicationInfo.sourceDir) { ok = true }

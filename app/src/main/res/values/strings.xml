@@ -43,6 +43,8 @@
     <string name="root_auth_needed_title">需要 HAN Root 授权</string>
     <string name="root_auth_needed_message">请在 KernelSU / SukiSU 管理器中给 HAN Root（本应用）授权 Root，然后返回重试。无需给 Shell 授权，修复 LSP、软重启会直接使用 HAN Root 的 su 权限。</string>
     <string name="root_manager_not_found">未找到管理器</string>
+    <string name="manager_missing_title">未检测到 Root 管理器</string>
+    <string name="manager_missing_message">请先安装 KernelSU / SukiSU 管理器，再执行一键 Root 或修复 LSPosed。管理器用于 UAPI 匹配与 Root 授权。</string>
     <string name="lsposed_fixing">正在修复…</string>
     <string name="lsposed_fix_ok">修复成功</string>
     <string name="lsposed_fix_failed">修复失败</string>
