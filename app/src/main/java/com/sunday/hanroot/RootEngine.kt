@@ -220,6 +220,22 @@ fi
             }
             return r
         }
+        // 【2026-12-27 MAG-AN00 16:25 真机实测】`setprop sys.powerctl soft-reboot` 在本机
+        // 是静默空操作（exit=0、boot_id/uptime 均不变），不再尝试，省掉探测延迟。
+        // ZN 守护已退出时 `ksud soft-reboot` 会走 emulated-soft-reboot.sh（zygiskd exit）
+        // 并升级为完整重启、丢失临时 Root ko，直接抛错由弹窗拦截提示卸载重装 Zygisk 模块。
+        val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
+            .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+        val znExited = znText.contains("User requested to exit", true) ||
+            znText.contains("failed to connect", true) ||
+            znText.contains("not running", true)
+        logSink?.invoke("SOFT_REBOOT_ZN_STATE: exited=$znExited ${znText.take(120)}")
+        if (znExited) {
+            throw IllegalStateException(
+                "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 守护已退出，软重启会升级为完整重启并丢失临时 Root；" +
+                    "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
+            )
+        }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后
         // 内置 han_su 立即可用（不依赖 Shizuku binder 或 KernelSU allowlist）。
@@ -249,36 +265,6 @@ fi
             )
         }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED") }
             .onFailure { logSink?.invoke("SERVICE_D_INSTALL_FAILED: ${it.message}") }
-        // 【2026-12-27 MAG-AN00 15:10 实测】ZN 守护已退出（znctl 报
-        // `failed to connect to server` + `err:❌ User requested to exit!`）时，
-        // `ksud soft-reboot` 会执行 ZN 的 emulated-soft-reboot.sh（zygiskd exit），
-        // 再 stop/waitsys/start 停启 framework 且跳过模块脚本，卡在 waiting for boot
-        // complete，最终升级为完整重启、丢失临时 Root ko。
-        // 这种状态下绕开 ksud，直接请求 Android init 原生 userspace reboot
-        // （sys.powerctl=soft-reboot），不经过任何模块的 emulated-soft-reboot.sh。
-        val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
-            .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
-        val znExited = znText.contains("User requested to exit", true) ||
-            znText.contains("failed to connect", true) ||
-            znText.contains("not running", true)
-        logSink?.invoke("SOFT_REBOOT_ZN_STATE: exited=$znExited ${znText.take(120)}")
-        if (znExited) {
-            // 先实测原生 sys.powerctl=soft-reboot 是否可用：一旦真正触发 userspace reboot，
-            // App 进程会被直接掐断；能继续往下执行即说明 2.5s 内未进入重启（MagicOS 空操作）。
-            logSink?.invoke("SOFT_REBOOT_PROBE_NATIVE: 检测 sys.powerctl=soft-reboot 可用性")
-            val f = softSu("/system/bin/setprop sys.powerctl soft-reboot", 8_000)
-            logSink?.invoke("SOFT_REBOOT_NATIVE: exit=${f.exitCode} ${(f.stdout + f.stderr).take(120)}")
-            Thread.sleep(2_500)
-            val up = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
-            if (up == "1") {
-                throw IllegalStateException(
-                    "SOFT_REBOOT_UNSUPPORTED:原生 sys.powerctl=soft-reboot 不可用（已拦截，" +
-                        "未执行会触发硬重启的 ksud soft-reboot）；请卸载并重新安装 Zygisk Next" +
-                        "（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
-                )
-            }
-            return@runCatching Unit
-        }
         val r = softSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
         logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
@@ -289,24 +275,11 @@ fi
         ) {
             throw IllegalStateException("软重启失败：$text".ifBlank { "ksud soft-reboot exit=${r.exitCode}" })
         }
-        // 【2026-12-27 MAG-AN00 实测】ksud soft-reboot 偶发 exit=0 但 MagicOS 未真正下发
-        // sys.powerctl，表现为「点了软重启没反应」。核对 boot_completed，未进入重启则直接兜底。
-        Thread.sleep(2_000)
-        val stillUp = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
-        if (stillUp == "1") {
-            logSink?.invoke("SOFT_REBOOT_FALLBACK: ksud soft-reboot 未生效，改走 setprop sys.powerctl soft-reboot")
-            val f = softSu("/system/bin/setprop sys.powerctl soft-reboot", 8_000)
-            logSink?.invoke("SOFT_REBOOT_FALLBACK: exit=${f.exitCode} ${(f.stdout + f.stderr).take(120)}")
-            Thread.sleep(1_500)
-            val after = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
-            if (after == "1") {
-                throw IllegalStateException(
-                    "SOFT_REBOOT_UNSUPPORTED:原生 sys.powerctl=soft-reboot 不可用（已拦截）；" +
-                        "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
-                )
-            }
-        }
-        Unit
+        // 真正生效时 App 会被 userspace reboot 直接掐断；能执行到这里即说明未生效，直接拦截。
+        throw IllegalStateException(
+            "SOFT_REBOOT_UNSUPPORTED:软重启未生效（已拦截）；" +
+                "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
+        )
     }
 
     /**
