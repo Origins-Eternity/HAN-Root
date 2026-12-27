@@ -29,21 +29,24 @@ static int connect_rootd(void) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
 
-    struct timeval tv;
-    tv.tv_sec = CONNECT_TIMEOUT_SEC;
-    tv.tv_usec = 0;
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(ROOTD_PORT);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    /* 【2026-12-27 实测】必须在 connect() 成功后再设 SO_RCVTIMEO/SO_SNDTIMEO：
+     * 在 connect() 之前设置会让 App UID(10332) 连接 127.0.0.1:14444 直接返回
+     * EINPROGRESS / EINTR（cannot connect），而 root 与 nc 都正常；
+     * 后置后 App UID 稳定连上，recv 超时仍为 2 秒。 */
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
         return -1;
     }
+    struct timeval tv;
+    tv.tv_sec = CONNECT_TIMEOUT_SEC;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     return fd;
 }
 
