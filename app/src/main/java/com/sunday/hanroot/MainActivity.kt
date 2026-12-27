@@ -280,10 +280,10 @@ class MainActivity : AppCompatActivity() {
         }
         btnFixLsposed.setOnClickListener {
             if (busy || !rootDone) return@setOnClickListener
-            // 修复 LSP 会重启 zygote/userspace；WiFi 关着时先弹窗告知风险，用户执意继续不阻拦。
-            // 被拦截（取消）时不禁用按钮、不弹「正在修复…」一类 Toast。
-            warnWifiBeforeSoftRestart {
-                // Root 后直接走 KernelSU 给 HAN Root 的本地 su；不再要求 Shizuku。
+            // 【2026-12-27】修复 LSP 全程内置 han_su（14444 ksu 域）优先，不再用 WiFi 弹窗拦在入口：
+            // 14444 的 ueventd/shell 域下 `settings get global wifi_on` 会失败并误判 WiFi 未开。
+            // 真正的软重启风险提示只在电源菜单手动软重启时保留。
+            run {
                 btnFixLsposed.isEnabled = false
                 // 【2026-12-26】点击即给可见反馈；不再用旧的 isRootedViaSu()/.allowlist
                 // 做前置门（LSP 正常、内置 han_su 可用时 allowlist 读取失败也会误弹授权）。
@@ -333,10 +333,9 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
-                                showConfirmDialog(
-                                    getString(R.string.root_auth_needed_title),
-                                    getString(R.string.root_auth_needed_message)
-                                ) { openRootManager() }
+                                // 【2026-12-27】不再弹授权引导打断修复流程；真实原因直接展示，
+                                // 若是内置 su 守护未就绪，RootEngine 会先尝试重建为 ksu 域。
+                                toastAndLog("${getString(R.string.lsposed_fix_failed)}：$msg", Toast.LENGTH_LONG)
                             } else {
                                 // 不再只弹笼统的「修复失败」，把具体原因带出来便于排查
                                 toastAndLog("${getString(R.string.lsposed_fix_failed)}：$msg", Toast.LENGTH_LONG)
@@ -1537,18 +1536,9 @@ class MainActivity : AppCompatActivity() {
                     val detail = error.message?.takeIf { it.isNotBlank() }
                         ?: getString(R.string.power_action_failed)
                     appendLog("电源操作失败: $detail")
-                    // 看门狗删不掉或根本没有 su 通道时，给 Root 授权引导而不是只弹一句失败。
-                    if (detail.contains(RootEngine.WATCHDOG_NEED_ROOT) ||
-                        detail.contains("看门狗计数删除失败") ||
-                        detail.contains("无可用 Root 通道") ||
-                        detail.contains("授权")) {
-                        showConfirmDialog(
-                            getString(R.string.root_auth_needed_title),
-                            getString(R.string.root_auth_needed_message)
-                        ) { openRootManager() }
-                    } else {
-                        toast(getString(R.string.power_action_failed), Toast.LENGTH_SHORT)
-                    }
+                    // 【2026-12-27】不再弹「需要 Root 授权」阻断窗；内置 su 优先，
+                    // 失败时直接展示具体原因（如「内置 su 守护未就绪且 Shizuku 不可用」）。
+                    toast("$detail", Toast.LENGTH_LONG)
                 }
             }
         }

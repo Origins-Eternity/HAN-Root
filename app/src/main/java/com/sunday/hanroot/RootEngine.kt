@@ -181,10 +181,18 @@ fi
      * rescue-party 把软重启抬成完整重启。
      */
     fun softReboot(): Result<Unit> = runCatching {
+        // 【2026-12-27】内置 su 优先：先把 14444 守护重建为 u:r:ksu:s0 域，再探测 Root。
+        // 避免 pwn_stage 遗留的 ueventd 域守护在 Enforcing 下卡死、误报「需要授权」。
+        runCatching { ensureKsuContextDaemon() }
         val probe = runCatching { execSu("id", 8_000) }.getOrNull()
-            ?: throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
-        if (!(probe.stdout + probe.stderr).contains("uid=0(root)")) {
-            throw IllegalStateException("无可用 Root 通道：请先在管理器给 HAN Root 授权 Root")
+            ?: runCatching {
+                ensureKsuContextDaemon()
+                execSu("id", 8_000)
+            }.getOrNull()
+        if (probe == null || !(probe.stdout + probe.stderr).contains("uid=0(root)")) {
+            throw IllegalStateException(
+                "SHIZUKU_DOWN:内置 su 守护未就绪且 Shizuku 服务不可用，请先跑一次一键 Root 或重启 Shizuku 服务后重试"
+            )
         }
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
@@ -250,7 +258,13 @@ fi
         // su: inaccessible or not found）时按「无法判断」放行，绝不误弹「WiFi 未开启」。
         // 此时真正的软重启会因无 su 通道失败并给出 Root 授权引导，才是正确的提示。
         if (!out.contains("WIFI_ON=") || !out.contains("WIFI_DRV=")) return true
-        return out.contains("WIFI_ON=1") && out.contains("WIFI_DRV=ok")
+        val wifiOn = Regex("""WIFI_ON=([^\r\n]*)""").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+        val drv = Regex("""WIFI_DRV=([^\r\n]*)""").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+        // 【2026-12-27】14444 的 shell 域下 `settings get global wifi_on` 可能返回
+        // `cmd: Failure calling service settings: Failed transaction`，明明 WiFi 开着却误判为关闭。
+        // 此时以驱动状态为准：驱动 ok 即视为安全，不弹 WiFi 风险窗；只有明确读到 0 或驱动非 ok 才提示。
+        if (wifiOn == "1" || (wifiOn != "0" && drv == "ok")) return true
+        return false
     }
 
     /**
@@ -777,8 +791,15 @@ done
         //    【2026-12-25 MAG-AN00 实测】su 未通时 execSu 返回 127 / inaccessible or not found，
         //    旧逻辑看不到 HAS_KSUD 就误报「未找到 ksud」。错误文案带「Root 通道 / 授权」，
         //    让 MainActivity 弹「给 HAN Root 授权」引导，而不是笼统的「修复失败」Toast。
-        val probe = runCatching { execSu("id", timeoutMs = 8_000) }.getOrNull()
-        val probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        var probe = runCatching { execSu("id", timeoutMs = 8_000) }.getOrNull()
+        var probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        if (probe == null || !probeText.contains("uid=0")) {
+            // 内置 su 优先：首次探测失败时先借 su -c 把 14444 守护重建为 ksu 域再复验，
+            // 避免 ueventd 域守护卡死时直接降级到 Shizuku 或误报授权。
+            runCatching { ensureKsuContextDaemon() }
+            probe = runCatching { execSu("id", timeoutMs = 8_000) }.getOrNull()
+            probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        }
         if (probe == null || !probeText.contains("uid=0")) {
             // 【2026-12-26】软重启后 shizuku_server 可能进程仍在但 binder 已失效，
             // 此时 execSu 只剩 14444（可能已断）+ App 本地 su（allowlist 未命中），
