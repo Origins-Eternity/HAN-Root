@@ -249,6 +249,32 @@ fi
             )
         }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED") }
             .onFailure { logSink?.invoke("SERVICE_D_INSTALL_FAILED: ${it.message}") }
+        // 【2026-12-27 MAG-AN00 15:10 实测】ZN 守护已退出（znctl 报
+        // `failed to connect to server` + `err:❌ User requested to exit!`）时，
+        // `ksud soft-reboot` 会执行 ZN 的 emulated-soft-reboot.sh（zygiskd exit），
+        // 再 stop/waitsys/start 停启 framework 且跳过模块脚本，卡在 waiting for boot
+        // complete，最终升级为完整重启、丢失临时 Root ko。
+        // 这种状态下绕开 ksud，直接请求 Android init 原生 userspace reboot
+        // （sys.powerctl=soft-reboot），不经过任何模块的 emulated-soft-reboot.sh。
+        val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
+            .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+        val znExited = znText.contains("User requested to exit", true) ||
+            znText.contains("failed to connect", true) ||
+            znText.contains("not running", true)
+        logSink?.invoke("SOFT_REBOOT_ZN_STATE: exited=$znExited ${znText.take(120)}")
+        if (znExited) {
+            val f = softSu("/system/bin/setprop sys.powerctl soft-reboot", 8_000)
+            logSink?.invoke("SOFT_REBOOT_NATIVE: exit=${f.exitCode} ${(f.stdout + f.stderr).take(120)}")
+            Thread.sleep(2_000)
+            val up = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
+            if (up == "1") {
+                throw IllegalStateException(
+                    "Zygisk Next 守护已退出且原生软重启未生效；此时不可执行 ksud soft-reboot" +
+                        "（会升级为完整重启并丢失临时 Root），请重新一键 Root 后重试"
+                )
+            }
+            return@runCatching Unit
+        }
         val r = softSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
         logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
