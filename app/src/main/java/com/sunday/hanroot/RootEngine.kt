@@ -338,7 +338,7 @@ fi
      * - 切回 Enforcing 后再用 su 复验；仿照 magic-v2 只进 Enforcing，绝不写回 Permissive。
      * - 记录网络与 tcontext=unlabeled 审计增量；绝不碰 WiFi 开关。
      */
-    fun restoreSelinuxEnforcing(): String {
+    fun restoreSelinuxEnforcing(enforce: Boolean = true): String {
         return try {
             // 【2026-12-26 17:28 实测】ksud late-load 的 allowlist / su_compat 生效可能比
             // loadKo 的 40s 窗口晚数分钟（17:22:13 仍 inaccessible，17:28:46 才出现
@@ -375,12 +375,17 @@ fi
                 fi
                 pkill -f 'han_selinux_[g]uard.sh' 2>/dev/null
                 AVC_BEFORE=${'$'}(dmesg 2>/dev/null | grep -c 'tcontext=unlabeled')
+                SELINUX_MODE=${if (enforce) "ENFORCING" else "PERMISSIVE"}
                 BEFORE=${'$'}(getenforce 2>/dev/null)
-                if [ "${'$'}BEFORE" != "Enforcing" ]; then
-                    setenforce 1 2>/dev/null
-                    if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != "1" ]; then
-                        echo 1 > /sys/fs/selinux/enforce 2>/dev/null
+                if [ "${'$'}SELINUX_MODE" = "ENFORCING" ]; then
+                    if [ "${'$'}BEFORE" != "Enforcing" ]; then
+                        setenforce 1 2>/dev/null
+                        if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" != "1" ]; then
+                            echo 1 > /sys/fs/selinux/enforce 2>/dev/null
+                        fi
                     fi
+                else
+                    setenforce 0 2>/dev/null
                 fi
                 sleep 1
                 AFTER=${'$'}(getenforce 2>/dev/null)
@@ -389,6 +394,7 @@ fi
                 DEFNET=$(dumpsys connectivity 2>/dev/null | grep -m1 'Active default network' | tr -d '\r')
                 CTX=$(cat /proc/self/attr/current 2>/dev/null)
                 echo SU_PRECHECK_OK
+                echo SELINUX_MODE=${'$'}SELINUX_MODE
                 echo BEFORE_ENFORCE=${'$'}BEFORE
                 echo AFTER_ENFORCE=${'$'}AFTER
                 echo SELF_CTX=${'$'}CTX
@@ -1784,11 +1790,31 @@ done
      * 避免 rescue-party 计数干扰重启；并按 magic-v2 方式把 SELinux 恢复回 Enforcing、
      * 输出网络与 tcontext=unlabeled 自检结果（自检失败不影响 Root 成功状态）。
      */
-    fun postRootCleanup(): Result<String> {
+    fun postRootCleanup(enforce: Boolean = true): Result<String> {
         val wd = clearWatchdog()
-        val selinuxOut = runCatching { restoreSelinuxEnforcing() }
+        val selinuxOut = runCatching { restoreSelinuxEnforcing(enforce) }
             .getOrElse { "SELINUX_RESTORE_ERR: ${it.message}" }
         return wd.map { w -> (w.trimEnd() + "\n" + selinuxOut).trim() }
+    }
+
+    /**
+     * 设置页实时切换 SELinux 模式。
+     * 注意：一旦进入 Enforcing，Honor/KernelSU 内核可能锁定 setenforce 0（EINVAL），
+     * 此时返回失败由 UI 提示「下次一键 Root 后生效」（pwn_stage 提权窗口仍可置 Permissive）。
+     */
+    fun applySelinuxMode(enforce: Boolean): Result<String> = runCatching {
+        val cmd = if (enforce) {
+            "setenforce 1 2>/dev/null; echo 1 > /sys/fs/selinux/enforce 2>/dev/null; getenforce"
+        } else {
+            "setenforce 0 2>/dev/null; echo 0 > /sys/fs/selinux/enforce 2>/dev/null; getenforce"
+        }
+        val r = execSu(cmd, 8_000)
+        val state = r.stdout.trim().ifEmpty { "Unknown" }
+        val want = if (enforce) "Enforcing" else "Permissive"
+        if (state != want) {
+            throw IllegalStateException("当前 SELinux: $state，内核已锁定，下次一键 Root 后生效")
+        }
+        state
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */

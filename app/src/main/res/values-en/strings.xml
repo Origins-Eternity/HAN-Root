@@ -177,6 +177,11 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_later">Later</string>
     <string name="update_notes_omitted">… (some details omitted; see the release page for the full notes)</string>
     <string name="row_auto_update">Check for updates on startup</string>
+    <string name="row_selinux">SELinux mode</string>
+    <string name="selinux_enforcing">Enforcing</string>
+    <string name="selinux_permissive">Permissive</string>
+    <string name="selinux_applied">SELinux switched to %1$s</string>
+    <string name="selinux_next_root">SELinux set to %1$s, applies on next one-click Root</string>
     <string name="row_cpu_scan">Auto CPU tuning (cross-device)</string>
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Check failed</string>

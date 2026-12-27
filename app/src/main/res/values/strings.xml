@@ -184,6 +184,11 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="update_later">暂不更新</string>
     <string name="update_notes_omitted">…（已省略部分内容，完整说明请前往发布页查看）</string>
     <string name="row_auto_update">启动时自动检查更新</string>
+    <string name="row_selinux">SELinux 模式</string>
+    <string name="selinux_enforcing">Enforcing</string>
+    <string name="selinux_permissive">Permissive</string>
+    <string name="selinux_applied">SELinux 已切换为 %1$s</string>
+    <string name="selinux_next_root">SELinux 已设为 %1$s，下次一键 Root 后生效</string>
     <string name="row_cpu_scan">CPU 自动适配（跨机型兼容）</string>
     <string name="update_ok">确定</string>
     <string name="update_check_failed">检查失败</string>

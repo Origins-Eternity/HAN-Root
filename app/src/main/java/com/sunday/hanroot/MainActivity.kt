@@ -106,7 +106,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowManager: View
     private lateinit var rowManagerValue: TextView
     private lateinit var chevronManager: TextView
+    private lateinit var rowSelinux: View
+    private lateinit var rowSelinuxValue: TextView
+    private lateinit var chevronSelinux: TextView
     private var optionsPopup: PopupWindow? = null
+    private var selinuxPopup: PopupWindow? = null
     private var managerPopup: PopupWindow? = null
 
     private lateinit var btnStart: Button
@@ -240,6 +244,9 @@ class MainActivity : AppCompatActivity() {
         rowManager = findViewById(R.id.rowManager)
         rowManagerValue = findViewById(R.id.rowManagerValue)
         chevronManager = findViewById(R.id.chevronManager)
+        rowSelinux = findViewById(R.id.rowSelinux)
+        rowSelinuxValue = findViewById(R.id.rowSelinuxValue)
+        chevronSelinux = findViewById(R.id.chevronSelinux)
 
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
@@ -377,6 +384,11 @@ class MainActivity : AppCompatActivity() {
         rowManager.setOnClickListener {
             if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
             showManagerPickerPopup(rowManager)
+        }
+        // SELinux 模式：Enforcing（默认）/ Permissive
+        rowSelinux.setOnClickListener {
+            if (busy) { toast(getString(R.string.busy_no_switch)); return@setOnClickListener }
+            showSelinuxPopup(rowSelinux)
         }
 
         // 设置页：关于跳转独立页面（含感谢与免责声明），GitHub 打开仓库，检查更新
@@ -1174,6 +1186,7 @@ class MainActivity : AppCompatActivity() {
     private fun showOptionsPopup(anchor: View, theme: Boolean) {
         managerPopup?.dismiss()
         optionsPopup?.dismiss()
+        selinuxPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_options, null, false)
         val labels = if (theme) {
             arrayOf(getString(R.string.theme_follow), getString(R.string.theme_light), getString(R.string.theme_dark))
@@ -1237,6 +1250,7 @@ class MainActivity : AppCompatActivity() {
     private fun showManagerPickerPopup(anchor: View) {
         managerPopup?.dismiss()
         optionsPopup?.dismiss()
+        selinuxPopup?.dismiss()
         val view = layoutInflater.inflate(R.layout.popup_manager_picker, null, false)
         val container = view.findViewById<LinearLayout>(R.id.managerOptionsContainer)
         val installed = installedManagers()
@@ -1289,6 +1303,57 @@ class MainActivity : AppCompatActivity() {
         popup.showAsDropDown(anchor, anchor.width - w - (6 * d).toInt(), (4 * d).toInt())
         managerPopup = popup
         chevronManager.animate().rotation(90f).setDuration(160).start()
+    }
+
+    /** SELinux 模式浮层：Enforcing（默认）/ Permissive */
+    private fun showSelinuxPopup(anchor: View) {
+        optionsPopup?.dismiss()
+        managerPopup?.dismiss()
+        selinuxPopup?.dismiss()
+        val view = layoutInflater.inflate(R.layout.popup_options, null, false)
+        val labels = arrayOf(getString(R.string.selinux_enforcing), getString(R.string.selinux_permissive))
+        val values = arrayOf("enforcing", "permissive")
+        val selected = if (prefs.getString("selinux_mode", "enforcing") == "permissive") 1 else 0
+        val opt0 = view.findViewById<TextView>(R.id.opt0)
+        val opt1 = view.findViewById<TextView>(R.id.opt1)
+        val opt2 = view.findViewById<TextView>(R.id.opt2)
+        opt2.visibility = View.GONE
+        val opts = arrayOf(opt0, opt1)
+        for (i in opts.indices) {
+            opts[i].text = labels[i]
+            opts[i].setOnClickListener {
+                prefs.edit().putString("selinux_mode", values[i]).apply()
+                selinuxPopup?.dismiss()
+                updateSettingRows()
+                val mode = values[i]
+                val enforce = mode == "enforcing"
+                val label = labels[i]
+                thread {
+                    val r = RootEngine.applySelinuxMode(enforce)
+                    runOnUiThread {
+                        toast(if (r.isSuccess) {
+                            getString(R.string.selinux_applied, label)
+                        } else {
+                            getString(R.string.selinux_next_root, label)
+                        })
+                    }
+                }
+            }
+        }
+        styleOptions(opts, selected)
+
+        val d = resources.displayMetrics.density
+        val w = (168 * d).toInt()
+        val popup = PopupWindow(view, w, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        popup.setBackgroundDrawable(null)
+        popup.isOutsideTouchable = true
+        popup.elevation = 8f
+        popup.setOnDismissListener {
+            chevronSelinux.animate().rotation(0f).setDuration(160).start()
+        }
+        popup.showAsDropDown(anchor, anchor.width - w - (6 * d).toInt(), (4 * d).toInt())
+        selinuxPopup = popup
+        chevronSelinux.animate().rotation(90f).setDuration(160).start()
     }
 
     private fun chooseTheme(mode: Int) {
@@ -1769,6 +1834,11 @@ class MainActivity : AppCompatActivity() {
             installed.isEmpty() -> getString(R.string.manager_none)
             else -> getString(R.string.manager_auto)
         }
+        rowSelinuxValue.text = if (prefs.getString("selinux_mode", "enforcing") == "permissive") {
+            getString(R.string.selinux_permissive)
+        } else {
+            getString(R.string.selinux_enforcing)
+        }
     }
 
     private fun styleOptions(opts: Array<TextView>, selected: Int, selected2: Int = -1) {
@@ -2127,7 +2197,8 @@ class MainActivity : AppCompatActivity() {
                 step = 7
                 setPhase(6)
                 appendLog("[7/7] 收尾：清理看门狗计数")
-                RootEngine.postRootCleanup()
+                val enforceSelinux = prefs.getString("selinux_mode", "enforcing") != "permissive"
+                RootEngine.postRootCleanup(enforceSelinux)
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
                 if (RootEngine.lastLoadKoSuOk) {
