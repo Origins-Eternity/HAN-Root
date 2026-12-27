@@ -147,8 +147,13 @@ done
 echo "BC1 ${'$'}(date '+%H:%M:%S') j=${'$'}j" >> "${'$'}LOG"
 sleep 1
 if ! pidof root_payload >/dev/null 2>&1; then
-  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
-  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S') pid=${'$'}!" >> "${'$'}LOG"
+  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &"
+  if command -v su >/dev/null 2>&1; then
+    su -c "${'$'}LAUNCH" 2>/dev/null || setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
+  else
+    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
+  fi
+  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 fi
 """
 
@@ -156,8 +161,15 @@ fi
     private val SERVICE_D_SCRIPT: String = """#!/system/bin/sh
 # HAN Root: 软重启/开机后自动拉起 14444 root 守护（供内置 han_su 使用）
 if ! pidof root_payload >/dev/null 2>&1; then
-  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
-  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S') pid=${'$'}!" >> /data/local/tmp/han_post_sr_watchdog.log
+  # 必须以 u:r:ksu:s0 域启动：ueventd 域的 root_payload 在 Enforcing 下 shell 会卡死
+  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &"
+  if command -v su >/dev/null 2>&1; then
+    su -c "${'$'}LAUNCH" 2>/dev/null || { setcon u:r:ksu:s0 2>/dev/null; eval "${'$'}LAUNCH"; }
+  else
+    setcon u:r:ksu:s0 2>/dev/null
+    eval "${'$'}LAUNCH"
+  fi
+  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
 fi
 """
 
@@ -470,8 +482,13 @@ fi
         reader.join(1000)
         val r = ExecResult(p.exitValue(), out.toString(), "")
         logExec(cmd, r, "su:independent:han_su")
-        // 14444 未监听时 han_su 立即返回 127；短暂降级，避免每次命令都重复尝试
-        if (r.exitCode == 127 && r.stdout.contains("cannot connect", ignoreCase = true)) {
+        // 14444 未监听 / 守护无响应时 han_su 返回 127；短暂降级并触发守护复活
+        if (r.exitCode == 127 && (r.stdout + r.stderr).contains(
+                "cannot connect", ignoreCase = true
+            ) || r.exitCode == 127 && (r.stdout + r.stderr).contains(
+                "no response", ignoreCase = true
+            )
+        ) {
             hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
         }
         return r
@@ -498,14 +515,24 @@ fi
         val now = System.currentTimeMillis()
         if (now < hanSuReviveUntil) return false
         hanSuReviveUntil = now + 30_000
-        // 先杀掉可能占着 14444 的旧 root_payload（旧实例 bind 失败时只会 sleep 不服务，
-        // 不杀就拉起新实例会导致端口仍被旧实例占住、复活始终失败）
+        return ensureKsuContextDaemon()
+    }
+
+    /**
+     * 把 14444 root 守护重建为 u:r:ksu:s0 域。
+     * 【2026-12-27 MAG-AN00 实测】pwn_stage 拉起的 root_payload 处于 u:r:ueventd:s0，
+     * Enforcing 下其 shell 子进程无法正常工作（han_su 读到 EOF 无 __HAN_SU_RC__，
+     * 随后 accept 队列堆满、connect 卡死）；用 su -c（u:r:ksu:s0）重新拉起后完全正常。
+     * 供一键 Root 收尾、修复 LSPosed 与兜底复活共用。
+     */
+    fun ensureKsuContextDaemon(): Boolean {
+        // 先杀掉可能占着 14444 的旧 root_payload（旧实例 bind 失败时只会 sleep 不服务）
         val launch = "pkill -x root_payload 2>/dev/null; sleep 0.2; setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
         val quoted = launch.replace("'", "'\\''")
-        val viaShizuku = runCatching { exec("su -c '$quoted'", 6_000) }.getOrNull()
+        val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
         val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
             !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
-            runCatching { execLocalRoot(launch, 6_000).exitCode == 0 }.getOrDefault(false)
+            runCatching { execLocalRoot(launch, 8_000).exitCode == 0 }.getOrDefault(false)
         if (!started) return false
         Thread.sleep(400)
         val probe = runCatching { execIndependentSu("id", 3_000) }.getOrNull()
@@ -514,7 +541,7 @@ fi
         if (ok) {
             hanSuUnavailableUntil = 0L
             preferredSuChannel = 0
-            logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已重新拉起")
+            logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已切换到 u:r:ksu:s0")
         }
         return ok
     }
@@ -757,8 +784,11 @@ done
             // 此时 execSu 只剩 14444（可能已断）+ App 本地 su（allowlist 未命中），
             // 旧文案误导用户去给 Root 授权，实际只需重启 Shizuku 服务。
             if (!shizukuAvailable()) {
+                // 最后再试一次把 14444 守护换成 ksu 域；若失败说明当前没有任何可用 su 通道
+                // （既无 Shizuku，也无已授权的本地 su），此时不能凭空拉起内置 su。
+                runCatching { ensureKsuContextDaemon() }
                 throw IllegalStateException(
-                    "SHIZUKU_DOWN:Shizuku 服务不可用（进程可能残留但 binder 已失效），请重启 Shizuku 服务后重试"
+                    "SHIZUKU_DOWN:内置 su 守护未就绪且 Shizuku 服务不可用，请先跑一次一键 Root 或重启 Shizuku 服务后重试"
                 )
             }
             throw IllegalStateException("Root 通道不可用（su 未返回 uid=0），请在管理器给 HAN Root 授权后重试")

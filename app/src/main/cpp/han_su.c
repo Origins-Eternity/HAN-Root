@@ -171,6 +171,15 @@ int main(int argc, char **argv) {
         buf[head] = '\0';
         used = head;
     }
+    if (!pos) {
+        /* 服务端接受了连接但没回显 __HAN_SU_RC__（例如 u:r:ueventd:s0 域的 root_payload
+         * 在 Enforcing 下 shell 卡死）。必须返回 127 让调用方触发通道降级与守护复活，
+         * 不能返回 exit=0 空输出——否则 execSu 会误判成功、永不复活 14444。 */
+        fprintf(stderr, "han_su: no response from 127.0.0.1:%d\n", ROOTD_PORT);
+        free(buf);
+        free(cmd);
+        return 127;
+    }
     if (used > 0) fwrite(buf, 1, used, stdout);
     fflush(stdout);
     free(buf);
