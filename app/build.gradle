@@ -47,6 +47,13 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    // 解压 native 库到 nativeLibraryDir：App 在 Enforcing 下只能执行 apk_data_file 域的原生库，
+    // 无法执行 /data/local/tmp 下的 han_su（shell_data_file 被 SELinux 拒绝 execute）。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {

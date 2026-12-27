@@ -152,6 +152,15 @@ if ! pidof root_payload >/dev/null 2>&1; then
 fi
 """
 
+    /** KernelSU service.d 脚本：软重启/开机时由 ksud 以 root 执行，确保 14444 守护在 userspace 重启后自动回来。 */
+    private val SERVICE_D_SCRIPT: String = """#!/system/bin/sh
+# HAN Root: 软重启/开机后自动拉起 14444 root 守护（供内置 han_su 使用）
+if ! pidof root_payload >/dev/null 2>&1; then
+  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
+  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S') pid=${'$'}!" >> /data/local/tmp/han_post_sr_watchdog.log
+fi
+"""
+
     /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
      * 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket
@@ -182,6 +191,20 @@ fi
             )
         }.onSuccess { logSink?.invoke("POST_SR_WATCHDOG_LAUNCHED") }
             .onFailure { logSink?.invoke("POST_SR_WATCHDOG_LAUNCH_FAILED: ${it.message}") }
+        // userspace 软重启会杀掉所有非 init 进程（setsid 看门狗也会被杀），因此额外写一份
+        // KernelSU service.d 脚本：ksud 在软重启后的 service 阶段会以 root 重新执行它，
+        // 自动把 root_payload --serve 拉回来，保证软重启后内置 han_su 可用。
+        runCatching {
+            val b64 = Base64.encodeToString(
+                SERVICE_D_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+            )
+            execSu(
+                "mkdir -p /data/adb/service.d && echo '$b64' | base64 -d > /data/adb/service.d/han_root_payload.sh && " +
+                    "chmod 755 /data/adb/service.d/han_root_payload.sh",
+                10_000
+            )
+        }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED") }
+            .onFailure { logSink?.invoke("SERVICE_D_INSTALL_FAILED: ${it.message}") }
         val r = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
         logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
@@ -410,8 +433,23 @@ fi
      * 直连 143204 提权后的 127.0.0.1:14444 root 通道，不依赖 KernelSU su_compat /
      * allowlist 异步加载 / Shizuku 服务；服务端执行前尝试 setcon u:r:ksu:s0 以兼容 lspctl。
      */
+    /**
+     * 内置 han_su 的可执行路径。
+     * 【2026-12-27 MAA-AN10 实测】App(uid 10332) 在 Enforcing 下无法执行 /data/local/tmp/han_su
+     * （shell_data_file 对 untrusted_app 无 execute 权限，ProcessBuilder 直接 EACCES；
+     * 之前能走内置 su 是因为当时 SELinux 还停在 Permissive）。因此优先执行随 APK 解压到
+     * nativeLibraryDir 的 libhan_su.so（apk_data_file 域允许 execute），/data/local/tmp/han_su 仅作兜底。
+     */
+    private fun hanSuPath(): String {
+        val native = runCatching {
+            appCtx?.applicationInfo?.nativeLibraryDir?.let { File(it, "libhan_su.so") }
+        }.getOrNull()
+        if (native != null && native.exists() && native.canExecute()) return native.absolutePath
+        return HAN_SU
+    }
+
     private fun execIndependentSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
-        val p = ProcessBuilder(HAN_SU, "-c", cmd).redirectErrorStream(true).start()
+        val p = ProcessBuilder(hanSuPath(), "-c", cmd).redirectErrorStream(true).start()
         val out = StringBuilder()
         val reader = Thread {
             runCatching {
@@ -460,7 +498,9 @@ fi
         val now = System.currentTimeMillis()
         if (now < hanSuReviveUntil) return false
         hanSuReviveUntil = now + 30_000
-        val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
+        // 先杀掉可能占着 14444 的旧 root_payload（旧实例 bind 失败时只会 sleep 不服务，
+        // 不杀就拉起新实例会导致端口仍被旧实例占住、复活始终失败）
+        val launch = "pkill -x root_payload 2>/dev/null; sleep 0.2; setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
         val quoted = launch.replace("'", "'\\''")
         val viaShizuku = runCatching { exec("su -c '$quoted'", 6_000) }.getOrNull()
         val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
@@ -495,11 +535,13 @@ fi
                     1 -> exec("su -c '$quoted'", timeoutMs)
                     else -> execLocalRoot(cmd, timeoutMs)
                 }
-            }.getOrNull()
-            if (r == null) {
-                if (channel == 0) hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
-                continue
-            }
+            }.getOrElse {
+                if (channel == 0) {
+                    hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+                    logSink?.invoke("HAN_SU_CHANNEL_FAIL: ${it.javaClass.simpleName}: ${it.message}")
+                }
+                null
+            } ?: continue
             if (first == null) first = r
             if (!execDenied(r)) {
                 preferredSuChannel = channel
