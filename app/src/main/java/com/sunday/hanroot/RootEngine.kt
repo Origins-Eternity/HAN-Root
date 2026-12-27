@@ -220,21 +220,32 @@ fi
             }
             return r
         }
-        // 【2026-12-27 MAG-AN00 16:25 真机实测】`setprop sys.powerctl soft-reboot` 在本机
-        // 是静默空操作（exit=0、boot_id/uptime 均不变），不再尝试，省掉探测延迟。
-        // ZN 守护已退出时 `ksud soft-reboot` 会走 emulated-soft-reboot.sh（zygiskd exit）
-        // 并升级为完整重启、丢失临时 Root ko，直接抛错由弹窗拦截提示卸载重装 Zygisk 模块。
-        val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
-            .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
-        val znExited = znText.contains("User requested to exit", true) ||
-            znText.contains("failed to connect", true) ||
-            znText.contains("not running", true)
-        logSink?.invoke("SOFT_REBOOT_ZN_STATE: exited=$znExited ${znText.take(120)}")
-        if (znExited) {
-            throw IllegalStateException(
-                "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 守护已退出，软重启会升级为完整重启并丢失临时 Root；" +
-                    "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
-            )
+        // 【2026-12-27 MAG-AN00 16:36 真机实测】必须区分两种完全不同的状态：
+        // ① ZN 模块已卸载（/data/adb/modules/zygisksu 不存在、znctl 不存在）：没有
+        //    emulated-soft-reboot.sh，ksud soft-reboot 是正常 userspace 软重启，
+        //    不丢临时 Root ko（16:36 实证 boot_id 不变、uptime 连续、24s 后 boot_completed=1），
+        //    绝不能拦截；
+        // ② 模块仍在但守护已退出（User requested to exit / failed to connect / not running）：
+        //    ksud soft-reboot 会走 ZN 的 emulated-soft-reboot.sh（zygiskd exit）并升级为
+        //    完整重启、丢失临时 Root ko，此时才需要弹窗拦截提示卸载重装 Zygisk 模块。
+        val znModuleExists = runCatching {
+            softSu("[ -d /data/adb/modules/zygisksu ] && echo HAS_ZN_MODULE || echo NO_ZN_MODULE", 6_000)
+        }.getOrNull()?.let { (it.stdout + it.stderr) }.orEmpty().contains("HAS_ZN_MODULE")
+        if (znModuleExists) {
+            val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
+                .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+            val znExited = znText.contains("User requested to exit", true) ||
+                znText.contains("failed to connect", true) ||
+                znText.contains("not running", true)
+            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 exited=$znExited ${znText.take(120)}")
+            if (znExited) {
+                throw IllegalStateException(
+                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 守护已退出，软重启会升级为完整重启并丢失临时 Root；" +
+                        "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
+                )
+            }
+        } else {
+            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块已卸载，允许软重启)")
         }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后
@@ -275,11 +286,10 @@ fi
         ) {
             throw IllegalStateException("软重启失败：$text".ifBlank { "ksud soft-reboot exit=${r.exitCode}" })
         }
-        // 真正生效时 App 会被 userspace reboot 直接掐断；能执行到这里即说明未生效，直接拦截。
-        throw IllegalStateException(
-            "SOFT_REBOOT_UNSUPPORTED:软重启未生效（已拦截）；" +
-                "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
-        )
+        // 【2026-12-27 16:36 实测修正】ksud soft-reboot 下发后 framework stop/start 有约 24s
+        // 窗口，App 进程可能短暂存活；不能仅凭「代码继续执行到此处」就判定未生效并弹拦截窗，
+        // 否则会出现「弹窗提示拦截、但设备实际已正常软重启」的矛盾。命令已成功下发即视为完成。
+        Unit
     }
 
     /**
