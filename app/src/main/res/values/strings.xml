@@ -70,6 +70,8 @@
     <string name="soft_restart_confirm_message">仅重启系统框架，保留临时 Root。部分机型可能不稳定，确定继续吗？</string>
     <string name="soft_restarting">正在软重启…</string>
     <string name="power_action_failed">操作失败</string>
+    <string name="soft_reboot_unsupported_title">软重启不可用，已拦截</string>
+    <string name="soft_reboot_unsupported_message">当前设备不支持原生 sys.powerctl=soft-reboot，且 Zygisk Next 守护已退出；此时强行软重启会升级为完整重启并丢失临时 Root。请在 KernelSU / SukiSU 管理器中卸载并重新安装 Zygisk Next（zygisksu）模块，再重新执行一键 Root 后点「修复 LSPosed」。</string>
     <string name="wifi_risk_title">WiFi 未开启</string>
     <string name="wifi_risk_message">当前 WiFi 未开启或驱动未就绪，软重启后可能无法再打开 WiFi，需完整重启恢复。仍要继续吗？</string>
     <string name="btn_retry_reboot">重启后再试</string>

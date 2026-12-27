@@ -263,14 +263,18 @@ fi
             znText.contains("not running", true)
         logSink?.invoke("SOFT_REBOOT_ZN_STATE: exited=$znExited ${znText.take(120)}")
         if (znExited) {
+            // 先实测原生 sys.powerctl=soft-reboot 是否可用：一旦真正触发 userspace reboot，
+            // App 进程会被直接掐断；能继续往下执行即说明 2.5s 内未进入重启（MagicOS 空操作）。
+            logSink?.invoke("SOFT_REBOOT_PROBE_NATIVE: 检测 sys.powerctl=soft-reboot 可用性")
             val f = softSu("/system/bin/setprop sys.powerctl soft-reboot", 8_000)
             logSink?.invoke("SOFT_REBOOT_NATIVE: exit=${f.exitCode} ${(f.stdout + f.stderr).take(120)}")
-            Thread.sleep(2_000)
+            Thread.sleep(2_500)
             val up = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
             if (up == "1") {
                 throw IllegalStateException(
-                    "Zygisk Next 守护已退出且原生软重启未生效；此时不可执行 ksud soft-reboot" +
-                        "（会升级为完整重启并丢失临时 Root），请重新一键 Root 后重试"
+                    "SOFT_REBOOT_UNSUPPORTED:原生 sys.powerctl=soft-reboot 不可用（已拦截，" +
+                        "未执行会触发硬重启的 ksud soft-reboot）；请卸载并重新安装 Zygisk Next" +
+                        "（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
                 )
             }
             return@runCatching Unit
@@ -296,7 +300,10 @@ fi
             Thread.sleep(1_500)
             val after = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
             if (after == "1") {
-                throw IllegalStateException("软重启命令未生效（sys.powerctl 未触发 reboot），请改用完整重启")
+                throw IllegalStateException(
+                    "SOFT_REBOOT_UNSUPPORTED:原生 sys.powerctl=soft-reboot 不可用（已拦截）；" +
+                        "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
+                )
             }
         }
         Unit

@@ -1546,9 +1546,17 @@ class MainActivity : AppCompatActivity() {
                     val detail = error.message?.takeIf { it.isNotBlank() }
                         ?: getString(R.string.power_action_failed)
                     appendLog("电源操作失败: $detail")
-                    // 【2026-12-27】不再弹「需要 Root 授权」阻断窗；内置 su 优先，
-                    // 失败时直接展示具体原因（如「内置 su 守护未就绪且 Shizuku 不可用」）。
-                    toast("$detail", Toast.LENGTH_LONG)
+                    // 【2026-12-27】原生 sys.powerctl=soft-reboot 不可用时弹窗拦截，
+                    // 明确提示卸载重装 Zygisk Next 模块；绝不回退 ksud soft-reboot（会变硬重启丢 Root）。
+                    if (detail.startsWith("SOFT_REBOOT_UNSUPPORTED:")) {
+                        showConfirmDialog(
+                            getString(R.string.soft_reboot_unsupported_title),
+                            getString(R.string.soft_reboot_unsupported_message)
+                        ) {}
+                    } else {
+                        // 其他失败直接展示具体原因（如「内置 su 守护未就绪且 Shizuku 不可用」）。
+                        toast("$detail", Toast.LENGTH_LONG)
+                    }
                 }
             }
         }

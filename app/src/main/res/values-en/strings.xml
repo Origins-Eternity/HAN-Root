@@ -67,6 +67,8 @@
     <string name="soft_restart_confirm_message">Only the system framework restarts; temporary root is kept. This may be unstable on some devices. Continue?</string>
     <string name="soft_restarting">Soft rebooting…</string>
     <string name="power_action_failed">Operation failed</string>
+    <string name="soft_reboot_unsupported_title">Soft reboot unavailable, blocked</string>
+    <string name="soft_reboot_unsupported_message">This device does not support native sys.powerctl=soft-reboot and the Zygisk Next daemon has exited. A forced soft reboot would escalate to a full reboot and drop temporary root. Uninstall and reinstall the Zygisk Next (zygisksu) module in KernelSU / SukiSU manager, run one-tap root again, then tap Fix LSPosed.</string>
     <string name="wifi_risk_title">WiFi is off</string>
     <string name="wifi_risk_message">WiFi is off or its driver is not ready. A soft reboot may leave WiFi unable to turn back on until a full reboot. Continue anyway?</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
