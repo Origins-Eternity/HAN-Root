@@ -48,3 +48,4 @@
 - 首轮 `KP_BEHIND_SIZE` 恢复 `2048B`（12/26 13:27 唯一 `PWN_SUCCESS` 实证档位）；此前 `512B` 全量扫描零命中。
 - 12/26 11:02 与 12/27 11:43 两次整机自动重启均精确停在 `delay=44 lead=0 qlag=0`，已从 240cf 扫描表通过 `REBIRTH_DELAYS` 剔除 `44us` 档，并把唯一成功档 `60us` 前置，降低 X60 GT 扫描期自动重启概率。
 - 清理 README 中已移除的「竞速模式」过时描述，与实际扫描策略保持一致。
+- 12:00 真机验证新包已不再触发扫描期自动重启；同时发现 11:30 重编 `pwn_stage_240cf` 时漏带 `-DKP_STAGE_B_RESTART_SCAN`，导致 Stage A 命中后 Stage B 仅试一次即 `PWN_FAILED`。已补齐该宏重编（保留 `-DKP_BEHIND_SWEEP -DPHONE_SAFE` 与 2048B 默认 behind），恢复 Stage B 失败后热组合池重扫（最多 48 次 miss）。
