@@ -497,7 +497,7 @@ fi
         return HAN_SU
     }
 
-    private fun execIndependentSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
+    private fun execIndependentSu(cmd: String, timeoutMs: Int = 8_000, log: Boolean = true): ExecResult {
         val p = ProcessBuilder(hanSuPath(), "-c", cmd).redirectErrorStream(true).start()
         val out = StringBuilder()
         val reader = Thread {
@@ -518,7 +518,7 @@ fi
         }
         reader.join(1000)
         val r = ExecResult(p.exitValue(), out.toString(), "")
-        logExec(cmd, r, "su:independent:han_su")
+        if (log) logExec(cmd, r, "su:independent:han_su")
         // 只有真正连不上 14444 才短暂冷却；「no response」说明守护仍活着、只是单条命令偶发
         // 卡住，此时加冷却会在 Shizuku 停用时把后续命令全部误判为「无可用 Root 通道」。
         if (r.exitCode == 127 && (r.stdout + r.stderr).contains("cannot connect", ignoreCase = true)) {
@@ -729,9 +729,22 @@ fi
 
     fun isSelfRootAuthorized(): Boolean = isPkgRootAuthorized("com.sunday.hanroot")
 
-    /** 修复 LSPosed / 软重启前检测：本地 HAN Root su 可用、或 HAN Root 已在 allowlist 授权、或 Shell su 兜底。 */
-    fun isRootedViaSu(): Boolean =
-        isSelfRootAuthorized() || shellSuState() == SuState.OK || isShellRootAuthorized()
+    /**
+     * 判断当前是否存在可用的 Root 通道：内置 han_su（14444 ksu 域）优先，
+     * 再回退 allowlist / Shizuku su / 本地 su。
+     * 【2026-12-27 实测】allowlist 四项 allow 全为 0、Shizuku 停用时，
+     * 旧实现只看 allowlist + KSU su，导致 LSPosed 已 `System server: connected`
+     * 却仍判定 rootReady=false、界面一直显示「修复 LSPosed」。UI 状态判定必须
+     * 走与修复链路一致的内置 han_su 优先逻辑。
+     */
+    fun isRootedViaSu(): Boolean {
+        val hanOk = runCatching {
+            val r = execIndependentSu("id", 4_000, log = false)
+            r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
+        }.getOrDefault(false)
+        if (hanOk) return true
+        return isSelfRootAuthorized() || shellSuState() == SuState.OK || isShellRootAuthorized()
+    }
 
     private val LSP_PRESTART_SCRIPT: String = """#!/system/bin/sh
 DAEMON=/data/adb/modules/zygisk_lsposed/daemon
