@@ -45,8 +45,9 @@
 
 ## 12-27 收口（AGI-AN00 / X60 GT 自动重启）
 
-- 首轮 `KP_BEHIND_SIZE` 恢复 `2048B`（12/26 13:27 唯一 `PWN_SUCCESS` 实证档位）；此前 `512B` 全量扫描零命中。
+- 首轮 `KP_BEHIND_SIZE` 恢复 `2048B`（12/26 13:27 唯一 `PWN_SUCCESS` 当时 payload 编译期固定 2048B）；此前 `512B` 全量扫描零命中。
 - 12/26 11:02 与 12/27 11:43 两次整机自动重启均精确停在 `delay=44 lead=0 qlag=0`，已从 240cf 扫描表通过 `REBIRTH_DELAYS` 剔除 `44us` 档，并把唯一成功档 `60us` 前置，降低 X60 GT 扫描期自动重启概率。
 - 清理 README 中已移除的「竞速模式」过时描述，与实际扫描策略保持一致。
 - 12:00 真机验证新包已不再触发扫描期自动重启；同时发现 11:30 重编 `pwn_stage_240cf` 时漏带 `-DKP_STAGE_B_RESTART_SCAN`，导致 Stage A 命中后 Stage B 仅试一次即 `PWN_FAILED`。已补齐该宏重编（保留 `-DKP_BEHIND_SWEEP -DPHONE_SAFE` 与 2048B 默认 behind），恢复 Stage B 失败后热组合池重扫（最多 48 次 miss）。
-- 12:11 真机连续两轮扫描（2048B → 1024B）均无自动重启；首轮 2048B 真命中 `RACEPOST rmem=0 root=1` 但 `STAGEA_INVALID recv=2047 raw=0x0`，切到 1024B 重试后 2038 次门限采样零真命中。X60 GT 的 QUARANTINE 自动重试改为前 4 相位保持 2048B（只轮换 prefill/groom slab 相位），重试上限 2 → 4。
+- 12:11 真机连续两轮扫描（2048B → 1024B）均无自动重启；首轮 2048B 真命中 `RACEPOST rmem=0 root=1` 但 `STAGEA_INVALID recv=2047 raw=0x0`，切到 1024B 重试后 2038 次门限采样零真命中。X60 GT 的 QUARANTINE 自动重试改为前 4 相位保持 2048B，重试上限 2 → 4。
+- 按 12/26 13:27 唯一 `PWN_SUCCESS` 实证参数复现扫描顺序：Stage A 前置 `delay=84 / lead=2000 / qlag=0`（放在 delay 表 index=3 与 `timing_table[3]` 精确配对），Stage B 热池 slot0 直接复现 `delay=60 / lead=0 / qlag=500`，均为几何 `old=0 morph=1 v=4 q=7`；保留 2048B behind 与 `44us` 剔除，并移除 240cf payload 不识别的 `REBIRTH_PREFILL_PLAIN` / `REBIRTH_GROOM_WAIT_MS` 无效参数。

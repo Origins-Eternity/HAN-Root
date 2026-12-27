@@ -37,7 +37,7 @@
 
 说明：
 
-- 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮采用 2048B behind 并剔除实机多次触发整机重启的 `44us` 档。失败后按机型轮换参数相位自动有限次重试。
+- 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮采用 2048B behind、按唯一成功记录前置 Stage A `delay=84 / lead=2000 / qlag=0` 与 Stage B `delay=60 / lead=0 / qlag=500`（几何 `old=0 morph=1 v=4 q=7`），并剔除实机多次触发整机重启的 `44us` 档。失败后按机型轮换参数相位自动有限次重试。
 - 已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=1 v=4 q=7`、`old=0 morph=7 v=5 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，但同一机型不同次运行命中的 delay/时序并不相同。
 
 ## 使用
