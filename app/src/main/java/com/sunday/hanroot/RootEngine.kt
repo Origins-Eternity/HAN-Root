@@ -603,11 +603,13 @@ fi
         // 而 su -c 返回 0 让旧逻辑误判重建成功。改为 SIGKILL + 等端口释放 + 实测 han_su id，
         // 失败再强杀重试一次；synchronized 防止 DONE 收尾与 reviveHanSu 并发互杀。
         fun rebuild(forceOnly: Boolean): Boolean {
-            val launch = if (forceOnly) {
-                "pkill -9 -x root_payload 2>/dev/null; sleep 0.8"
-            } else {
-                "pkill -9 -x root_payload 2>/dev/null; sleep 0.6; setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
-            }
+            // 【2026-12-27 22:35 实测】pwn_stage 经 ptrace 拉起的旧守护 comm 可能不是
+            // root_payload，单靠 `pkill -9 -x` 杀不掉、仍占着 14444；追加 cmdline 匹配
+            // （`[r]` 避免误杀 pkill 自身），并把新守护 stderr 留档便于定位。
+            val kill = "pkill -9 -x root_payload 2>/dev/null; " +
+                "pkill -9 -f '[r]oot_payload --serve' 2>/dev/null; sleep 0.8"
+            val launch = if (forceOnly) kill else
+                "$kill; setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
             val quoted = launch.replace("'", "'\\''")
             val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
             val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
@@ -625,6 +627,9 @@ fi
                     logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已切换到 u:r:ksu:s0")
                     return true
                 }
+                val detail = probe?.let { "exit=${it.exitCode} ${(it.stdout + it.stderr).take(80)}" }
+                    ?: "timeout(3s)"
+                logSink?.invoke("HAN_SU_REBUILD_PROBE_FAIL: attempt=$i $detail")
                 Thread.sleep(300)
             }
             return false
