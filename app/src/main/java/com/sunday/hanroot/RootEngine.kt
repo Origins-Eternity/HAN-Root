@@ -183,7 +183,8 @@ fi
     fun softReboot(): Result<Unit> = runCatching {
         // 【2026-12-27】内置 su 优先：先把 14444 守护重建为 u:r:ksu:s0 域，再探测 Root。
         // 避免 pwn_stage 遗留的 ueventd 域守护在 Enforcing 下卡死、误报「需要授权」。
-        runCatching { ensureKsuContextDaemon() }
+        val daemonOk = runCatching { ensureKsuContextDaemon() }.getOrDefault(false)
+        logSink?.invoke("HAN_SU_DAEMON_BEFORE_SOFT_REBOOT: ok=$daemonOk")
         val probe = runCatching { execSu("id", 8_000) }.getOrNull()
             ?: runCatching {
                 ensureKsuContextDaemon()
@@ -201,7 +202,7 @@ fi
         fun softSu(cmd: String, timeoutMs: Int = 10_000): ExecResult {
             var last: ExecResult? = null
             for (attempt in 0..1) {
-                val direct = runCatching { execIndependentSu(cmd, timeoutMs) }.getOrNull()
+                val direct = runCatching { execIndependentSu(cmd, minOf(timeoutMs, 4_000)) }.getOrNull()
                 if (direct != null && direct.exitCode != 126 && direct.exitCode != 127) return direct
                 last = direct
                 val fallback = runCatching { execSu(cmd, timeoutMs) }.getOrNull()
@@ -257,6 +258,20 @@ fi
             r.exitCode == 126 || r.exitCode == 127
         ) {
             throw IllegalStateException("软重启失败：$text".ifBlank { "ksud soft-reboot exit=${r.exitCode}" })
+        }
+        // 【2026-12-27 MAG-AN00 实测】ksud soft-reboot 偶发 exit=0 但 MagicOS 未真正下发
+        // sys.powerctl，表现为「点了软重启没反应」。核对 boot_completed，未进入重启则直接兜底。
+        Thread.sleep(2_000)
+        val stillUp = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
+        if (stillUp == "1") {
+            logSink?.invoke("SOFT_REBOOT_FALLBACK: ksud soft-reboot 未生效，改走 setprop sys.powerctl soft-reboot")
+            val f = softSu("/system/bin/setprop sys.powerctl soft-reboot", 8_000)
+            logSink?.invoke("SOFT_REBOOT_FALLBACK: exit=${f.exitCode} ${(f.stdout + f.stderr).take(120)}")
+            Thread.sleep(1_500)
+            val after = runCatching { execSafe("getprop sys.boot_completed", 1_500).trim() }.getOrDefault("")
+            if (after == "1") {
+                throw IllegalStateException("软重启命令未生效（sys.powerctl 未触发 reboot），请改用完整重启")
+            }
         }
         Unit
     }
@@ -558,25 +573,44 @@ fi
      * 随后 accept 队列堆满、connect 卡死）；用 su -c（u:r:ksu:s0）重新拉起后完全正常。
      * 供一键 Root 收尾、修复 LSPosed 与兜底复活共用。
      */
-    fun ensureKsuContextDaemon(): Boolean {
-        // 先杀掉可能占着 14444 的旧 root_payload（旧实例 bind 失败时只会 sleep 不服务）
-        val launch = "pkill -x root_payload 2>/dev/null; sleep 0.2; setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
-        val quoted = launch.replace("'", "'\\''")
-        val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
-        val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
-            !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
-            runCatching { execLocalRoot(launch, 8_000).exitCode == 0 }.getOrDefault(false)
-        if (!started) return false
-        Thread.sleep(400)
-        val probe = runCatching { execIndependentSu("id", 3_000) }.getOrNull()
-            ?: return false
-        val ok = (probe.stdout + probe.stderr).contains("uid=0(root)")
-        if (ok) {
-            hanSuUnavailableUntil = 0L
-            preferredSuChannel = 0
-            logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已切换到 u:r:ksu:s0")
+    private val daemonLock = Any()
+
+    fun ensureKsuContextDaemon(): Boolean = synchronized(daemonLock) {
+        // 【2026-12-27 MAG-AN00 14:59 实测】卡死的 u:r:ueventd:s0 守护不响应 SIGTERM，
+        // 普通 pkill -x 杀不掉、仍占着 14444；新 root_payload bind 失败后只 sleep 不服务，
+        // 而 su -c 返回 0 让旧逻辑误判重建成功。改为 SIGKILL + 等端口释放 + 实测 han_su id，
+        // 失败再强杀重试一次；synchronized 防止 DONE 收尾与 reviveHanSu 并发互杀。
+        fun rebuild(forceOnly: Boolean): Boolean {
+            val launch = if (forceOnly) {
+                "pkill -9 -x root_payload 2>/dev/null; sleep 0.8"
+            } else {
+                "pkill -9 -x root_payload 2>/dev/null; sleep 0.6; setsid $PAYLOAD --serve </dev/null >/dev/null 2>&1 &"
+            }
+            val quoted = launch.replace("'", "'\\''")
+            val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
+            val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
+                !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
+                runCatching { execLocalRoot(launch, 8_000).exitCode == 0 }.getOrDefault(false)
+            if (!started) return false
+            if (forceOnly) return true
+            Thread.sleep(400)
+            for (i in 0..1) {
+                val probe = runCatching { execIndependentSu("id", 3_000) }.getOrNull()
+                if (probe != null && probe.exitCode == 0 &&
+                    (probe.stdout + probe.stderr).contains("uid=0(root)")) {
+                    hanSuUnavailableUntil = 0L
+                    preferredSuChannel = 0
+                    logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已切换到 u:r:ksu:s0")
+                    return true
+                }
+                Thread.sleep(300)
+            }
+            return false
         }
-        return ok
+        if (rebuild(false)) return true
+        logSink?.invoke("HAN_SU_REBUILD_RETRY: 首次 SIGKILL 重建未通过 han_su id 验证")
+        runCatching { rebuild(true) }
+        return rebuild(false)
     }
 
     private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {

@@ -52,3 +52,9 @@
 - 12:11 真机连续两轮扫描（2048B → 1024B）均无自动重启；首轮 2048B 真命中 `RACEPOST rmem=0 root=1` 但 `STAGEA_INVALID recv=2047 raw=0x0`，切到 1024B 重试后 2038 次门限采样零真命中。X60 GT 的 QUARANTINE 自动重试改为前 4 相位保持 2048B，重试上限 2 → 4。
 - 按 12/26 13:27 唯一 `PWN_SUCCESS` 实证参数复现扫描顺序：Stage A 前置 `delay=84 / lead=2000 / qlag=0`（放在 delay 表 index=3 与 `timing_table[3]` 精确配对），Stage B 热池 slot0 直接复现 `delay=60 / lead=0 / qlag=500`，均为几何 `old=0 morph=1 v=4 q=7`；保留 2048B behind 与 `44us` 剔除，并移除 240cf payload 不识别的 `REBIRTH_PREFILL_PLAIN` / `REBIRTH_GROOM_WAIT_MS` 无效参数。
 - 12:44 另一构建版本实际 `PWN_SUCCESS`（旧 step6 14444 卡死导致日志显示失败）：首轮 `512/2560/40` 读回 `'B'` 哨兵，自动重试相位 1 用 `KP_BEHIND_SIZE=1024 REBIRTH_PREFILL_PLAIN=2304 REBIRTH_GROOM_WAIT_MS=25` 命中，Stage B `STEP attempt=11 delay=104 cpus 0/1/4/7 lead=0 qlag=500`。已将 `REBIRTH_PREFILL_PLAIN` / `REBIRTH_GROOM_WAIT_MS`（含 `STEP STAGEA_OPTS`）正式移植进仓库 240cf payload，AGI 首轮直接采用该成功相位，同时保留原生 40 项 delay 表去掉 `44us` 并让 index=14 保持 `104`。
+
+## 12-27 15:00 收口（MAG-AN00 内置 su 守护 / 修复 LSP / 软重启）
+
+- 14:59 MAG-AN00 `PWN_SUCCESS` 后 `[6/7]` insmod（含 `sleep 2 + sleep 3`）与 `[7/7]` Enforcing 恢复（含 `sleep 1 + ping`）被 `han_su` 2 秒接收超时腰斩，客户端提前 close 导致服务端持久 shell 排队，后续连 `id` 都报 `no response`；`han_su.c` 将 `SO_RCVTIMEO` 放宽到 10 秒（读到 `__HAN_SU_RC__` 仍立即返回，短命令延迟不变）。
+- 14444 守护重建原用 `pkill -x`（SIGTERM）杀不掉卡死的 `u:r:ueventd:s0` 实例，新 `root_payload` bind 失败却因 `su -c` 返回 0 被误判成功；改为 `pkill -9 -x` + 等待端口释放 + 实测 `han_su id` 验证，失败再强杀重试，并加 `synchronized` 防止 DONE 收尾与 reviveHanSu 并发互杀。
+- 软重启前记录守护重建结果；`ksud soft-reboot` 返回后核对 `sys.boot_completed`，MagicOS 上静默空操作时自动兜底 `setprop sys.powerctl soft-reboot`，仍无效则明确报错而非「点了没反应」。

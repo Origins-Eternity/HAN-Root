@@ -23,6 +23,11 @@
 
 #define ROOTD_PORT 14444
 #define CONNECT_TIMEOUT_SEC 2
+/* 【2026-12-27 MAG-AN00 实测】2s 接收超时会把 [6/7] insmod（sleep 2 + sleep 3）
+ * 与 [7/7] enforcing_restore（sleep 1 + ping）这类长命令腰斩：han_su 提前 close，
+ * 服务端持久 shell 仍在跑、后续连接排队，于是 `id` 都报 no response 并雪崩。
+ * 放宽到 10s；读到完整 __HAN_SU_RC__=N 仍立即返回，短命令延迟不变。 */
+#define RECV_TIMEOUT_SEC 10
 #define MAX_OUTPUT (4 * 1024 * 1024)
 
 static int connect_rootd(void) {
@@ -43,9 +48,10 @@ static int connect_rootd(void) {
         return -1;
     }
     struct timeval tv;
-    tv.tv_sec = CONNECT_TIMEOUT_SEC;
+    tv.tv_sec = RECV_TIMEOUT_SEC;
     tv.tv_usec = 0;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    tv.tv_sec = CONNECT_TIMEOUT_SEC;
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     return fd;
 }
