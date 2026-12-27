@@ -84,7 +84,10 @@ int main(int argc, char **argv) {
         /* setcon 只在支持时生效；失败不阻断命令。__HAN_SU_RC__ 用于回传真实退出码。 */
         static const char prefix[] =
             "if command -v setcon >/dev/null 2>&1; then setcon u:r:ksu:s0 2>/dev/null; fi; ";
-        static const char suffix[] = "; echo __HAN_SU_RC__=$?";
+        /* 用换行而不是 "; " 拼接：软重启看门狗等命令以 `&` 结尾，
+         * 拼成 `&; echo` 会触发 sh 语法错误、服务端不回显 __HAN_SU_RC__，
+         * 导致 han_su 误报 no response（exit=127）。换行形式对前台/后台命令都合法。 */
+        static const char suffix[] = "\necho __HAN_SU_RC__=$?";
         size_t len = strlen(prefix) + strlen(cmd) + strlen(suffix) + 2;
         char *line = (char *)malloc(len);
         if (!line) {

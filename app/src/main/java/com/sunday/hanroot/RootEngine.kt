@@ -196,6 +196,29 @@ fi
         }
         clearWatchdog().getOrThrow()
         logSink?.invoke("WATCHDOG_CLEARED_BEFORE_SOFT_REBOOT")
+        // 软重启链路专用执行器：内置 han_su 优先，单条命令偶发 no response 时重试一次，
+        // 绝不因一次瞬时抖动把整个软重启打成「无可用 Root 通道」。
+        fun softSu(cmd: String, timeoutMs: Int = 10_000): ExecResult {
+            var last: ExecResult? = null
+            for (attempt in 0..1) {
+                val direct = runCatching { execIndependentSu(cmd, timeoutMs) }.getOrNull()
+                if (direct != null && direct.exitCode != 126 && direct.exitCode != 127) return direct
+                last = direct
+                val fallback = runCatching { execSu(cmd, timeoutMs) }.getOrNull()
+                if (fallback != null && fallback.exitCode != 126 && fallback.exitCode != 127) return fallback
+                last = fallback ?: last
+                if (attempt == 0) Thread.sleep(300)
+            }
+            val r = last ?: execSu(cmd, timeoutMs)
+            // 绝不能把 127（通道不可用）当成功返回，否则调用方 runCatching.onSuccess
+            // 会误打 POST_SR_WATCHDOG_LAUNCHED / SERVICE_D_INSTALLED。
+            if (r.exitCode == 126 || r.exitCode == 127) {
+                throw IllegalStateException(
+                    "su 执行失败（exit=${r.exitCode}）：${(r.stdout + r.stderr).take(120)}"
+                )
+            }
+            return r
+        }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后
         // 内置 han_su 立即可用（不依赖 Shizuku binder 或 KernelSU allowlist）。
@@ -203,9 +226,9 @@ fi
             val b64 = Base64.encodeToString(
                 POST_SOFT_REBOOT_WATCHDOG.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
             )
-            execSu(
+            softSu(
                 "echo '$b64' | base64 -d > /data/local/tmp/han_post_sr_watchdog.sh && " +
-                    "chmod 755 /data/local/tmp/han_post_sr_watchdog.sh && " +
+                    "chmod 755 /data/local/tmp/han_post_sr_watchdog.sh; " +
                     "setsid sh /data/local/tmp/han_post_sr_watchdog.sh </dev/null >/dev/null 2>&1 &",
                 10_000
             )
@@ -218,14 +241,14 @@ fi
             val b64 = Base64.encodeToString(
                 SERVICE_D_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
             )
-            execSu(
+            softSu(
                 "mkdir -p /data/adb/service.d && echo '$b64' | base64 -d > /data/adb/service.d/han_root_payload.sh && " +
                     "chmod 755 /data/adb/service.d/han_root_payload.sh",
                 10_000
             )
         }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED") }
             .onFailure { logSink?.invoke("SERVICE_D_INSTALL_FAILED: ${it.message}") }
-        val r = execSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
+        val r = softSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
         logSink?.invoke("SOFT_REBOOT: exit=${r.exitCode} ${text.take(160)}")
         if (text.contains("No such file", ignoreCase = true) ||
@@ -496,14 +519,10 @@ fi
         reader.join(1000)
         val r = ExecResult(p.exitValue(), out.toString(), "")
         logExec(cmd, r, "su:independent:han_su")
-        // 14444 未监听 / 守护无响应时 han_su 返回 127；短暂降级并触发守护复活
-        if (r.exitCode == 127 && (r.stdout + r.stderr).contains(
-                "cannot connect", ignoreCase = true
-            ) || r.exitCode == 127 && (r.stdout + r.stderr).contains(
-                "no response", ignoreCase = true
-            )
-        ) {
-            hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+        // 只有真正连不上 14444 才短暂冷却；「no response」说明守护仍活着、只是单条命令偶发
+        // 卡住，此时加冷却会在 Shizuku 停用时把后续命令全部误判为「无可用 Root 通道」。
+        if (r.exitCode == 127 && (r.stdout + r.stderr).contains("cannot connect", ignoreCase = true)) {
+            hanSuUnavailableUntil = System.currentTimeMillis() + 2_000
         }
         return r
     }
