@@ -2367,6 +2367,11 @@ class MainActivity : AppCompatActivity() {
                 // 竞态提权（5.15.194 / 5.15.180 / 5.10 全走 143204 链）；6.1 测试链已移除。
                 step = 3
                 setPhase(2)
+                // 若上一次在 3/7 竞态中内核 panic 重启，本次开跑前先从 pstore/ramoops 取回崩溃现场，
+                // 否则重启会打断日志、永远拿不到 panic 点（AGI-AN00 5.10.252 多次 3/7 重启实证）。
+                runCatching { RootEngine.dumpLastCrash() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { crash ->
+                    appendLog("[crash-before-3/7] 上次开机内核崩溃现场：\n${crash.take(2000)}")
+                }
                 // 5.10 有多个 GKI 构建，各自 143204 参数不同；pwnAsset 按完整构建串选 payload，
                 // 日志标签直接用实际选中的名字，便于反馈时定位是哪个 5.10 构建。
                 val pwnLabel = if (info.kernelMode == RootEngine.KernelMode.KSU_510)
