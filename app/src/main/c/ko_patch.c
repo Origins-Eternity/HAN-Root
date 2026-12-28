@@ -130,17 +130,19 @@ static uint64_t resolve_alias(Sym *s, int n, const char *primary, const char *al
 }
 
 /*
- * commit_creds 隐藏地址兜底（REA-AN00 / 5.10.236-android12-9-g3f22bda13048 实测）：
- * 该机 /proc/kallsyms 中 commit_creds 地址为 0/缺失，但同一内核里大量普通符号地址正常。
- * 用本地完整 kallsyms（5.10-g3f22bda/kallsyms_g3f22bda.txt）里的锚点符号链接期地址反推
- * KASLR slide：slide = anchor_runtime - anchor_link；要求 slide 2MB 对齐且范围合理，
- * 多个锚点依次尝试，避免个别锚点也被隐藏。commit_creds = link + slide。
+ * commit_creds 隐藏地址兜底（5.10.236-android12-9-* 全系列，REA g3f22bda13048 /
+ * LGE g49e82b2e0691 实测）：厂商加固内核会把 /proc/kallsyms 中 commit_creds 地址
+ * 隐藏为 0/缺失，但同内核大量普通符号地址正常。同系列 5.10.236 链接期布局一致
+ * （g3f22bda 完整 kallsyms 与 g4b262e profile 的 selinux_state/root_user 等完全相同），
+ * 用多个锚点反推 KASLR slide：slide = anchor_runtime - anchor_link，
+ * 要求 2MB 对齐且至少 2 个锚点给出相同 slide（防止个别锚点也被隐藏或布局不同误判），
+ * commit_creds = 0xffffffc008355258 + slide。
  */
 static uint64_t resolve_commit_creds_fallback(Sym *s, int n, const char *vermagic,
                                               uint64_t *out_slide, const char **out_anchor) {
     if (out_slide) *out_slide = 0;
     if (out_anchor) *out_anchor = "";
-    if (!vermagic || !strstr(vermagic, "g3f22bda13048")) return 0;
+    if (!vermagic || !strstr(vermagic, "5.10.236-android12-9-")) return 0;
     static const struct { const char *name; uint64_t link; } anchors[] = {
         {"_text",                0xffffffc008000000ULL},
         {"_stext",               0xffffffc008010000ULL},
@@ -155,6 +157,9 @@ static uint64_t resolve_commit_creds_fallback(Sym *s, int n, const char *vermagi
         {"selinux_state",        0xffffffc00ae84b38ULL},
     };
     const uint64_t LINK_COMMIT_CREDS = 0xffffffc008355258ULL;
+    uint64_t slides[sizeof(anchors) / sizeof(anchors[0])];
+    const char *names[sizeof(anchors) / sizeof(anchors[0])];
+    size_t cnt = 0;
     for (size_t i = 0; i < sizeof(anchors) / sizeof(anchors[0]); i++) {
         uint64_t a = find_sym(s, n, anchors[i].name);
         if (!a) a = find_sym_norm(s, n, anchors[i].name);
@@ -162,11 +167,24 @@ static uint64_t resolve_commit_creds_fallback(Sym *s, int n, const char *vermagi
         uint64_t slide = a - anchors[i].link;
         if ((slide & 0x1fffffULL) != 0) continue;
         if (slide >= 0x3000000000ULL) continue;
-        if (out_slide) *out_slide = slide;
-        if (out_anchor) *out_anchor = anchors[i].name;
-        return LINK_COMMIT_CREDS + slide;
+        slides[cnt] = slide;
+        names[cnt] = anchors[i].name;
+        cnt++;
     }
-    return 0;
+    if (cnt < 2) return 0;
+    /* 取出现次数最多的 slide，且需至少 2 个锚点一致 */
+    uint64_t best = 0;
+    size_t bestVotes = 0;
+    const char *bestName = "";
+    for (size_t i = 0; i < cnt; i++) {
+        size_t votes = 0;
+        for (size_t j = 0; j < cnt; j++) if (slides[j] == slides[i]) votes++;
+        if (votes > bestVotes) { bestVotes = votes; best = slides[i]; bestName = names[i]; }
+    }
+    if (bestVotes < 2) return 0;
+    if (out_slide) *out_slide = best;
+    if (out_anchor) *out_anchor = bestName;
+    return LINK_COMMIT_CREDS + best;
 }
 
 int main(int argc, char **argv) {
