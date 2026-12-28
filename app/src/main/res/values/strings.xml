@@ -73,7 +73,7 @@
     <string name="soft_restarting">正在软重启…</string>
     <string name="power_action_failed">操作失败</string>
     <string name="soft_reboot_unsupported_title">软重启已拦截</string>
-    <string name="soft_reboot_unsupported_message">Zygisk Next 守护已退出，强软重启会丢 Root。请卸载重装 Zygisk 模块后重试。</string>
+    <string name="soft_reboot_unsupported_message">Zygisk Next 守护当前未正常注入，此时软重启可能黑屏或丢 Root，已拦截。请确认 znctl 状态正常，或在管理器卸载重装 Zygisk 模块后再试。</string>
     <string name="wifi_risk_title">WiFi 未开启</string>
     <string name="wifi_risk_message">当前 WiFi 未开启或驱动未就绪，软重启后可能无法再打开 WiFi，需完整重启恢复。仍要继续吗？</string>
     <string name="btn_retry_reboot">重启后再试</string>
