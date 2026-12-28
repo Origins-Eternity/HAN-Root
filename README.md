@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90、90 GT、100、200、300、Magic5 系列、Magic V2、X60 GT 等机型上验证可用，见[兼容范围](#兼容范围)。
+一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90、90 GT、100、200、300、Magic4 Pro、Magic5 系列、Magic V2、X60 GT 等机型上验证可用，见[兼容范围](#兼容范围)。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -33,6 +33,7 @@
 | 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 X60 GT（AGI-AN00） | `5.10.252-android12-9-g240cf8782771` | 已验证（限 10.0.0.200；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
 | 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破（提权成功，ko 待适配） |
+| 荣耀 Magic4 Pro（LGE-AN10） | `5.10.236-android12-9-g773c3853c0d1` | 已验证（`pwn_stage_510` + `ksu-rea-g3f22bda.ko`） |
 | 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
 
 说明：

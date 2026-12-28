@@ -61,3 +61,8 @@
 - 15:10 MAG-AN00 实测「软重启变硬重启」根因：`znctl status` 已报 `failed to connect to server` + `err:❌ User requested to exit!`（Zygisk Next 守护已退出），此时 `ksud soft-reboot` 会执行 ZN 的 `emulated-soft-reboot.sh`（`zygiskd exit`）再 `stop/waitsys/start` 且跳过模块脚本，卡在等待 boot complete 后升级为完整重启、丢失临时 Root ko。16:25 真机实测 `setprop sys.powerctl soft-reboot` 为静默空操作（exit=0、`boot_id`/`uptime` 均不变），故不再尝试原生探测以省去延迟。
 - 16:36 真机区分「卸载 ZN 模块」与「ZN 守护已退出」两种状态：模块已卸载时没有 `emulated-soft-reboot.sh`，`ksud soft-reboot` 是正常 userspace 软重启（实证 24s 完成、`boot_id` 不变、ko 保留），必须放行；仅当模块仍在且守护已退出（`User requested to exit` / `failed to connect` / `not running`）时才抛 `SOFT_REBOOT_UNSUPPORTED` 弹窗拦截提示卸载重装 Zygisk Next。同时移除「ksud 下发后 App 仍存活即判未生效」的误报逻辑（framework stop/start 窗口内 App 可能短暂存活，曾导致弹窗拦截与设备实际已软重启同时发生）。
 - 22:35 MAG-AN00 收尾 14444 重建两次失败（`HAN_SU_REBUILD_RETRY`）：`setenforce 1` 自检打断旧会话后，`pwn_stage` 经 ptrace 拉起的旧守护 comm 可能不是 `root_payload`，单靠 `pkill -9 -x` 杀不掉、仍占着 14444。重建清理追加 cmdline 匹配 `pkill -9 -f '[r]oot_payload --serve'` 并把新守护 stderr 留档到 `/data/local/tmp/han_daemon_launch.log`；探测失败时打印 `HAN_SU_REBUILD_PROBE_FAIL`（此前 3s 超时静默无日志）。
+
+## 12-28 收口（Magic4 Pro / LGE-AN10）
+
+- 荣耀 Magic4 Pro（LGE-AN10，`5.10.236-android12-9-g773c3853c0d1`，Android 15）实机 `PWN_SUCCESS`：`pwn_stage_510` 通用 143204 链，Stage A `attempt=28 delay=56 cpus old=0 morph=1 v=4 q=7 lead=5000 qlag=0`，3 秒后 Stage B 命中；KO 用 `ksu-rea-g3f22bda.ko`（`patched=227`、`uapi_patched=1 uapi=7`、`kernelsu ... Live`、`SU_VERIFIED=1`）。
+- `koAsset` 将 `g773c3853c0d1` 纳入 REA ko 自动分流（此前需手动选择 `ksu-rea-g3f22bda.ko`，默认会选未在该机验证的 `ksu-332-android12-510.ko`）；README 兼容表新增 Magic4 Pro 已验证行。
