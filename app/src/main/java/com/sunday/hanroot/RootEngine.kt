@@ -145,32 +145,47 @@ while [ ${'$'}j -lt 1800 ]; do
   j=${'$'}((j+1))
 done
 echo "BC1 ${'$'}(date '+%H:%M:%S') j=${'$'}j" >> "${'$'}LOG"
-sleep 1
-if ! pidof root_payload >/dev/null 2>&1; then
-  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &"
-  if command -v su >/dev/null 2>&1; then
-    su -c "${'$'}LAUNCH" 2>/dev/null || setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
-  else
-    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &
+# 软重启后 framework / SELinux / ksud late-load 仍在收敛，单次拉起可能失败或守护随后被杀；
+# 循环重试直到 14444 真正能返回 uid=0(root)（最多 60s），避免内置 su 永久丢失。
+k=0
+while [ ${'$'}k -lt 30 ]; do
+  if /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "ROOTPAYLOAD_ALIVE ${'$'}(date '+%H:%M:%S') k=${'$'}k" >> "${'$'}LOG"
+    break
   fi
-  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-fi
+  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
+  if command -v su >/dev/null 2>&1; then
+    su -c "${'$'}LAUNCH" 2>/dev/null || setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
+  else
+    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
+  fi
+  echo "ROOTPAYLOAD_RETRY ${'$'}k ${'$'}(date '+%H:%M:%S') pid=${'$'}(pidof root_payload)" >> "${'$'}LOG"
+  sleep 2
+  k=${'$'}((k+1))
+done
 """
 
     /** KernelSU service.d 脚本：软重启/开机时由 ksud 以 root 执行，确保 14444 守护在 userspace 重启后自动回来。 */
     private val SERVICE_D_SCRIPT: String = """#!/system/bin/sh
 # HAN Root: 软重启/开机后自动拉起 14444 root 守护（供内置 han_su 使用）
-if ! pidof root_payload >/dev/null 2>&1; then
+i=0
+while [ ${'$'}i -lt 5 ]; do
+  if /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "SERVICE_D_ALIVE ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
+    break
+  fi
   # 必须以 u:r:ksu:s0 域启动：ueventd 域的 root_payload 在 Enforcing 下 shell 会卡死
-  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>&1 &"
+  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
   if command -v su >/dev/null 2>&1; then
     su -c "${'$'}LAUNCH" 2>/dev/null || { setcon u:r:ksu:s0 2>/dev/null; eval "${'$'}LAUNCH"; }
   else
     setcon u:r:ksu:s0 2>/dev/null
     eval "${'$'}LAUNCH"
   fi
-  echo "ROOTPAYLOAD_STARTED ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
-fi
+  echo "SERVICE_D_RETRY ${'$'}i ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
+  sleep 1
+  i=${'$'}((i+1))
+done
 """
 
     /**
