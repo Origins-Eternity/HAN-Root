@@ -658,8 +658,11 @@ done
             // 拼在同一条 `su -c` 中，pkill -f 会匹配到外层 sh -c 自身命令行里的
             // `root_payload --serve` 并把它 SIGKILL（exit=137），新守护根本没启动，
             // 导致 14444 一直连不上、han_su 每次探测卡满 8s，表现为修复 LSP 卡死。
+            // 模式拆引号：pkill 收到 '[r]oot_payload --serve'，而 App/su -c 自身命令行里是
+            // '[r]oot_payload --ser""ve'，正则匹配不到自己，避免 exit=137 自杀
+            // （MAG-AN00 22:56~22:57 日志仍反复 HAN_SU_REBUILD_KILL_SELF_KILLED）。
             val kill = "pkill -9 -x root_payload 2>/dev/null; " +
-                "pkill -9 -f '[r]oot_payload --serve' 2>/dev/null; sleep 0.8"
+                "pkill -9 -f '[r]oot_payload --ser\"\"ve' 2>/dev/null; sleep 0.8"
             val killQuoted = kill.replace("'", "'\\''")
             var killR = runCatching { exec("su -c '$killQuoted'", 8_000) }.getOrNull()
             if (killR == null || killR.exitCode == 126 || killR.exitCode == 127) {
