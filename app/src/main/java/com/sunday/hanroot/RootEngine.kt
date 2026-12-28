@@ -189,6 +189,33 @@ done
 """
 
     /**
+     * 提前把 14444 守护自愈脚本写到 KSU 的 service.d / post-fs-data.d，
+     * 以及软重启看门狗脚本：这样即使用户从 KSU 管理器触发软重启（绕过本 App），
+     * root 侧也有机会把 root_payload 拉回来。需在有 root 通道时调用，幂等且静默。
+     */
+    @Volatile private var reviveScriptsInstalledAt = 0L
+
+    fun installSuReviveScripts(): Boolean {
+        if (System.currentTimeMillis() - reviveScriptsInstalledAt < 60_000) return true
+        val scripts = listOf(
+            "/data/local/tmp/han_post_sr_watchdog.sh" to POST_SOFT_REBOOT_WATCHDOG,
+            "/data/adb/service.d/han_root_payload.sh" to SERVICE_D_SCRIPT,
+            "/data/adb/post-fs-data.d/han_root_payload.sh" to SERVICE_D_SCRIPT
+        )
+        var ok = true
+        for ((path, body) in scripts) {
+            val b64 = Base64.encodeToString(body.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            val cmd = "mkdir -p ${path.substringBeforeLast('/')} && " +
+                "echo '$b64' | base64 -d > $path && chmod 755 $path"
+            val r = runCatching { execSu(cmd, 10_000) }.getOrNull()
+            if (r == null || r.exitCode != 0) ok = false
+        }
+        if (ok) reviveScriptsInstalledAt = System.currentTimeMillis()
+        logSink?.invoke("SU_REVIVE_SCRIPTS_INSTALLED=$ok")
+        return ok
+    }
+
+    /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
      * 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket
      * （u:r:ueventd:s0 下 ksud 静默失败且 socket 执行器把 exit 恒写成 0）。

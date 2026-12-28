@@ -1568,6 +1568,8 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[SU] 软重启后内置 su 丢失，自动重建 14444 守护=$revived（kernelLoaded=${RootEngine.isKernelRootLoaded()}）")
             }
             if (rooted) {
+                // 提前装好 14444 自愈脚本，覆盖从 KSU 管理器触发软重启（绕过本 App）的情况
+                runCatching { RootEngine.installSuReviveScripts() }
                 // 【2026-12-20】成功后清掉本开机周期的失败锁，避免残留标记
                 prefs.edit().putBoolean("flow_failed", false).apply()
                 // SELinux 已在 Root 收尾（postRootCleanup）恢复 Enforcing；此处不反复改写状态
