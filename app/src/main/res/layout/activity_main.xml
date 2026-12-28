@@ -22,6 +22,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
+            <!-- 四个 Tab 页面叠放在同一容器，支持旧页滑出 + 新页滑入的平移切换 -->
+            <FrameLayout
+                android:id="@+id/pageContainer"
+                android:clipChildren="true"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
             <!-- ============ 页面1：状态 ============ -->
             <LinearLayout
                 android:id="@+id/pageStatus"
@@ -607,6 +614,7 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
     </ScrollView>
 

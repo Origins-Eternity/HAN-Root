@@ -1167,39 +1167,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 切换页面 + 导航动画（药丸滑动 + 图标渐变 + 文字淡入 + 页面横向平移淡入） */
+    /** 切换页面 + 常见平移切换：旧页向反方向滑出、新页从对应方向整屏滑入，同时药丸滑动 */
     private fun switchPage(index: Int) {
-        if (index == currentPage && pageStatus.visibility == View.VISIBLE) return
+        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
+        if (index == currentPage && pages[index].visibility == View.VISIBLE) return
         val prev = currentPage
         currentPage = index
         prefs.edit().putInt("page", index).apply()
         if (index == 2) refreshFeatureStatus()
 
-        // 按导航方向横向平移进入（右切从右进、左切从左进）
+        // 先取消未结束的动画，避免快速连点导致页面错位
         val dir = if (index >= prev) 1f else -1f
-        val slidePx = (resources.displayMetrics.widthPixels * 0.16f).coerceAtMost(120f)
-        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
+        val slidePx = (findViewById<View>(R.id.pageContainer).width
+            .takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
         for (i in pages.indices) {
-            if (i == index) {
-                val v = pages[i].apply {
-                    visibility = View.VISIBLE
-                    translationX = dir * slidePx
-                    alpha = 0f
+            val v = pages[i]
+            v.animate().cancel()
+            v.translationX = 0f
+            v.alpha = 1f
+            if (i != prev && i != index) v.visibility = View.GONE
+        }
+        val out = pages[prev]
+        val incoming = pages[index]
+        if (out != incoming) {
+            out.animate()
+                .translationX(-dir * slidePx)
+                .setDuration(260)
+                .setInterpolator(DecelerateInterpolator(1.1f))
+                .withEndAction {
+                    out.visibility = View.GONE
+                    out.translationX = 0f
+                    out.alpha = 1f
                 }
-                v.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(240)
-                    .setInterpolator(DecelerateInterpolator(1.4f))
-                    .withEndAction { v.translationX = 0f; v.alpha = 1f }
-                    .start()
-            } else {
-                pages[i].apply {
-                    visibility = View.GONE
-                    translationX = 0f
-                    alpha = 1f
-                }
+                .start()
+            incoming.apply {
+                visibility = View.VISIBLE
+                translationX = dir * slidePx
             }
+            incoming.animate()
+                .translationX(0f)
+                .setDuration(260)
+                .setInterpolator(DecelerateInterpolator(1.1f))
+                .withEndAction { incoming.translationX = 0f }
+                .start()
+        } else {
+            incoming.visibility = View.VISIBLE
         }
 
         // 图标着色 + 文字淡入，再按动态权重滑动药丸到目标 tab
