@@ -618,7 +618,11 @@ fi
             val kill = "pkill -9 -x root_payload 2>/dev/null; " +
                 "pkill -9 -f '[r]oot_payload --serve' 2>/dev/null; sleep 0.8"
             val killQuoted = kill.replace("'", "'\\''")
-            val killR = runCatching { exec("su -c '$killQuoted'", 8_000) }.getOrNull()
+            var killR = runCatching { exec("su -c '$killQuoted'", 8_000) }.getOrNull()
+            if (killR == null || killR.exitCode == 126 || killR.exitCode == 127) {
+                val local = runCatching { execLocalRoot(kill, 8_000) }.getOrNull()
+                if (local != null) killR = local
+            }
             if (killR != null && killR.exitCode == 137) {
                 logSink?.invoke("HAN_SU_REBUILD_KILL_SELF_KILLED")
                 return false
