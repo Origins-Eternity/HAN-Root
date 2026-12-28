@@ -1067,6 +1067,11 @@ done
      * 注入，触发内核 panic（AP_S_PANIC）。ZN 注入只能由软重启/开机流程重建，
      * 不能在 live 系统里强推。这里改成只读判定，由调用方引导用户软重启。
      */
+    /** 查询 ZygiskNext 当前是否已注入 zygote（功能页状态显示用） */
+    fun zygiskInjected(): Boolean = runCatching {
+        isZygiskInjected(suLocal("/data/adb/ksu/bin/znctl status 2>&1"))
+    }.getOrDefault(false)
+
     private fun ensureZygiskDaemon(): Boolean {
         val znctl = "/data/adb/ksu/bin/znctl"
         val znText = suLocal("$znctl status 2>&1")

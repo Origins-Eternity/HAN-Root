@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var failReason: String? = null
     @Volatile private var rootDone = false
     @Volatile private var lsposedActive = false
+    @Volatile private var zygiskReady = false
 
     // 主页设备信息
     private lateinit var rowShizuku: View
@@ -106,6 +107,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLoadTwt: Button
     private lateinit var btnRefreshTwt: Button
     private lateinit var valLspStatus: TextView
+    private lateinit var valZygiskStatus: TextView
     private var twtBusy = false
 
     // 设置页（行式，点击弹窗）
@@ -259,6 +261,7 @@ class MainActivity : AppCompatActivity() {
         btnLoadTwt = findViewById(R.id.btnLoadTwt)
         btnRefreshTwt = findViewById(R.id.btnRefreshTwt)
         valLspStatus = findViewById(R.id.valLspStatus)
+        valZygiskStatus = findViewById(R.id.valZygiskStatus)
 
         rowTheme = findViewById(R.id.rowTheme)
         rowLanguage = findViewById(R.id.rowLanguage)
@@ -319,7 +322,10 @@ class MainActivity : AppCompatActivity() {
             showRiskDialog { checkAndStartFlow() }
         }
         btnFixLsposed.setOnClickListener {
-            if (busy || !rootDone || !requireRootManager()) return@setOnClickListener
+            if (busy) return@setOnClickListener
+            if (!rootDone) { toast(getString(R.string.lsposed_need_root)); return@setOnClickListener }
+            if (!requireRootManager()) return@setOnClickListener
+            if (!lsposedActive) { toast(getString(R.string.lsposed_not_ready)); return@setOnClickListener }
             // 【2026-12-27】修复 LSP 全程内置 han_su（14444 ksu 域）优先，不再用 WiFi 弹窗拦在入口：
             // 14444 的 ueventd/shell 域下 `settings get global wifi_on` 会失败并误判 WiFi 未开。
             // 真正的软重启风险提示只在电源菜单手动软重启时保留。
@@ -1074,6 +1080,7 @@ class MainActivity : AppCompatActivity() {
                 // 无法探测时先清掉旧状态，避免软重启后误显示“LSPosed 已就绪”
                 lsposedActive = false
             }
+            zygiskReady = if (rootReady) RootEngine.zygiskInjected() else false
             shizukuReady = apiReady
             runOnUiThread {
                 if (rootDone) {
@@ -2065,36 +2072,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** LSPosed 按钮状态：就绪 > 未 Root > 可修复（Root 后不再要求 Shizuku） */
+    /** 功能页 LSPosed 卡片状态；按钮始终可用，未加载时点击以 Toast 提示 */
     private fun applyLsposedButtonState() {
-        when {
-            lsposedActive -> {
-                valLspStatus.text = getString(R.string.lsposed_ready)
-                btnFixLsposed.apply {
-                    isEnabled = false
-                    text = getString(R.string.lsposed_ready)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
-                }
-            }
-            !rootDone -> {
-                valLspStatus.text = getString(R.string.lsposed_need_root)
-                btnFixLsposed.apply {
-                    isEnabled = false
-                    text = getString(R.string.lsposed_need_root)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
-                }
-            }
-            else -> {
-                // 与主 Root 按钮正常态完全一致：蓝色实心 + primary_text
-                valLspStatus.text = getString(R.string.lsposed_not_ready)
-                btnFixLsposed.apply {
-                    isEnabled = true
-                    text = getString(R.string.btn_fix_lsposed)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
-                }
-            }
+        valLspStatus.text = when {
+            lsposedActive -> getString(R.string.lsposed_ready)
+            !rootDone -> getString(R.string.lsposed_need_root)
+            else -> getString(R.string.lsposed_not_ready)
+        }
+        valZygiskStatus.text = if (zygiskReady) {
+            getString(R.string.feature_zygisk_loaded)
+        } else {
+            getString(R.string.lsposed_not_ready)
+        }
+        btnFixLsposed.apply {
+            isEnabled = true
+            text = getString(R.string.btn_fix_lsp)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
         }
     }
 

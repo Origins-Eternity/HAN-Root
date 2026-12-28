@@ -59,7 +59,7 @@
 
 1. 打开 KernelSU / SukiSU Nova 管理器，在模块或设置里**关闭或卸载内置 Zygisk（NyaZygisk）**。它和独立 Zygisksu 同时开启时，手机可能会完整重启并丢失 Root。
 2. 确认独立 Zygisksu / ZygiskNext 已启用，LSPosed（Zygisk 版）模块也已启用。刚改过的话，先用管理器里的软重启让设置生效。
-3. 在首页点「修复 LSPosed」。修复全程内置 `han_su` 优先，不需要先给 HAN Root 授权或开着 Shizuku；期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
+3. 在「功能」页点「修复 LSP」（卡片显示 LSPosed 与 Zygisk 状态）。修复全程内置 `han_su` 优先，不需要先给 HAN Root 授权或开着 Shizuku；期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
 4. 恢复后回到 App，按钮显示「LSPOSED 已就绪」且不能点击，说明已经成功；也可以打开 LSPosed 管理器确认模块列表正常。
 
 如果提示「需要先软重启」，按提示软重启一次再回来点修复；如果提示 `SHIZUKU_DOWN`（内置 su 守护未就绪），先跑一次一键 Root 或重启 Shizuku 服务后重试；仍失败的话附日志反馈。
