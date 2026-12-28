@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var rootDone = false
     @Volatile private var lsposedActive = false
     @Volatile private var zygiskReady = false
+    @Volatile private var featureRefreshing = false
 
     // 主页设备信息
     private lateinit var rowShizuku: View
@@ -102,7 +103,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var valTwtKernel: TextView
     private lateinit var valTwtCompat: TextView
     private lateinit var valTwtStatus: TextView
-    private lateinit var tvTwtResult: TextView
     private lateinit var btnLoadTwt: Button
     private lateinit var valLspStatus: TextView
     private lateinit var valZygiskStatus: TextView
@@ -175,6 +175,16 @@ class MainActivity : AppCompatActivity() {
                     tvTips.text = tips[tipIndex]
                     tvTips.animate().alpha(1f).setDuration(320).start()
                 }.start()
+            }
+            tipHandler.postDelayed(this, 5000)
+        }
+    }
+
+    /** 功能页停留期间每 5 秒重算 LSPosed / Zygisk 状态，避免一直停在「未加载」 */
+    private val featureStatusRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && currentPage == 2 && !busy) {
+                refreshFeatureStatus()
             }
             tipHandler.postDelayed(this, 5000)
         }
@@ -254,7 +264,6 @@ class MainActivity : AppCompatActivity() {
         valTwtKernel = findViewById(R.id.valTwtKernel)
         valTwtCompat = findViewById(R.id.valTwtCompat)
         valTwtStatus = findViewById(R.id.valTwtStatus)
-        tvTwtResult = findViewById(R.id.tvTwtResult)
         btnLoadTwt = findViewById(R.id.btnLoadTwt)
         valLspStatus = findViewById(R.id.valLspStatus)
         valZygiskStatus = findViewById(R.id.valZygiskStatus)
@@ -447,6 +456,7 @@ class MainActivity : AppCompatActivity() {
         refresh()
         tvTips.text = tips[0]
         tipHandler.postDelayed(tipRunnable, 5000)
+        tipHandler.postDelayed(featureStatusRunnable, 5000)
         startUptimeTicker()
         // 启动时自动检查更新（受开关控制，静默：仅发现新版本才弹卡片）
         if (prefs.getBoolean("auto_update", true)) checkForUpdate(silent = true)
@@ -1046,6 +1056,14 @@ class MainActivity : AppCompatActivity() {
         else appendLog("Cannot launch Shizuku app")
     }
 
+    /** 功能页状态刷新：LSPosed / Zygisk + TwT / VTS（防并发重叠） */
+    private fun refreshFeatureStatus() {
+        if (featureRefreshing) return
+        featureRefreshing = true
+        refresh()
+        refreshTwtStatus()
+    }
+
     /** 读取当前电量百分比；无法读取返回 -1 */
     private fun batteryLevel(): Int {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
@@ -1058,8 +1076,9 @@ class MainActivity : AppCompatActivity() {
         thread {
             val apiReady = RootEngine.shizukuAvailable()
             val rooted = rootDone
-            // Root 后 LSP 修复直接使用 KernelSU 给 HAN Root 的本地 su，不再依赖 Shizuku。
-            val rootReady = rooted && RootEngine.isRootedViaSu()
+            // LSP 探测走 execSu（han_su → Shizuku su → 本地 su），不必强依赖 App 本地 su；
+            // 否则只有 14444 han_su 可用时会一直误报「未加载」。
+            val rootReady = rooted || RootEngine.isRootedViaSu() || RootEngine.isKernelRootLoaded()
             val info = RootEngine.deviceInfo()
             // LSPosed 状态必须实时检测：软重启 boot_id 不变，但 LSP 可能已经掉线，
             // 不能用 lsp_done 缓存直接判定“已就绪”，否则修复按钮会永久禁用。
@@ -1108,6 +1127,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 valCompat.text = "${info.kernelShort}（${getString(chainRes)}）"
                 valUptime.text = formatUptime(currentUptimeSec())
+                featureRefreshing = false
             }
         }
     }
@@ -1125,7 +1145,7 @@ class MainActivity : AppCompatActivity() {
         if (index == currentPage && pageStatus.visibility == View.VISIBLE) return
         currentPage = index
         prefs.edit().putInt("page", index).apply()
-        if (index == 2) refreshTwtStatus()
+        if (index == 2) refreshFeatureStatus()
 
         // 页面淡入
         val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
@@ -1852,7 +1872,26 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** 刷新 TwT 驱动页状态（内核 / 适配 / 加载 / kallsyms 地址） */
+    /** TwT/VTS 按钮：已加载时置灰禁用，未加载时正常可点 */
+    private fun applyTwtButtonState(loaded: Boolean, busy: Boolean) {
+        btnLoadTwt.apply {
+            isEnabled = !busy && !loaded
+            text = getString(when {
+                busy -> R.string.twt_btn_loading
+                loaded -> R.string.twt_loaded
+                else -> R.string.twt_btn_load
+            })
+            if (busy || loaded) {
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
+            } else {
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+            }
+        }
+    }
+
+    /** 刷新 TwT / VTS 状态（内核 / 适配 / 加载） */
     private fun refreshTwtStatus() {
         thread {
             val st = RootEngine.twtStatus()
@@ -1861,8 +1900,7 @@ class MainActivity : AppCompatActivity() {
                 valTwtKernel.text = st.kernel.ifEmpty { getString(R.string.dash) }
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
                 valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
-                btnLoadTwt.isEnabled = !twtBusy && !st.loaded
-                btnLoadTwt.text = getString(if (twtBusy) R.string.twt_btn_loading else R.string.twt_btn_load)
+                applyTwtButtonState(st.loaded, twtBusy)
             }
         }
     }
@@ -1887,9 +1925,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun performLoadTwt() {
         twtBusy = true
-        btnLoadTwt.isEnabled = false
-        btnLoadTwt.text = getString(R.string.twt_btn_loading)
-        tvTwtResult.text = ""
+        applyTwtButtonState(false, true)
         appendLog("[Touch] 开始加载触控方案（VTS 镜像 + TwT 驱动）")
         thread {
             val res = RootEngine.loadTwtDriver(this)
@@ -1899,13 +1935,12 @@ class MainActivity : AppCompatActivity() {
                 val ok = res.isSuccess && st.loaded
                 val detail = res.getOrNull() ?: res.exceptionOrNull()?.message.orEmpty()
                 val summary = getString(if (ok) R.string.twt_ok else R.string.twt_fail)
-                tvTwtResult.text = (summary + "\n" + detail).trim()
-                btnLoadTwt.isEnabled = !st.loaded
-                btnLoadTwt.text = getString(R.string.twt_btn_load)
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
                 valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
+                applyTwtButtonState(st.loaded, false)
                 toast(summary)
-                appendLog("[Touch] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(400)}")
+                // 详细结果只写日志页，不在功能页展示大段输出
+                appendLog("[Touch] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(800)}")
             }
         }
     }
