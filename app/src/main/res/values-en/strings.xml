@@ -215,6 +215,8 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="feature_zygisk_status">Zygisk status</string>
     <string name="lsposed_not_ready">Not loaded</string>
     <string name="feature_zygisk_loaded">Loaded</string>
+    <string name="need_soft_reboot">Needs soft reboot</string>
+    <string name="ready">Ready</string>
     <string name="btn_fix_lsp">Fix LSPosed</string>
     <string name="twt_title">TwT Driver</string>
     <string name="twt_label_kernel">Kernel</string>

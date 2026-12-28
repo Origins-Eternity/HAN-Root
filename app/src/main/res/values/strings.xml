@@ -222,6 +222,8 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="feature_zygisk_status">Zygisk 状态</string>
     <string name="lsposed_not_ready">未加载</string>
     <string name="feature_zygisk_loaded">已加载</string>
+    <string name="need_soft_reboot">需要软重启</string>
+    <string name="ready">已就绪</string>
     <string name="btn_fix_lsp">修复 LSPosed</string>
     <string name="twt_title">TwT 驱动</string>
     <string name="twt_label_kernel">内核版本</string>

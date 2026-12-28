@@ -645,7 +645,8 @@ fi
     private fun execSu(
         cmd: String,
         timeoutMs: Int = 8_000,
-        accept: (ExecResult) -> Boolean = { !execDenied(it) }
+        accept: (ExecResult) -> Boolean = { !execDenied(it) },
+        log: Boolean = true
     ): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
         val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
@@ -659,9 +660,9 @@ fi
         for (channel in channels) {
             val r = runCatching {
                 when (channel) {
-                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 12_000))
-                    1 -> exec("su -c '$quoted'", timeoutMs)
-                    else -> execLocalRoot(cmd, timeoutMs)
+                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 12_000), log = log)
+                    1 -> exec("su -c '$quoted'", timeoutMs, log = log)
+                    else -> execLocalRoot(cmd, timeoutMs, log = log)
                 }
             }.getOrElse {
                 if (channel == 0) {
@@ -692,6 +693,30 @@ fi
     /** 最近一次 lspctl status 探测输出，供日志页排查「未加载」原因 */
     @Volatile var lastLspStatus: String = ""
 
+    data class FeatureVersions(val zygisk: String = "", val lsposed: String = "")
+
+    /** 读取 Zygisk Next / LSPosed 已安装模块版本（兼容 modules_update 暂存区）。
+     *  功能页高频轮询调用，execSu(log=false) 不写命令日志避免刷屏。 */
+    fun featureVersions(): FeatureVersions = runCatching {
+        val cmd = """
+            for id in zygisksu zygisk_lsposed; do
+              for base in /data/adb/modules /data/adb/modules_update; do
+                p="${'$'}base/${'$'}id/module.prop"
+                if [ -f "${'$'}p" ]; then
+                  v=${'$'}(grep -m1 '^version=' "${'$'}p" | cut -d= -f2- | tr -d '\r')
+                  echo "${'$'}id=${'$'}v"
+                  break
+                fi
+              done
+            done
+        """.trimIndent()
+        val r = execSu(cmd, timeoutMs = 8_000, log = false)
+        val out = r.stdout + r.stderr
+        fun parse(id: String): String =
+            Regex("""(?m)^$id=(.+)$""").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+        FeatureVersions(parse("zygisksu"), parse("zygisk_lsposed"))
+    }.getOrDefault(FeatureVersions())
+
     /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入）。
      *  必须以 lspctl 的 `System server: connected` 为准：socket 的 ueventd context 跑不了
      *  lspctl（报 "Android runtime environment is unavailable; use su instead of tsu"），
@@ -705,12 +730,12 @@ fi
             [ -z "${'$'}LSPCTL" ] && LSPCTL="lspctl"
             "${'$'}LSPCTL" status 2>&1
         """.trimIndent()
-        val r = execSu(cmd, timeoutMs = 8_000) { out ->
+        val r = execSu(cmd, timeoutMs = 8_000, accept = { out ->
             val s = out.stdout
             s.contains("System server: connected", ignoreCase = true) ||
                 s.contains("LSPosed", ignoreCase = true) ||
                 s.contains("cannot connect", ignoreCase = true)
-        }
+        })
         val text = (r.stdout + r.stderr).trim()
         lastLspStatus = text.take(300)
         text.contains("System server: connected", ignoreCase = true)
@@ -1197,7 +1222,7 @@ done
     /** App 直接调用 su（KernelSU 已授权时可用）。
      *  【坑】App 进程 PATH 里通常没有 su，直接 ProcessBuilder("su") 会报
      *  "Cannot run program su: error=2"。这里按绝对路径逐个兜底。 */
-    private fun execLocalRoot(cmd: String, timeoutMs: Int): ExecResult {
+    private fun execLocalRoot(cmd: String, timeoutMs: Int, log: Boolean = true): ExecResult {
         val candidates = listOf(
             // /system/bin/su 是 su_compat 唯一识别的 SU_PATH，放首位；
             // /data/adb/ksu/bin/su 实际是指向 ksud 的符号链接，App 无权执行且不被 su_compat 拦截。
@@ -1238,7 +1263,7 @@ done
             }
             reader.join(1000)
             val result = ExecResult(p.exitValue(), out.toString(), "")
-            logExec(cmd, result, "su:local:$su")
+            if (log) logExec(cmd, result, "su:local:$su")
             // 【坑】/data/adb/ksu/bin/su 对 App 常不可读，会先返回 Permission denied；
             // 旧逻辑在这里直接 return，根本不会试 /system/bin/su，导致已授权仍判无 Root。
             if (!execDenied(result)) return result

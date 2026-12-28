@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var rootDone = false
     @Volatile private var lsposedActive = false
     @Volatile private var zygiskReady = false
+    @Volatile private var featureVersions = RootEngine.FeatureVersions()
     @Volatile private var featureRefreshing = false
 
     // 主页设备信息
@@ -1106,6 +1107,7 @@ class MainActivity : AppCompatActivity() {
                 if (lsposedActive) appendLog("[LSP] 状态刷新：Root 通道不可用，清除已就绪缓存")
                 lsposedActive = false
             }
+            featureVersions = if (rootReady) RootEngine.featureVersions() else RootEngine.FeatureVersions()
             zygiskReady = if (rootReady) RootEngine.zygiskInjected() else false
             shizukuReady = apiReady
             runOnUiThread {
@@ -1543,6 +1545,8 @@ class MainActivity : AppCompatActivity() {
                         bootId == failedBoot
                 prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
                 lsposedActive = false
+                zygiskReady = false
+                featureVersions = RootEngine.FeatureVersions()
                 runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
             }
         }
@@ -2111,17 +2115,22 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** 功能页 LSPosed 卡片状态；已就绪 / 未 Root 时按钮置灰，未加载时可点「修复 LSPosed」 */
+    /** 功能页 LSPosed 卡片状态；显示模块版本+加载状态，已就绪 / 未 Root 时按钮置灰 */
     private fun applyLsposedButtonState() {
+        val zv = featureVersions.zygisk
+        val lv = featureVersions.lsposed
         valLspStatus.text = when {
-            lsposedActive -> getString(R.string.lsposed_ready)
             !rootDone -> getString(R.string.lsposed_need_root)
-            else -> getString(R.string.lsposed_not_ready)
+            lsposedActive -> if (lv.isEmpty()) getString(R.string.ready)
+                else "$lv（${getString(R.string.ready)}）"
+            lv.isEmpty() -> getString(R.string.lsposed_not_ready)
+            // Zygisk 未注入时模块已装但未生效，需要软重启；否则是可点「修复」的未加载态
+            else -> "$lv（${getString(if (zygiskReady) R.string.lsposed_not_ready else R.string.need_soft_reboot)}）"
         }
-        valZygiskStatus.text = if (zygiskReady) {
-            getString(R.string.feature_zygisk_loaded)
-        } else {
-            getString(R.string.lsposed_not_ready)
+        valZygiskStatus.text = when {
+            !rootDone -> getString(R.string.lsposed_need_root)
+            zv.isEmpty() -> getString(R.string.lsposed_not_ready)
+            else -> "$zv（${getString(if (zygiskReady) R.string.feature_zygisk_loaded else R.string.need_soft_reboot)}）"
         }
         val canFix = rootDone && !lsposedActive
         btnFixLsposed.apply {
