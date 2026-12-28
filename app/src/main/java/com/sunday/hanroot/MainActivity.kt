@@ -2123,9 +2123,9 @@ class MainActivity : AppCompatActivity() {
             !rootDone -> getString(R.string.lsposed_need_root)
             lsposedActive -> if (lv.isEmpty()) getString(R.string.ready)
                 else "$lv（${getString(R.string.ready)}）"
-            lv.isEmpty() -> getString(R.string.lsposed_not_ready)
-            // Zygisk 未注入时模块已装但未生效，需要软重启；否则是可点「修复」的未加载态
-            else -> "$lv（${getString(if (zygiskReady) R.string.lsposed_not_ready else R.string.need_soft_reboot)}）"
+            // 仅软重启不能修复 LSP，未就绪统一提示「需要修复」
+            lv.isEmpty() -> getString(R.string.need_fix)
+            else -> "$lv（${getString(R.string.need_fix)}）"
         }
         valZygiskStatus.text = when {
             !rootDone -> getString(R.string.lsposed_need_root)

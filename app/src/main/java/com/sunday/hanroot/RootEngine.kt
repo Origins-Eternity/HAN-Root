@@ -712,8 +712,13 @@ fi
         """.trimIndent()
         val r = execSu(cmd, timeoutMs = 8_000, log = false)
         val out = r.stdout + r.stderr
-        fun parse(id: String): String =
-            Regex("""(?m)^$id=(.+)$""").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+        // 只保留 v + 数字版本段，如 1.5.3-880-22a1bf5-release → v1.5.3、1.9.2 (7345) → v1.9.2
+        fun parse(id: String): String {
+            val raw = Regex("""(?m)^$id=(.+)$""").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+            if (raw.isEmpty()) return ""
+            val num = Regex("""^v?(\d+(?:\.\d+)+)""").find(raw)?.groupValues?.get(1)
+            return num?.let { "v$it" } ?: raw
+        }
         FeatureVersions(parse("zygisksu"), parse("zygisk_lsposed"))
     }.getOrDefault(FeatureVersions())
 
