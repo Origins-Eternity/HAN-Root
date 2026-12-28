@@ -36,6 +36,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
 import kotlin.jvm.Volatile
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,6 +44,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageRun: View
     private lateinit var pageFeature: View
     private lateinit var pageSettings: View
+    private lateinit var pageStrip: View
+    private var pageWidthPx = 0
+    private var pageAnimator: ValueAnimator? = null
 
     // 底部胶囊导航
     private lateinit var navContainer: View
@@ -242,6 +246,8 @@ class MainActivity : AppCompatActivity() {
         navRun = findViewById(R.id.navRun)
         navFeature = findViewById(R.id.navFeature)
         navSettings = findViewById(R.id.navSettings)
+        pageStrip = findViewById(R.id.pageStrip)
+        setupPageStrip()
         iconStatus = findViewById(R.id.iconStatus)
         iconRun = findViewById(R.id.iconRun)
         iconFeature = findViewById(R.id.iconFeature)
@@ -1155,68 +1161,71 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 只切页面内容（供 onCreate 恢复用，无动画） */
-    private fun showPagesOnly(index: Int) {
-        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
-        for (i in pages.indices) {
-            pages[i].apply {
-                visibility = if (i == index) View.VISIBLE else View.GONE
-                translationX = 0f
-                alpha = 1f
-            }
+    private fun pageContainerWidth(): Int {
+        val w = findViewById<View>(R.id.pageContainer).width
+        return if (w > 0) w else {
+            val pad = (18f * resources.displayMetrics.density).toInt() * 2
+            (resources.displayMetrics.widthPixels - pad).coerceAtLeast(1)
         }
     }
 
-    /** 切换页面 + 常见平移切换：旧页向反方向滑出、新页从对应方向整屏滑入，同时药丸滑动 */
-    private fun switchPage(index: Int) {
-        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
-        if (index == currentPage && pages[index].visibility == View.VISIBLE) return
-        val prev = currentPage
-        currentPage = index
-        prefs.edit().putInt("page", index).apply()
-        if (index == 2) refreshFeatureStatus()
-
-        // 先取消未结束的动画，避免快速连点导致页面错位
-        val dir = if (index >= prev) 1f else -1f
-        val slidePx = (findViewById<View>(R.id.pageContainer).width
-            .takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
-        for (i in pages.indices) {
-            val v = pages[i]
-            v.animate().cancel()
-            v.translationX = 0f
-            v.alpha = 1f
-            if (i != prev && i != index) v.visibility = View.GONE
-        }
-        val out = pages[prev]
-        val incoming = pages[index]
-        if (out != incoming) {
-            out.animate()
-                .translationX(-dir * slidePx)
-                .setDuration(260)
-                .setInterpolator(DecelerateInterpolator(1.1f))
-                .withEndAction {
-                    out.visibility = View.GONE
-                    out.translationX = 0f
-                    out.alpha = 1f
-                }
-                .start()
-            incoming.apply {
-                visibility = View.VISIBLE
-                translationX = dir * slidePx
+    /** 4 个页面横向排成一条 ViewPager 式 strip，每页宽=容器宽，外层 FrameLayout 裁切 */
+    private fun setupPageStrip() {
+        val container = findViewById<View>(R.id.pageContainer)
+        container.post {
+            val w = pageContainerWidth()
+            pageWidthPx = w
+            for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) {
+                p.layoutParams.width = w
+                p.requestLayout()
             }
-            incoming.animate()
-                .translationX(0f)
-                .setDuration(260)
-                .setInterpolator(DecelerateInterpolator(1.1f))
-                .withEndAction { incoming.translationX = 0f }
-                .start()
-        } else {
-            incoming.visibility = View.VISIBLE
+            pageStrip.translationX = -currentPage * w.toFloat()
+            pageStrip.requestLayout()
+        }
+    }
+
+    /** 只恢复上次页面（供 onCreate 用，无动画） */
+    private fun showPagesOnly(index: Int) {
+        currentPage = index.coerceIn(0, 3)
+        for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) p.visibility = View.VISIBLE
+        val w = pageContainerWidth()
+        pageWidthPx = w
+        pageStrip.translationX = -currentPage * w.toFloat()
+        setupPageStrip()
+    }
+
+    /** ViewPager 式连续平移：第 1→4 页中间第 2、3 页会依次滑过，按跨页数量调整时长 */
+    private fun switchPage(index: Int) {
+        val target = index.coerceIn(0, 3)
+        if (target == currentPage && (pageAnimator == null || !pageAnimator!!.isRunning)) return
+        val prev = currentPage
+        currentPage = target
+        prefs.edit().putInt("page", target).apply()
+        if (target == 2) refreshFeatureStatus()
+
+        val w = if (pageWidthPx > 0) pageWidthPx else pageContainerWidth()
+        pageWidthPx = w
+        for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) {
+            if (p.layoutParams.width != w) {
+                p.layoutParams.width = w
+                p.requestLayout()
+            }
+        }
+        pageAnimator?.cancel()
+        val from = pageStrip.translationX
+        val to = -target * w.toFloat()
+        val steps = abs(target - prev).coerceAtLeast(1)
+        val duration = (220 + (steps - 1) * 110).coerceAtMost(560).toLong()
+        pageAnimator = ValueAnimator.ofFloat(from, to).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator(1.2f)
+            addUpdateListener { pageStrip.translationX = it.animatedValue as Float }
+            start()
         }
 
         // 图标着色 + 文字淡入，再按动态权重滑动药丸到目标 tab
-        applyNavState(index, animate = true)
-        moveIndicator(index, animate = true)
+        applyNavState(target, animate = true)
+        moveIndicator(target, animate = true)
         findViewById<ScrollView>(R.id.rootScroll).scrollTo(0, 0)
     }
 

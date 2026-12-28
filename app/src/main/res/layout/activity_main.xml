@@ -22,12 +22,18 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <!-- 四个 Tab 页面叠放在同一容器，支持旧页滑出 + 新页滑入的平移切换 -->
+            <!-- ViewPager 式横向页面条：连续平移经过中间页（1→4 会依次滑过 2、3） -->
             <FrameLayout
                 android:id="@+id/pageContainer"
                 android:clipChildren="true"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:id="@+id/pageStrip"
+                    android:orientation="horizontal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content">
 
             <!-- ============ 页面1：状态 ============ -->
             <LinearLayout
@@ -238,7 +244,6 @@
             <LinearLayout
                 android:id="@+id/pageRun"
                 android:orientation="vertical"
-                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -330,7 +335,6 @@
             <LinearLayout
                 android:id="@+id/pageFeature"
                 android:orientation="vertical"
-                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -452,7 +456,6 @@
             <LinearLayout
                 android:id="@+id/pageSettings"
                 android:orientation="vertical"
-                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -614,6 +617,7 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+                </LinearLayout>
             </FrameLayout>
         </LinearLayout>
     </ScrollView>
