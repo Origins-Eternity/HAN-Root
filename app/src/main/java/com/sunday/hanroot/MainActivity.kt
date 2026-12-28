@@ -36,7 +36,6 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
 import kotlin.jvm.Volatile
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -1201,11 +1200,10 @@ class MainActivity : AppCompatActivity() {
         setupPageStrip()
     }
 
-    /** ViewPager 式连续平移：第 1→4 页中间第 2、3 页会依次滑过，按跨页数量调整时长 */
+    /** ViewPager 式连续平移：第 1→4 页中间第 2、3 页会依次滑过，用 KSU 弹簧曲线 */
     private fun switchPage(index: Int) {
         val target = index.coerceIn(0, 3)
         if (target == currentPage && (pageAnimator == null || !pageAnimator!!.isRunning)) return
-        val prev = currentPage
         currentPage = target
         prefs.edit().putInt("page", target).apply()
         if (target == 2) refreshFeatureStatus()
@@ -1227,12 +1225,13 @@ class MainActivity : AppCompatActivity() {
         pageAnimator?.cancel()
         val from = container.scrollX.toFloat()
         val to = (target * w).toFloat()
-        val steps = abs(target - prev).coerceAtLeast(1)
-        val duration = (220 + (steps - 1) * 110).coerceAtMost(560).toLong()
-        pageAnimator = ValueAnimator.ofFloat(from, to).apply {
-            this.duration = duration
-            interpolator = DecelerateInterpolator(1.2f)
-            addUpdateListener { container.scrollTo((it.animatedValue as Float).toInt(), 0) }
+        pageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = KSU_SPRING_DURATION_MS
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val p = ksuSpringProgress(it.animatedFraction * KSU_SPRING_DURATION_MS / 1000f)
+                container.scrollTo((from + (to - from) * p).toInt(), 0)
+            }
             start()
         }
 
@@ -1307,10 +1306,10 @@ class MainActivity : AppCompatActivity() {
 
         if (animate) {
             navLayoutAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 320
-                interpolator = DecelerateInterpolator(1.2f)
+                duration = KSU_SPRING_DURATION_MS
+                interpolator = android.view.animation.LinearInterpolator()
                 addUpdateListener {
-                    val p = it.animatedValue as Float
+                    val p = ksuSpringProgress(it.animatedFraction * KSU_SPRING_DURATION_MS / 1000f)
                     apply(FloatArray(tabs.size) { i -> start[i] + (target[i] - start[i]) * p })
                 }
                 start()
@@ -2567,6 +2566,27 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(intent, getString(R.string.btn_share)))
         } catch (e: Exception) {
             appendLog(getString(R.string.log_share_fail))
+        }
+    }
+
+    companion object {
+        // KernelSU / Miuix PagerNavigationSpringSpec：
+        // stiffness = 322.2f, dampingRatio = 32.31f / (2 * sqrt(322.2f)) ≈ 0.8998, visibilityThreshold = 0.5f
+        private const val KSU_SPRING_STIFFNESS = 322.2f
+        private const val KSU_SPRING_DAMPING = 32.31f
+        const val KSU_SPRING_DURATION_MS = 480L
+
+        /** 弹簧阶跃响应（初速 0），与 Compose spring(322.2, 0.8998) 一致 */
+        fun ksuSpringProgress(tSec: Float): Float {
+            val w0 = kotlin.math.sqrt(KSU_SPRING_STIFFNESS)
+            val zeta = KSU_SPRING_DAMPING / (2f * w0)
+            val decay = kotlin.math.exp(-zeta * w0 * tSec)
+            return if (zeta < 1f) {
+                val wd = w0 * kotlin.math.sqrt(1f - zeta * zeta)
+                1f - decay * (kotlin.math.cos(wd * tSec) + (zeta * w0 / wd) * kotlin.math.sin(wd * tSec))
+            } else {
+                1f - decay * (1f + zeta * w0 * tSec)
+            }
         }
     }
 }
