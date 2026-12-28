@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var pageStatus: View
     private lateinit var pageRun: View
+    private lateinit var pageDriver: View
     private lateinit var pageSettings: View
 
     // 底部胶囊导航
@@ -48,12 +49,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navIndicator: View
     private lateinit var navStatus: View
     private lateinit var navRun: View
+    private lateinit var navDriver: View
     private lateinit var navSettings: View
     private lateinit var iconStatus: ImageView
     private lateinit var iconRun: ImageView
+    private lateinit var iconDriver: ImageView
     private lateinit var iconSettings: ImageView
     private lateinit var labelStatus: TextView
     private lateinit var labelRun: TextView
+    private lateinit var labelDriver: TextView
     private lateinit var labelSettings: TextView
     private var currentPage = 0
     private var indicatorX = 0f
@@ -90,6 +94,16 @@ class MainActivity : AppCompatActivity() {
     // 执行页（仅日志）
     private lateinit var tvLog: TextView
     private lateinit var logScroll: ScrollView
+
+    // 驱动页（TwT）
+    private lateinit var valTwtKernel: TextView
+    private lateinit var valTwtCompat: TextView
+    private lateinit var valTwtStatus: TextView
+    private lateinit var valTwtAddr: TextView
+    private lateinit var tvTwtResult: TextView
+    private lateinit var btnLoadTwt: Button
+    private lateinit var btnRefreshTwt: Button
+    private var twtBusy = false
 
     // 设置页（行式，点击弹窗）
     private lateinit var rowTheme: View
@@ -196,18 +210,22 @@ class MainActivity : AppCompatActivity() {
 
         pageStatus = findViewById(R.id.pageStatus)
         pageRun = findViewById(R.id.pageRun)
+        pageDriver = findViewById(R.id.pageDriver)
         pageSettings = findViewById(R.id.pageSettings)
 
         navContainer = findViewById(R.id.navContainer)
         navIndicator = findViewById(R.id.navIndicator)
         navStatus = findViewById(R.id.navStatus)
         navRun = findViewById(R.id.navRun)
+        navDriver = findViewById(R.id.navDriver)
         navSettings = findViewById(R.id.navSettings)
         iconStatus = findViewById(R.id.iconStatus)
         iconRun = findViewById(R.id.iconRun)
+        iconDriver = findViewById(R.id.iconDriver)
         iconSettings = findViewById(R.id.iconSettings)
         labelStatus = findViewById(R.id.labelStatus)
         labelRun = findViewById(R.id.labelRun)
+        labelDriver = findViewById(R.id.labelDriver)
         labelSettings = findViewById(R.id.labelSettings)
 
         tvPercent = findViewById(R.id.tvPercent)
@@ -229,6 +247,14 @@ class MainActivity : AppCompatActivity() {
 
         tvLog = findViewById(R.id.tvLog)
         logScroll = findViewById(R.id.logScroll)
+
+        valTwtKernel = findViewById(R.id.valTwtKernel)
+        valTwtCompat = findViewById(R.id.valTwtCompat)
+        valTwtStatus = findViewById(R.id.valTwtStatus)
+        valTwtAddr = findViewById(R.id.valTwtAddr)
+        tvTwtResult = findViewById(R.id.tvTwtResult)
+        btnLoadTwt = findViewById(R.id.btnLoadTwt)
+        btnRefreshTwt = findViewById(R.id.btnRefreshTwt)
 
         rowTheme = findViewById(R.id.rowTheme)
         rowLanguage = findViewById(R.id.rowLanguage)
@@ -270,7 +296,10 @@ class MainActivity : AppCompatActivity() {
         // 导航点击（带动画）
         navStatus.setOnClickListener { switchPage(0) }
         navRun.setOnClickListener { switchPage(1) }
-        navSettings.setOnClickListener { switchPage(2) }
+        navDriver.setOnClickListener { switchPage(2) }
+        navSettings.setOnClickListener { switchPage(3) }
+        btnLoadTwt.setOnClickListener { confirmLoadTwt() }
+        btnRefreshTwt.setOnClickListener { refreshTwtStatus() }
         // 提权前仍需要 Shizuku 授权；Root 后该行显示为已 Root，不再引导 Shizuku。
         rowShizuku.setOnClickListener {
             if (rootDone || shizukuReady) return@setOnClickListener
@@ -418,13 +447,14 @@ class MainActivity : AppCompatActivity() {
         if (prefs.getBoolean("auto_update", true)) checkForUpdate(silent = true)
 
         // 恢复上次页面（无动画）
-        val savedPage = prefs.getInt("page", 0)
+        val savedPage = prefs.getInt("page", 0).coerceIn(0, 3)
         currentPage = savedPage
         showPagesOnly(savedPage)
         navContainer.post {
             moveIndicator(savedPage, animate = false)
             applyNavState(savedPage, animate = false)
         }
+        refreshTwtStatus()
         // 首次启动弹一次免费/反倒卖声明。是否展示由 native 判断（smali 无可见分支），
         // 标记文件与旧版 prefs 迁移都在 native 内完成；需要展示时才回调这里。
         navContainer.postDelayed({
@@ -1080,7 +1110,8 @@ class MainActivity : AppCompatActivity() {
     private fun showPagesOnly(index: Int) {
         pageStatus.visibility = if (index == 0) View.VISIBLE else View.GONE
         pageRun.visibility = if (index == 1) View.VISIBLE else View.GONE
-        pageSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
+        pageDriver.visibility = if (index == 2) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (index == 3) View.VISIBLE else View.GONE
     }
 
     /** 切换页面 + 导航动画（药丸滑动 + 图标渐变 + 文字淡入 + 页面淡入） */
@@ -1088,9 +1119,10 @@ class MainActivity : AppCompatActivity() {
         if (index == currentPage && pageStatus.visibility == View.VISIBLE) return
         currentPage = index
         prefs.edit().putInt("page", index).apply()
+        if (index == 2) refreshTwtStatus()
 
         // 页面淡入
-        val pages = arrayOf(pageStatus, pageRun, pageSettings)
+        val pages = arrayOf(pageStatus, pageRun, pageDriver, pageSettings)
         for (i in pages.indices) {
             if (i == index) {
                 pages[i].visibility = View.VISIBLE
@@ -1110,8 +1142,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 导航图标着色 + 文字显隐（选中项显示文字，未选中仅图标） */
     private fun applyNavState(index: Int, animate: Boolean) {
-        val icons = arrayOf(iconStatus, iconRun, iconSettings)
-        val labels = arrayOf(labelStatus, labelRun, labelSettings)
+        val icons = arrayOf(iconStatus, iconRun, iconDriver, iconSettings)
+        val labels = arrayOf(labelStatus, labelRun, labelDriver, labelSettings)
         val activeColor = ContextCompat.getColor(this, R.color.nav_active_text)
         val inactiveColor = ContextCompat.getColor(this, R.color.nav_inactive)
         for (i in icons.indices) {
@@ -1135,15 +1167,14 @@ class MainActivity : AppCompatActivity() {
 
     /** indicator 平移到目标 tab：中英文统一宽度，选中时一样饱满 */
     private fun moveIndicator(index: Int, animate: Boolean) {
-        val tabs = arrayOf(navStatus, navRun, navSettings)
+        val tabs = arrayOf(navStatus, navRun, navDriver, navSettings)
         if (index !in tabs.indices) return
         navContainer.post {
             val tab = tabs[index]
             val d = resources.displayMetrics.density
 
-            // 中英文统一药丸宽度 = tab 宽 - 左右各 7dp，保证选中时一样饱满；
-            // 字号已缩到 12sp，英文 Settings 也能完整放进药丸。
-            val targetW = tab.width - (14 * d).toInt()
+            // 中英文统一药丸宽度 = tab 宽 - 左右各 3dp，保证 4 tab 时英文 Settings 也能完整放进
+            val targetW = tab.width - (6 * d).toInt()
             val targetX = tab.left + (tab.width - targetW) / 2f
 
             if (animate) {
@@ -1797,6 +1828,66 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { dialog.dismiss() }
         }
         dialog.show()
+    }
+
+    /** 刷新 TwT 驱动页状态（内核 / 适配 / 加载 / kallsyms 地址） */
+    private fun refreshTwtStatus() {
+        thread {
+            val st = RootEngine.twtStatus()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                valTwtKernel.text = st.kernel.ifEmpty { getString(R.string.dash) }
+                valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
+                valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
+                valTwtAddr.text = st.addr.ifEmpty { getString(R.string.dash) }
+                btnLoadTwt.isEnabled = !twtBusy && !st.loaded
+                btnLoadTwt.text = getString(if (twtBusy) R.string.twt_btn_loading else R.string.twt_btn_load)
+            }
+        }
+    }
+
+    private fun confirmLoadTwt() {
+        if (twtBusy) return
+        thread {
+            val ok = rootDone || RootEngine.isRooted()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!ok) {
+                    toast(getString(R.string.twt_need_root))
+                    return@runOnUiThread
+                }
+                showConfirmDialog(
+                    getString(R.string.twt_confirm_title),
+                    getString(R.string.twt_confirm_message)
+                ) { performLoadTwt() }
+            }
+        }
+    }
+
+    private fun performLoadTwt() {
+        twtBusy = true
+        btnLoadTwt.isEnabled = false
+        btnLoadTwt.text = getString(R.string.twt_btn_loading)
+        tvTwtResult.text = ""
+        appendLog("[TwT] 开始加载内置 twt-5.15.194.ko")
+        thread {
+            val res = RootEngine.loadTwtDriver(this)
+            val st = RootEngine.twtStatus()
+            runOnUiThread {
+                twtBusy = false
+                val ok = res.isSuccess && st.loaded
+                val detail = res.getOrNull() ?: res.exceptionOrNull()?.message.orEmpty()
+                val summary = getString(if (ok) R.string.twt_ok else R.string.twt_fail)
+                tvTwtResult.text = (summary + "\n" + detail).trim()
+                btnLoadTwt.isEnabled = !st.loaded
+                btnLoadTwt.text = getString(R.string.twt_btn_load)
+                valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
+                valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
+                valTwtAddr.text = st.addr.ifEmpty { getString(R.string.dash) }
+                toast(summary)
+                appendLog("[TwT] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(400)}")
+            }
+        }
     }
 
     /** 设置行右侧当前值 + 内嵌选项选中态 */

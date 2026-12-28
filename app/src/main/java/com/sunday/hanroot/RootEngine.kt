@@ -1825,6 +1825,69 @@ done
         state
     }
 
+    /**
+     * TwT 驱动状态（MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7）。
+     * 驱动加载后会自隐藏 /proc/modules、/sys/module 与 /proc/kallsyms，
+     * 但 /sys/kernel/btf/TwT 可见，dmesg 留有 [TwT]: module init success。
+     */
+    data class TwtStatus(val loaded: Boolean, val kernel: String, val addr: String, val compat: Boolean)
+
+    fun twtStatus(): TwtStatus {
+        val kernel = deviceInfo().kernel
+        val compat = kernel.contains("5.15.194-android13-8-gd1cdcc28f0f7")
+        val btf = runCatching { java.io.File("/sys/kernel/btf/TwT").exists() }.getOrDefault(false)
+        // 未 Root 时不要反复尝试 su 通道刷日志；此时仅靠 /sys/kernel/btf/TwT 判断
+        val dmesg = if (isRooted()) runCatching {
+            execSu("dmesg 2>/dev/null | grep -F '[TwT]:' | tail -20", 8_000).stdout
+        }.getOrDefault("") else ""
+        val loaded = btf || dmesg.contains("module init success")
+        val addr = Regex("kallsyms_lookup_name_ptr from module param: (0x[0-9a-fA-F]+)")
+            .find(dmesg)?.groupValues?.get(1) ?: ""
+        return TwtStatus(loaded, kernel, addr, compat)
+    }
+
+    /**
+     * 加载内置 TwT 驱动（单 ko，无外部脚本依赖）。
+     * kallsyms_lookup_name 受 KASLR 影响每次开机都变，必须运行时读 /proc/kallsyms；
+     * sig_enforce 置 0 后通过 module_param kallsyms_addr=0x... 传入 insmod。
+     */
+    fun loadTwtDriver(context: Context): Result<String> = runCatching {
+        val name = "twt-5.15.194.ko"
+        val extDir = context.getExternalFilesDir(null)
+            ?: throw IllegalStateException("外部存储不可用")
+        val src = java.io.File(extDir, name)
+        context.assets.open("bin/$name").use { input ->
+            src.outputStream().use { out -> input.copyTo(out) }
+        }
+        // 优先 Shizuku shell 释放到 /data/local/tmp，未授权时由 root 通道兜底
+        val cp = runCatching {
+            exec("rm -f $DEV/$name; cp '${src.absolutePath}' $DEV/$name && chmod 644 $DEV/$name", 30_000)
+        }.getOrNull()
+        if (cp == null || cp.exitCode != 0) {
+            val rr = execSu("cp '${src.absolutePath}' $DEV/$name && chmod 644 $DEV/$name", 20_000)
+            if (rr.exitCode != 0) {
+                throw IllegalStateException("释放 $name 失败: ${rr.stderr.trim().ifEmpty { rr.stdout.trim() }}")
+            }
+        }
+        val cmd = """
+            echo 0 > /proc/sys/kernel/kptr_restrict 2>/dev/null
+            ADDR=$(grep ' kallsyms_lookup_name${'$'}' /proc/kallsyms | head -n1 | cut -d' ' -f1)
+            if [ -z "${'$'}ADDR" ]; then echo "[-] kallsyms_lookup_name not found"; exit 1; fi
+            if [ -w /sys/module/module/parameters/sig_enforce ]; then
+                echo 0 > /sys/module/module/parameters/sig_enforce 2>/dev/null
+            fi
+            insmod $DEV/$name "kallsyms_addr=0x${'$'}ADDR"
+            rc=${'$'}?
+            echo "[+] insmod rc=${'$'}rc addr=0x${'$'}ADDR"
+            dmesg 2>/dev/null | grep -F '[TwT]:' | tail -12
+            exit ${'$'}rc
+        """.trimIndent()
+        val r = execSu(cmd, 30_000)
+        val out = (r.stdout + "\n" + r.stderr).trim()
+        if (r.exitCode != 0) throw IllegalStateException(out.ifEmpty { "insmod 返回 ${r.exitCode}" })
+        out
+    }
+
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */
     fun dumpKallsyms(): Result<String> = runCatching {
         val rc = rootExec("echo 0 > /proc/sys/kernel/kptr_restrict; cat /proc/kallsyms > $KS; chmod 666 $KS")
