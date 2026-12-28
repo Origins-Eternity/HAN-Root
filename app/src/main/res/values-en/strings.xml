@@ -210,7 +210,10 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="free_notice_ok">Got it</string>
     <string name="free_notice_no_more">Don\'t show again</string>
 
-    <!-- Features: TwT driver -->
+    <!-- Features -->
+    <string name="feature_lsp_card">LSPosed</string>
+    <string name="feature_lsp_status">Status</string>
+    <string name="lsposed_not_ready">Not ready</string>
     <string name="twt_title">TwT Driver</string>
     <string name="twt_label_kernel">Kernel</string>
     <string name="twt_label_compat">Compatibility</string>

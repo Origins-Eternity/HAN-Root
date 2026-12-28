@@ -105,6 +105,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTwtResult: TextView
     private lateinit var btnLoadTwt: Button
     private lateinit var btnRefreshTwt: Button
+    private lateinit var valLspStatus: TextView
     private var twtBusy = false
 
     // 设置页（行式，点击弹窗）
@@ -257,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         tvTwtResult = findViewById(R.id.tvTwtResult)
         btnLoadTwt = findViewById(R.id.btnLoadTwt)
         btnRefreshTwt = findViewById(R.id.btnRefreshTwt)
+        valLspStatus = findViewById(R.id.valLspStatus)
 
         rowTheme = findViewById(R.id.rowTheme)
         rowLanguage = findViewById(R.id.rowLanguage)
@@ -2066,6 +2068,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyLsposedButtonState() {
         when {
             lsposedActive -> {
+                valLspStatus.text = getString(R.string.lsposed_ready)
                 btnFixLsposed.apply {
                     isEnabled = false
                     text = getString(R.string.lsposed_ready)
@@ -2074,6 +2077,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             !rootDone -> {
+                valLspStatus.text = getString(R.string.lsposed_need_root)
                 btnFixLsposed.apply {
                     isEnabled = false
                     text = getString(R.string.lsposed_need_root)
@@ -2083,6 +2087,7 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {
                 // 与主 Root 按钮正常态完全一致：蓝色实心 + primary_text
+                valLspStatus.text = getString(R.string.lsposed_not_ready)
                 btnFixLsposed.apply {
                     isEnabled = true
                     text = getString(R.string.btn_fix_lsposed)

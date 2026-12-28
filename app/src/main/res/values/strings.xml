@@ -217,7 +217,10 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="free_notice_ok">知道了</string>
     <string name="free_notice_no_more">不再提示</string>
 
-    <!-- 功能页：TwT 驱动 -->
+    <!-- 功能页 -->
+    <string name="feature_lsp_card">LSPosed</string>
+    <string name="feature_lsp_status">状态</string>
+    <string name="lsposed_not_ready">未就绪</string>
     <string name="twt_title">TwT 驱动</string>
     <string name="twt_label_kernel">内核版本</string>
     <string name="twt_label_compat">适配状态</string>
