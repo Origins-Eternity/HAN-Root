@@ -640,7 +640,13 @@ fi
         return rebuild(false)
     }
 
-    private fun execSu(cmd: String, timeoutMs: Int = 8_000): ExecResult {
+    /** accept 用于需要特定输出的探测（如 lspctl status）：默认取第一条未被拒绝的通道结果；
+     *  传入自定义判定后会继续遍历其他 su 通道，避免 u:r:ueventd:s0 的 14444 守护误判 LSP 未加载。 */
+    private fun execSu(
+        cmd: String,
+        timeoutMs: Int = 8_000,
+        accept: (ExecResult) -> Boolean = { !execDenied(it) }
+    ): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
         val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
         val channels = mutableListOf<Int>()
@@ -649,6 +655,7 @@ fi
         if (!shizukuOk) channels.remove(1)
         if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
         var first: ExecResult? = null
+        var fallback: ExecResult? = null
         for (channel in channels) {
             val r = runCatching {
                 when (channel) {
@@ -664,7 +671,8 @@ fi
                 null
             } ?: continue
             if (first == null) first = r
-            if (!execDenied(r)) {
+            if (fallback == null && !execDenied(r)) fallback = r
+            if (accept(r)) {
                 preferredSuChannel = channel
                 // 只要任一 su 通道可用，就异步尝试恢复 14444，让后续命令回到内置 han_su
                 if (channel != 0 && System.currentTimeMillis() >= hanSuReviveUntil) {
@@ -673,7 +681,7 @@ fi
                 return r
             }
         }
-        return first ?: throw IllegalStateException("无可用 Root 通道")
+        return fallback ?: first ?: throw IllegalStateException("无可用 Root 通道")
     }
 
     /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
@@ -681,10 +689,13 @@ fi
     private fun execLocalSuOnly(cmd: String, timeoutMs: Int = 8_000): ExecResult =
         execLocalRoot(cmd, timeoutMs)
 
+    /** 最近一次 lspctl status 探测输出，供日志页排查「未加载」原因 */
+    @Volatile var lastLspStatus: String = ""
+
     /** 检测 LSPosed 是否已成功运行（lspd 在线且 system_server 已注入）。
      *  必须以 lspctl 的 `System server: connected` 为准：socket 的 ueventd context 跑不了
      *  lspctl（报 "Android runtime environment is unavailable; use su instead of tsu"），
-     *  因此这里走 su 通道；Shizuku 未授权时返回 false，由 UI 提示先授权 Shizuku。 */
+     *  因此不能只认第一条 su 通道的结果，要遍历到真正能跑 lspctl 的通道为止。 */
     fun lsposedActive(): Boolean = runCatching {
         val cmd = """
             LSPCTL=""
@@ -692,10 +703,17 @@ fi
               [ -x "${'$'}p" ] && LSPCTL="${'$'}p" && break
             done
             [ -z "${'$'}LSPCTL" ] && LSPCTL="lspctl"
-            "${'$'}LSPCTL" status 2>/dev/null
+            "${'$'}LSPCTL" status 2>&1
         """.trimIndent()
-        val r = execSu(cmd, timeoutMs = 8_000)
-        (r.stdout + r.stderr).contains("System server: connected", ignoreCase = true)
+        val r = execSu(cmd, timeoutMs = 8_000) { out ->
+            val s = out.stdout
+            s.contains("System server: connected", ignoreCase = true) ||
+                s.contains("LSPosed", ignoreCase = true) ||
+                s.contains("cannot connect", ignoreCase = true)
+        }
+        val text = (r.stdout + r.stderr).trim()
+        lastLspStatus = text.take(300)
+        text.contains("System server: connected", ignoreCase = true)
     }.getOrDefault(false)
 
     enum class SuState { OK, NO_ROOT, DENIED, UNKNOWN }

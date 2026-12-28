@@ -329,12 +329,17 @@ class MainActivity : AppCompatActivity() {
             if (busy) return@setOnClickListener
             if (!rootDone) { toast(getString(R.string.lsposed_need_root)); return@setOnClickListener }
             if (!requireRootManager()) return@setOnClickListener
-            if (!lsposedActive) { toast(getString(R.string.lsposed_not_ready)); return@setOnClickListener }
+            // 【2026-12-28】修复按钮本就是给「未加载」用的，之前 `if (!lsposedActive) return`
+            // 把真正需要修复的场景拦掉，点按钮只弹「未加载」而不执行 fixLsposed。
+            appendLog("[LSP] 点击修复：当前状态=${if (lsposedActive) "已就绪" else "未加载"}")
             // 【2026-12-27】修复 LSP 全程内置 han_su（14444 ksu 域）优先，不再用 WiFi 弹窗拦在入口：
             // 14444 的 ueventd/shell 域下 `settings get global wifi_on` 会失败并误判 WiFi 未开。
             // 真正的软重启风险提示只在电源菜单手动软重启时保留。
             run {
-                btnFixLsposed.isEnabled = false
+                btnFixLsposed.apply {
+                    isEnabled = false
+                    text = getString(R.string.lsposed_fixing)
+                }
                 // 【2026-12-26】点击即给可见反馈；不再用旧的 isRootedViaSu()/.allowlist
                 // 做前置门（LSP 正常、内置 han_su 可用时 allowlist 读取失败也会误弹授权）。
                 // 真实 Root 通道由 RootEngine.fixLsposed() 开头的 execSu("id") 探测，
@@ -350,16 +355,18 @@ class MainActivity : AppCompatActivity() {
                     }
                     val result = fixResult ?: Result.failure(IllegalStateException("修复未完成"))
                     runOnUiThread {
-                        btnFixLsposed.isEnabled = true
+                        applyLsposedButtonState()
                         if (result.isSuccess) {
                             val state = result.getOrNull()
                             if (state == "NEED_REBOOT") {
                                 // daemon 已起但 system_server 未连接；如实提示，不假报成功、不禁用按钮
+                                appendLog("[LSP] 修复未完成：daemon 已起但 system_server 未连接，需完整重启")
                                 toastAndLog(getString(R.string.lsposed_need_reboot), Toast.LENGTH_LONG)
                             } else {
                                 // 真实检测到 System server: connected 才算修复成功
                                 markLspDone()
                                 applyLsposedButtonState()
+                                appendLog("[LSP] 修复成功：System server: connected")
                                 toastAndLog(getString(R.string.lsposed_fix_ok))
                             }
                         } else {
@@ -1084,6 +1091,10 @@ class MainActivity : AppCompatActivity() {
             // 不能用 lsp_done 缓存直接判定“已就绪”，否则修复按钮会永久禁用。
             if (rootReady) {
                 val active = RootEngine.lsposedActive()
+                if (active != lsposedActive) {
+                    // 只在状态变化时写一行，避免功能页 5s 轮询刷屏
+                    appendLog("[LSP] 状态刷新：${if (active) "已就绪" else "未加载"}（lspctl: ${RootEngine.lastLspStatus.take(140).replace('\n', ' ')}）")
+                }
                 lsposedActive = active
                 if (active) {
                     markLspDone()
@@ -1092,6 +1103,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 // 无法探测时先清掉旧状态，避免软重启后误显示“LSPosed 已就绪”
+                if (lsposedActive) appendLog("[LSP] 状态刷新：Root 通道不可用，清除已就绪缓存")
                 lsposedActive = false
             }
             zygiskReady = if (rootReady) RootEngine.zygiskInjected() else false
@@ -2099,8 +2111,7 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** LSPosed 按钮状态：就绪 > 未 Root > 可修复（Root 后不再要求 Shizuku） */
-    /** 功能页 LSPosed 卡片状态；按钮始终可用，未加载时点击以 Toast 提示 */
+    /** 功能页 LSPosed 卡片状态；已就绪 / 未 Root 时按钮置灰，未加载时可点「修复 LSPosed」 */
     private fun applyLsposedButtonState() {
         valLspStatus.text = when {
             lsposedActive -> getString(R.string.lsposed_ready)
@@ -2112,11 +2123,18 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.lsposed_not_ready)
         }
+        val canFix = rootDone && !lsposedActive
         btnFixLsposed.apply {
-            isEnabled = true
-            text = getString(R.string.btn_fix_lsp)
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
+            isEnabled = canFix
+            text = getString(when {
+                lsposedActive -> R.string.lsposed_ready
+                !rootDone -> R.string.lsposed_need_root
+                else -> R.string.btn_fix_lsp
+            })
+            setTextColor(ContextCompat.getColor(this@MainActivity,
+                if (canFix) R.color.primary_text else R.color.btn_disabled_text))
+            background = ContextCompat.getDrawable(this@MainActivity,
+                if (canFix) R.drawable.bg_btn_primary else R.drawable.bg_btn_disabled)
         }
     }
 
