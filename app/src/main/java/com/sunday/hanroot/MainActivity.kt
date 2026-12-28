@@ -1559,6 +1559,12 @@ class MainActivity : AppCompatActivity() {
             // 完整重启后 boot_id 变化，实际检测失败就回到未 Root，不再假报已 Root。
             val rooted = sameBoot || RootEngine.isRooted()
             rootDone = rooted
+            // 软重启会杀掉 14444 root_payload 守护进程；若内核 ko 还在但内置 su 已掉，
+            // 借 Shizuku/本地 su 自动把 u:r:ksu:s0 域守护重建回来（有 5s 节流，正常在线时直接跳过）。
+            if (RootEngine.isKernelRootLoaded() && !RootEngine.isHanSuAlive()) {
+                val revived = RootEngine.ensureKsuContextDaemon()
+                appendLog("[SU] 软重启后内置 su 丢失，自动重建 14444 守护=$revived")
+            }
             if (rooted) {
                 // 【2026-12-20】成功后清掉本开机周期的失败锁，避免残留标记
                 prefs.edit().putBoolean("flow_failed", false).apply()

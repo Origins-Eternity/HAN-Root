@@ -271,11 +271,13 @@ fi
                 SERVICE_D_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
             )
             softSu(
-                "mkdir -p /data/adb/service.d && echo '$b64' | base64 -d > /data/adb/service.d/han_root_payload.sh && " +
-                    "chmod 755 /data/adb/service.d/han_root_payload.sh",
+                "mkdir -p /data/adb/service.d /data/adb/post-fs-data.d && " +
+                    "echo '$b64' | base64 -d > /data/adb/service.d/han_root_payload.sh && " +
+                    "cp /data/adb/service.d/han_root_payload.sh /data/adb/post-fs-data.d/han_root_payload.sh && " +
+                    "chmod 755 /data/adb/service.d/han_root_payload.sh /data/adb/post-fs-data.d/han_root_payload.sh",
                 10_000
             )
-        }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED") }
+        }.onSuccess { logSink?.invoke("SERVICE_D_INSTALLED (service.d + post-fs-data.d)") }
             .onFailure { logSink?.invoke("SERVICE_D_INSTALL_FAILED: ${it.message}") }
         val r = softSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
         val text = (r.stdout + r.stderr).trim()
@@ -772,6 +774,12 @@ fi
         val modules = File("/proc/modules").let { if (it.canRead()) it.readText() else "" }
         modules.contains("kernelsu", ignoreCase = true) ||
             File("/sys/module/kernelsu").exists()
+    }.getOrDefault(false)
+
+    /** 内置 14444 root 守护是否仍在线（软重启会杀掉它，但内核 ko 还在） */
+    fun isHanSuAlive(): Boolean = runCatching {
+        val r = execIndependentSu("id", 2_000, log = false)
+        r.exitCode == 0 && (r.stdout + r.stderr).contains("uid=0(root)")
     }.getOrDefault(false)
 
     /**
