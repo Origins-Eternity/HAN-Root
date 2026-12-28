@@ -36,6 +36,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
 import kotlin.jvm.Volatile
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -1200,13 +1201,13 @@ class MainActivity : AppCompatActivity() {
         setupPageStrip()
     }
 
-    /** ViewPager 式连续平移：第 1→4 页中间第 2、3 页会依次滑过，用 KSU 弹簧曲线 */
+    /** ViewPager 式连续平移：第 1→4 页中间第 2、3 页会依次滑过，单次轻缓减速避免掉帧 */
     private fun switchPage(index: Int) {
         val target = index.coerceIn(0, 3)
         if (target == currentPage && (pageAnimator == null || !pageAnimator!!.isRunning)) return
+        val prev = currentPage
         currentPage = target
         prefs.edit().putInt("page", target).apply()
-        if (target == 2) refreshFeatureStatus()
 
         val container = findViewById<HorizontalScrollView>(R.id.pageContainer)
         val w = if (pageWidthPx > 0) pageWidthPx else pageContainerWidth()
@@ -1222,23 +1223,25 @@ class MainActivity : AppCompatActivity() {
             pageStrip.layoutParams.width = w * 4
             pageStrip.requestLayout()
         }
+        val duration = pageAnimDuration(abs(target - prev))
         pageAnimator?.cancel()
         val from = container.scrollX.toFloat()
         val to = (target * w).toFloat()
-        pageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = KSU_SPRING_DURATION_MS
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener {
-                val p = ksuSpringProgress(it.animatedFraction * KSU_SPRING_DURATION_MS / 1000f)
-                container.scrollTo((from + (to - from) * p).toInt(), 0)
-            }
+        pageAnimator = ValueAnimator.ofFloat(from, to).apply {
+            this.duration = duration
+            interpolator = DecelerateInterpolator(1f)
+            addUpdateListener { container.scrollTo((it.animatedValue as Float).toInt(), 0) }
             start()
         }
 
         // 图标着色 + 文字淡入，再按动态权重滑动药丸到目标 tab
         applyNavState(target, animate = true)
-        moveIndicator(target, animate = true)
+        moveIndicator(target, animate = true, durationMs = duration)
         findViewById<ScrollView>(R.id.rootScroll).scrollTo(0, 0)
+        // 功能页探测（su 命令）推迟到动画结束后，避免与绘制抢 CPU
+        if (target == 2) tipHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && currentPage == 2) refreshFeatureStatus()
+        }, duration + 80)
     }
 
     /** 导航图标着色 + 文字显隐（选中项显示文字，未选中仅图标） */
@@ -1270,52 +1273,63 @@ class MainActivity : AppCompatActivity() {
      * 动态间距 + indicator 平移：选中 tab 用更大权重容纳原字号图标+文字，
      * 其余 3 个仅显示图标、间距自动收窄，避免缩小原有字体。
      */
-    private fun moveIndicator(index: Int, animate: Boolean) {
+    private fun moveIndicator(index: Int, animate: Boolean, durationMs: Long = PAGE_ANIM_DURATION_MS) {
         val tabs = arrayOf(navStatus, navRun, navFeature, navSettings)
         if (index !in tabs.indices) return
         if (navContainer.width <= 0) {
-            navContainer.post { moveIndicator(index, animate) }
+            navContainer.post { moveIndicator(index, animate, durationMs) }
             return
         }
         navLayoutAnimator?.cancel()
-        val start = navWeights.copyOf()
-        val target = FloatArray(tabs.size) { if (it == index) 1.6f else 0.8f }
+        val targetWeights = FloatArray(tabs.size) { if (it == index) 1.6f else 0.8f }
         val d = resources.displayMetrics.density
         val total = navContainer.width.toFloat()
 
-        fun apply(w: FloatArray) {
-            navWeights = w
-            val sum = w.sum()
-            var x = 0f
-            var activeW = 0f
-            for (i in tabs.indices) {
-                val lp = tabs[i].layoutParams as LinearLayout.LayoutParams
-                lp.weight = w[i]
-                tabs[i].layoutParams = lp
-                val wi = total * w[i] / sum
-                if (i == index) activeW = wi
-                if (i < index) x += wi
-            }
-            val pillW = activeW - (8 * d)
-            val pillX = x + (activeW - pillW) / 2f
-            navIndicator.layoutParams.width = pillW.toInt()
-            navIndicator.requestLayout()
-            navIndicator.translationX = pillX
-            indicatorX = pillX
+        // 起点直接取当前渲染位置/宽度（支持动画中途打断）
+        val startX = if (navIndicator.width > 0) navIndicator.translationX else indicatorX
+        val startW = (navIndicator.width * navIndicator.scaleX).coerceAtLeast(1f)
+        val sum = targetWeights.sum()
+        var x = 0f
+        var activeW = 0f
+        for (i in tabs.indices) {
+            val wi = total * targetWeights[i] / sum
+            if (i == index) activeW = wi
+            if (i < index) x += wi
         }
+        val targetW = (activeW - 8 * d).coerceAtLeast(1f)
+        val targetX = x + 4 * d
 
-        if (animate) {
+        // 权重与目标宽度只 layout 一次；动画期间仅改 translationX / scaleX（纯渲染变换，不触发布局）
+        navWeights = targetWeights
+        for (i in tabs.indices) {
+            val lp = tabs[i].layoutParams as LinearLayout.LayoutParams
+            lp.weight = targetWeights[i]
+            tabs[i].layoutParams = lp
+        }
+        navIndicator.layoutParams.width = targetW.toInt()
+        navIndicator.pivotX = 0f
+        navIndicator.requestLayout()
+
+        if (animate && targetW > 0f) {
+            val startScale = (startW / targetW).coerceIn(0.2f, 2f)
+            navIndicator.translationX = startX
+            navIndicator.scaleX = startScale
+            indicatorX = startX
             navLayoutAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = KSU_SPRING_DURATION_MS
-                interpolator = android.view.animation.LinearInterpolator()
+                this.duration = durationMs
+                interpolator = DecelerateInterpolator(1f)
                 addUpdateListener {
-                    val p = ksuSpringProgress(it.animatedFraction * KSU_SPRING_DURATION_MS / 1000f)
-                    apply(FloatArray(tabs.size) { i -> start[i] + (target[i] - start[i]) * p })
+                    val p = it.animatedValue as Float
+                    navIndicator.translationX = startX + (targetX - startX) * p
+                    navIndicator.scaleX = startScale + (1f - startScale) * p
+                    indicatorX = navIndicator.translationX
                 }
                 start()
             }
         } else {
-            apply(target)
+            navIndicator.translationX = targetX
+            navIndicator.scaleX = 1f
+            indicatorX = targetX
         }
     }
 
@@ -2570,23 +2584,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        // KernelSU / Miuix PagerNavigationSpringSpec：
-        // stiffness = 322.2f, dampingRatio = 32.31f / (2 * sqrt(322.2f)) ≈ 0.8998, visibilityThreshold = 0.5f
-        private const val KSU_SPRING_STIFFNESS = 322.2f
-        private const val KSU_SPRING_DAMPING = 32.31f
-        const val KSU_SPRING_DURATION_MS = 480L
-
-        /** 弹簧阶跃响应（初速 0），与 Compose spring(322.2, 0.8998) 一致 */
-        fun ksuSpringProgress(tSec: Float): Float {
-            val w0 = kotlin.math.sqrt(KSU_SPRING_STIFFNESS)
-            val zeta = KSU_SPRING_DAMPING / (2f * w0)
-            val decay = kotlin.math.exp(-zeta * w0 * tSec)
-            return if (zeta < 1f) {
-                val wd = w0 * kotlin.math.sqrt(1f - zeta * zeta)
-                1f - decay * (kotlin.math.cos(wd * tSec) + (zeta * w0 / wd) * kotlin.math.sin(wd * tSec))
-            } else {
-                1f - decay * (1f + zeta * w0 * tSec)
-            }
-        }
+        const val PAGE_ANIM_DURATION_MS = 240L
+        /** 跨页越多给略长时长，但保持轻快不拖沓 */
+        fun pageAnimDuration(steps: Int): Long =
+            (PAGE_ANIM_DURATION_MS + (steps - 1).coerceAtLeast(0) * 70).coerceAtMost(420).toLong()
     }
 }
