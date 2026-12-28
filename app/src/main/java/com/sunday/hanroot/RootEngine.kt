@@ -231,19 +231,20 @@ fi
         val znModuleExists = runCatching {
             softSu("[ -d /data/adb/modules/zygisksu ] && echo HAS_ZN_MODULE || echo NO_ZN_MODULE", 6_000)
         }.getOrNull()?.let { (it.stdout + it.stderr) }.orEmpty().contains("HAS_ZN_MODULE")
+        // 【2026-12-28 用户反馈「修复 LSP 后黑屏不开机」根因】只要 ZN 模块存在，
+        // ksud soft-reboot 就会执行 ZN 的 emulated-soft-reboot.sh（zygiskd exit）并
+        // 停启 framework / 跳过模块脚本，卡在 waiting for boot complete → 黑屏、丢临时 Root。
+        // 即便 znctl status 当前没有 exited 字样也不能放行（znctl 不存在时旧判定会漏过）。
+        // 只有确认 ZN 模块已卸载时才允许 ksud soft-reboot（MAG-AN00 16:36 实证安全）。
         if (znModuleExists) {
             val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
                 .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
-            val znExited = znText.contains("User requested to exit", true) ||
-                znText.contains("failed to connect", true) ||
-                znText.contains("not running", true)
-            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 exited=$znExited ${znText.take(120)}")
-            if (znExited) {
-                throw IllegalStateException(
-                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 守护已退出，软重启会升级为完整重启并丢失临时 Root；" +
-                        "请卸载并重新安装 Zygisk Next（zygisksu）模块后重新一键 Root，再点修复 LSPosed"
-                )
-            }
+            logSink?.invoke("SOFT_REBOOT_ZN_BLOCKED: module=1 ${znText.take(120)}")
+            throw IllegalStateException(
+                "SOFT_REBOOT_UNSUPPORTED:已安装 Zygisk Next 时执行 ksud soft-reboot 会触发其 " +
+                    "emulated-soft-reboot.sh，导致黑屏不开机或丢失临时 Root，已拦截。" +
+                    "请在管理器卸载并重新安装 Zygisk Next（zygisksu）模块，完整重启后再一键 Root，再点修复 LSPosed"
+            )
         } else {
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块已卸载，允许软重启)")
         }

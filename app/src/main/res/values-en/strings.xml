@@ -52,7 +52,7 @@
     <string name="lsposed_ready">LSPosed ready</string>
     <string name="lsposed_need_reboot">LSPosed daemon is running but system_server is still not connected. Tap Fix again, or reboot and run one-tap Root again.</string>
     <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
-    <string name="lsposed_need_soft_reboot_message">A soft reboot is needed to activate Zygisk Next / LSPosed, then tap Fix LSPosed again. Temporary root is kept. Soft reboot now?</string>
+    <string name="lsposed_need_soft_reboot_message">Zygisk Next / LSPosed is not injected into the current zygote. A soft reboot with Zygisk Next installed triggers its emulated-soft-reboot.sh and can cause a black screen or loss of temporary root, so automatic soft reboot is disabled. Uninstall and reinstall Zygisk Next in the manager, fully reboot, run one-click root again, then tap Fix LSPosed.</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Busy</string>

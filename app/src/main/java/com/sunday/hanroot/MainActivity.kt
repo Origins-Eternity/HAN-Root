@@ -391,16 +391,14 @@ class MainActivity : AppCompatActivity() {
                                 showConfirmDialog(getString(titleRes), body) { openRootManager() }
                             } else if (msg.startsWith("NEED_SOFT_REBOOT:") ||
                                 msg.startsWith("MODULES_PENDING:")) {
-                                // 修复 LSPosed 需先软重启重建 ZN 注入链；软重启保留临时 Root。
-                                // 点确认后执行 ksud soft-reboot，恢复后回来再点「修复 LSPosed」。
+                                // 【2026-12-28】已安装 ZN 时 ksud soft-reboot 会触发
+                                // emulated-soft-reboot.sh 导致黑屏不开机，修复 LSP 流程绝不再执行软重启，
+                                // 只给出明确处置指引（纯提示弹窗，不触发任何重启）。
+                                appendLog("[LSP] 已拦截带 ZN 模块的软重启，避免黑屏：${msg.take(160)}")
                                 showConfirmDialog(
                                     getString(R.string.lsposed_need_soft_reboot_title),
                                     getString(R.string.lsposed_need_soft_reboot_message)
-                                ) {
-                                    performPower(getString(R.string.soft_restarting)) {
-                                        RootEngine.softReboot()
-                                    }
-                                }
+                                ) {}
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
                                 // 【2026-12-27】不再弹授权引导打断修复流程；真实原因直接展示，
                                 // 若是内置 su 守护未就绪，RootEngine 会先尝试重建为 ksu 域。
