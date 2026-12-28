@@ -1854,24 +1854,47 @@ done
      * kallsyms_lookup_name 受 KASLR 影响每次开机都变，必须运行时读 /proc/kallsyms；
      * sig_enforce 置 0 后通过 module_param kallsyms_addr=0x... 传入 insmod。
      */
+    /**
+     * 加载完整触控方案：先装 VTS 用户态触控镜像（隔离物理节点、建虚拟节点），
+     * 再加载 TwT 内核驱动；顺序不能反，twt 失败时自动回滚镜像。
+     * 每一步的返回码、输出、镜像状态与引擎日志都写入 logSink 便于排查。
+     */
     fun loadTwtDriver(context: Context): Result<String> = runCatching {
-        val name = "twt-5.15.194.ko"
+        val koName = "twt-5.15.194.ko"
+        val mirrorName = "vts-mirror.sh"
         val extDir = context.getExternalFilesDir(null)
             ?: throw IllegalStateException("外部存储不可用")
-        val src = java.io.File(extDir, name)
-        context.assets.open("bin/$name").use { input ->
-            src.outputStream().use { out -> input.copyTo(out) }
-        }
-        // 优先 Shizuku shell 释放到 /data/local/tmp，未授权时由 root 通道兜底
-        val cp = runCatching {
-            exec("rm -f $DEV/$name; cp '${src.absolutePath}' $DEV/$name && chmod 644 $DEV/$name", 30_000)
-        }.getOrNull()
-        if (cp == null || cp.exitCode != 0) {
-            val rr = execSu("cp '${src.absolutePath}' $DEV/$name && chmod 644 $DEV/$name", 20_000)
-            if (rr.exitCode != 0) {
-                throw IllegalStateException("释放 $name 失败: ${rr.stderr.trim().ifEmpty { rr.stdout.trim() }}")
+        fun touchLog(msg: String) { logSink?.invoke("[Touch] $msg") }
+        fun release(name: String, mode: String) {
+            val src = java.io.File(extDir, name)
+            context.assets.open("bin/$name").use { input ->
+                src.outputStream().use { out -> input.copyTo(out) }
+            }
+            // 优先 Shizuku shell 释放到 /data/local/tmp，未授权时由 root 通道兜底
+            val cp = runCatching {
+                exec("rm -f $DEV/$name; cp '${src.absolutePath}' $DEV/$name && chmod $mode $DEV/$name", 30_000)
+            }.getOrNull()
+            if (cp == null || cp.exitCode != 0) {
+                val rr = execSu("cp '${src.absolutePath}' $DEV/$name && chmod $mode $DEV/$name", 20_000)
+                if (rr.exitCode != 0) {
+                    throw IllegalStateException("释放 $name 失败: ${rr.stderr.trim().ifEmpty { rr.stdout.trim() }}")
+                }
             }
         }
+        touchLog("开始加载触控方案：VTS 镜像 + TwT 驱动")
+        release(mirrorName, "755")
+        release(koName, "644")
+        touchLog("assets 已释放到 $DEV/$mirrorName 与 $DEV/$koName")
+
+        // 1) VTS 镜像必须先于 twt 驱动
+        val inst = execSu("sh $DEV/$mirrorName install 2>&1", 60_000)
+        val instOut = (inst.stdout + "\n" + inst.stderr).trim()
+        touchLog("VTS install rc=${inst.exitCode}\n${instOut.take(1200)}")
+        if (inst.exitCode != 0) {
+            throw IllegalStateException("VTS 镜像启动失败 (rc=${inst.exitCode}): ${instOut.take(300)}")
+        }
+
+        // 2) TwT 驱动：运行时读 kallsyms_lookup_name（KASLR），sig_enforce=0，insmod
         val cmd = """
             echo 0 > /proc/sys/kernel/kptr_restrict 2>/dev/null
             ADDR=$(grep ' kallsyms_lookup_name${'$'}' /proc/kallsyms | head -n1 | cut -d' ' -f1)
@@ -1879,7 +1902,7 @@ done
             if [ -w /sys/module/module/parameters/sig_enforce ]; then
                 echo 0 > /sys/module/module/parameters/sig_enforce 2>/dev/null
             fi
-            insmod $DEV/$name "kallsyms_addr=0x${'$'}ADDR"
+            insmod $DEV/$koName "kallsyms_addr=0x${'$'}ADDR"
             rc=${'$'}?
             echo "[+] insmod rc=${'$'}rc addr=0x${'$'}ADDR"
             dmesg 2>/dev/null | grep -F '[TwT]:' | tail -12
@@ -1887,8 +1910,23 @@ done
         """.trimIndent()
         val r = execSu(cmd, 30_000)
         val out = (r.stdout + "\n" + r.stderr).trim()
-        if (r.exitCode != 0) throw IllegalStateException(out.ifEmpty { "insmod 返回 ${r.exitCode}" })
-        out
+        touchLog("TwT insmod rc=${r.exitCode}\n${out.take(1200)}")
+        if (r.exitCode != 0) {
+            val rb = runCatching { execSu("sh $DEV/$mirrorName restore 2>&1", 60_000) }
+            val rbOut = rb.getOrNull()?.let { (it.stdout + "\n" + it.stderr).trim() } ?: "回滚命令异常"
+            touchLog("TwT 失败，已回滚 VTS 镜像\n${rbOut.take(600)}")
+            throw IllegalStateException("TwT 加载失败 (rc=${r.exitCode})，镜像已回滚: ${out.take(300)}")
+        }
+
+        // 3) 状态与引擎日志汇总
+        val status = runCatching {
+            execSu(
+                "sh $DEV/$mirrorName status 2>&1; echo '--- vts_mirror.log ---'; tail -20 $DEV/vts_mirror.log 2>/dev/null",
+                20_000
+            ).stdout.trim()
+        }.getOrDefault("")
+        touchLog("VTS status & engine log:\n${status.take(1500)}")
+        out + "\n" + status
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */

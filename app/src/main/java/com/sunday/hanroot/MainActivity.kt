@@ -1890,7 +1890,7 @@ class MainActivity : AppCompatActivity() {
         btnLoadTwt.isEnabled = false
         btnLoadTwt.text = getString(R.string.twt_btn_loading)
         tvTwtResult.text = ""
-        appendLog("[TwT] 开始加载内置 twt-5.15.194.ko")
+        appendLog("[Touch] 开始加载触控方案（VTS 镜像 + TwT 驱动）")
         thread {
             val res = RootEngine.loadTwtDriver(this)
             val st = RootEngine.twtStatus()
@@ -1905,7 +1905,7 @@ class MainActivity : AppCompatActivity() {
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
                 valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
                 toast(summary)
-                appendLog("[TwT] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(400)}")
+                appendLog("[Touch] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(400)}")
             }
         }
     }
