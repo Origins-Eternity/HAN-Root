@@ -22,10 +22,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <!-- ViewPager 式横向页面条：连续平移经过中间页（1→4 会依次滑过 2、3） -->
-            <FrameLayout
+            <!-- ViewPager 式横向页面条：4 页并排，滚动经过中间页（1→4 依次滑过 2、3） -->
+            <HorizontalScrollView
                 android:id="@+id/pageContainer"
-                android:clipChildren="true"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:overScrollMode="never"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -618,7 +620,7 @@
                 </LinearLayout>
             </LinearLayout>
                 </LinearLayout>
-            </FrameLayout>
+            </HorizontalScrollView>
         </LinearLayout>
     </ScrollView>
 

@@ -1162,16 +1162,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pageContainerWidth(): Int {
-        val w = findViewById<View>(R.id.pageContainer).width
+        val w = findViewById<HorizontalScrollView>(R.id.pageContainer).width
         return if (w > 0) w else {
             val pad = (18f * resources.displayMetrics.density).toInt() * 2
             (resources.displayMetrics.widthPixels - pad).coerceAtLeast(1)
         }
     }
 
-    /** 4 个页面横向排成一条 ViewPager 式 strip，每页宽=容器宽，外层 FrameLayout 裁切 */
+    /** 4 个页面在 HorizontalScrollView 内横向并排，每页宽=容器宽，scrollX 控制当前页 */
     private fun setupPageStrip() {
-        val container = findViewById<View>(R.id.pageContainer)
+        val container = findViewById<HorizontalScrollView>(R.id.pageContainer)
         container.post {
             val w = pageContainerWidth()
             pageWidthPx = w
@@ -1179,8 +1179,9 @@ class MainActivity : AppCompatActivity() {
                 p.layoutParams.width = w
                 p.requestLayout()
             }
-            pageStrip.translationX = -currentPage * w.toFloat()
+            pageStrip.layoutParams.width = w * 4
             pageStrip.requestLayout()
+            container.scrollTo(currentPage * w, 0)
         }
     }
 
@@ -1190,7 +1191,13 @@ class MainActivity : AppCompatActivity() {
         for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) p.visibility = View.VISIBLE
         val w = pageContainerWidth()
         pageWidthPx = w
-        pageStrip.translationX = -currentPage * w.toFloat()
+        for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) {
+            p.layoutParams.width = w
+            p.requestLayout()
+        }
+        pageStrip.layoutParams.width = w * 4
+        pageStrip.requestLayout()
+        findViewById<HorizontalScrollView>(R.id.pageContainer).scrollTo(currentPage * w, 0)
         setupPageStrip()
     }
 
@@ -1203,23 +1210,29 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putInt("page", target).apply()
         if (target == 2) refreshFeatureStatus()
 
+        val container = findViewById<HorizontalScrollView>(R.id.pageContainer)
         val w = if (pageWidthPx > 0) pageWidthPx else pageContainerWidth()
         pageWidthPx = w
-        for (p in arrayOf(pageStatus, pageRun, pageFeature, pageSettings)) {
+        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
+        for (p in pages) {
             if (p.layoutParams.width != w) {
                 p.layoutParams.width = w
                 p.requestLayout()
             }
         }
+        if (pageStrip.layoutParams.width != w * 4) {
+            pageStrip.layoutParams.width = w * 4
+            pageStrip.requestLayout()
+        }
         pageAnimator?.cancel()
-        val from = pageStrip.translationX
-        val to = -target * w.toFloat()
+        val from = container.scrollX.toFloat()
+        val to = (target * w).toFloat()
         val steps = abs(target - prev).coerceAtLeast(1)
         val duration = (220 + (steps - 1) * 110).coerceAtMost(560).toLong()
         pageAnimator = ValueAnimator.ofFloat(from, to).apply {
             this.duration = duration
             interpolator = DecelerateInterpolator(1.2f)
-            addUpdateListener { pageStrip.translationX = it.animatedValue as Float }
+            addUpdateListener { container.scrollTo((it.animatedValue as Float).toInt(), 0) }
             start()
         }
 
