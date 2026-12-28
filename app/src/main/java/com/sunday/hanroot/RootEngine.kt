@@ -1916,15 +1916,31 @@ done
      */
     data class TwtStatus(val loaded: Boolean, val kernel: String, val compat: Boolean)
 
+    private const val TWT_LOADED_MARKER = "$DEV/han_twt_loaded"
+
+    /** 成功加载 TwT 后写入本次 boot_id 标记：驱动自隐藏后 BTF/dmesg 偶发读不到时兜底 */
+    fun markTwtLoaded() {
+        val boot = bootId().orEmpty()
+        runCatching { execSu("echo '$boot' > $TWT_LOADED_MARKER 2>/dev/null", 8_000) }
+    }
+
     fun twtStatus(): TwtStatus {
         val kernel = deviceInfo().kernel
         val compat = kernel.contains("5.15.194-android13-8-gd1cdcc28f0f7")
-        val btf = runCatching { java.io.File("/sys/kernel/btf/TwT").exists() }.getOrDefault(false)
-        // 未 Root 时不要反复尝试 su 通道刷日志；此时仅靠 /sys/kernel/btf/TwT 判断
-        val dmesg = if (isRooted()) runCatching {
-            execSu("dmesg 2>/dev/null | grep -F '[TwT]:' | tail -20", 8_000).stdout
-        }.getOrDefault("") else ""
-        val loaded = btf || dmesg.contains("module init success")
+        val btfLocal = runCatching { java.io.File("/sys/kernel/btf/TwT").exists() }.getOrDefault(false)
+        // 单次 su 查询同时覆盖 root 可见的 BTF、dmesg 与本次开机加载标记
+        val rootOut = runCatching {
+            execSu(
+                "[ -e /sys/kernel/btf/TwT ] && echo BTF_OK; " +
+                    "dmesg 2>/dev/null | grep -F '[TwT]:' | tail -20; " +
+                    "cat $TWT_LOADED_MARKER 2>/dev/null",
+                6_000
+            ).stdout
+        }.getOrDefault("")
+        val boot = bootId()
+        val markerOk = !boot.isNullOrEmpty() && rootOut.lineSequence().any { it.trim() == boot }
+        val loaded = btfLocal || rootOut.contains("BTF_OK") ||
+            rootOut.contains("module init success") || markerOk
         return TwtStatus(loaded, kernel, compat)
     }
 
@@ -2005,6 +2021,7 @@ done
             ).stdout.trim()
         }.getOrDefault("")
         touchLog("VTS status & engine log:\n${status.take(1500)}")
+        markTwtLoaded()
         out + "\n" + status
     }
 

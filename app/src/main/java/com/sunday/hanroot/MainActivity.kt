@@ -23,6 +23,7 @@ import android.text.style.LeadingMarginSpan
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.*
 import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
@@ -85,7 +86,6 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var lsposedActive = false
     @Volatile private var zygiskReady = false
     @Volatile private var featureVersions = RootEngine.FeatureVersions()
-    @Volatile private var featureRefreshing = false
 
     // 主页设备信息
     private lateinit var rowShizuku: View
@@ -189,16 +189,6 @@ class MainActivity : AppCompatActivity() {
                     tvTips.text = tips[tipIndex]
                     tvTips.animate().alpha(1f).setDuration(320).start()
                 }.start()
-            }
-            tipHandler.postDelayed(this, 5000)
-        }
-    }
-
-    /** 功能页停留期间每 5 秒重算 LSPosed / Zygisk 状态，避免一直停在「未加载」 */
-    private val featureStatusRunnable = object : Runnable {
-        override fun run() {
-            if (!isFinishing && !isDestroyed && currentPage == 2 && !busy) {
-                refreshFeatureStatus()
             }
             tipHandler.postDelayed(this, 5000)
         }
@@ -479,7 +469,6 @@ class MainActivity : AppCompatActivity() {
         refresh()
         tvTips.text = tips[0]
         tipHandler.postDelayed(tipRunnable, 5000)
-        tipHandler.postDelayed(featureStatusRunnable, 5000)
         startUptimeTicker()
         // 启动时自动检查更新（受开关控制，静默：仅发现新版本才弹卡片）
         if (prefs.getBoolean("auto_update", true)) checkForUpdate(silent = true)
@@ -1079,14 +1068,6 @@ class MainActivity : AppCompatActivity() {
         else appendLog("Cannot launch Shizuku app")
     }
 
-    /** 功能页状态刷新：LSPosed / Zygisk + TwT / VTS（防并发重叠） */
-    private fun refreshFeatureStatus() {
-        if (featureRefreshing) return
-        featureRefreshing = true
-        refresh()
-        refreshTwtStatus()
-    }
-
     /** 读取当前电量百分比；无法读取返回 -1 */
     private fun batteryLevel(): Int {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
@@ -1156,7 +1137,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 valCompat.text = "${info.kernelShort}（${getString(chainRes)}）"
                 valUptime.text = formatUptime(currentUptimeSec())
-                featureRefreshing = false
             }
         }
     }
@@ -1229,7 +1209,7 @@ class MainActivity : AppCompatActivity() {
         val to = (target * w).toFloat()
         pageAnimator = ValueAnimator.ofFloat(from, to).apply {
             this.duration = duration
-            interpolator = DecelerateInterpolator(1f)
+            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
             addUpdateListener { container.scrollTo((it.animatedValue as Float).toInt(), 0) }
             start()
         }
@@ -1238,10 +1218,6 @@ class MainActivity : AppCompatActivity() {
         applyNavState(target, animate = true)
         moveIndicator(target, animate = true, durationMs = duration)
         findViewById<ScrollView>(R.id.rootScroll).scrollTo(0, 0)
-        // 功能页探测（su 命令）推迟到动画结束后，避免与绘制抢 CPU
-        if (target == 2) tipHandler.postDelayed({
-            if (!isFinishing && !isDestroyed && currentPage == 2) refreshFeatureStatus()
-        }, duration + 80)
     }
 
     /** 导航图标着色 + 文字显隐（选中项显示文字，未选中仅图标） */
@@ -1312,7 +1288,7 @@ class MainActivity : AppCompatActivity() {
             // 平滑插值 tab 权重（选中项 1.6 / 其余 0.8），保留自动放大/缩小间距过渡
             navLayoutAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 this.duration = durationMs
-                interpolator = DecelerateInterpolator(1f)
+                interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
                 addUpdateListener {
                     val p = it.animatedValue as Float
                     apply(FloatArray(tabs.size) { i -> start[i] + (target[i] - start[i]) * p })
@@ -2575,9 +2551,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val PAGE_ANIM_DURATION_MS = 240L
-        /** 跨页越多给略长时长，但保持轻快不拖沓 */
+        const val PAGE_ANIM_DURATION_MS = 360L
+        /** 跨页越多给略长时长；FastOutSlowIn 缓起缓停，看着不晃眼 */
         fun pageAnimDuration(steps: Int): Long =
-            (PAGE_ANIM_DURATION_MS + (steps - 1).coerceAtLeast(0) * 70).coerceAtMost(420).toLong()
+            (PAGE_ANIM_DURATION_MS + (steps - 1).coerceAtLeast(0) * 90).coerceAtMost(640).toLong()
     }
 }
