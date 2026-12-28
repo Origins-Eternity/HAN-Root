@@ -632,11 +632,14 @@ fi
             val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
             val quoted = launch.replace("'", "'\\''")
             val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
+            val local = runCatching { execLocalRoot(launch, 8_000) }.getOrNull()
             val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
                 !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
-                runCatching { execLocalRoot(launch, 8_000).exitCode == 0 }.getOrDefault(false)
+                (local != null && local.exitCode == 0)
             if (!started) {
-                logSink?.invoke("HAN_SU_REBUILD_LAUNCH_FAIL: shizuku=${viaShizuku?.exitCode}")
+                val localOut = local?.let { (it.stdout + it.stderr).take(120).replace('\n', ' ') }
+                    ?: "exception"
+                logSink?.invoke("HAN_SU_REBUILD_LAUNCH_FAIL: shizuku=${viaShizuku?.exitCode} local=${local?.exitCode} localOut=$localOut")
                 return false
             }
             if (forceOnly) return true
