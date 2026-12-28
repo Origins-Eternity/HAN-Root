@@ -23,7 +23,7 @@
             android:layout_height="wrap_content">
 
             <!-- ViewPager 式横向页面条：4 页并排，滚动经过中间页（1→4 依次滑过 2、3） -->
-            <HorizontalScrollView
+            <com.sunday.hanroot.NoTouchHorizontalScrollView
                 android:id="@+id/pageContainer"
                 android:fillViewport="true"
                 android:scrollbars="none"
@@ -620,7 +620,7 @@
                 </LinearLayout>
             </LinearLayout>
                 </LinearLayout>
-            </HorizontalScrollView>
+            </com.sunday.hanroot.NoTouchHorizontalScrollView>
         </LinearLayout>
     </ScrollView>
 

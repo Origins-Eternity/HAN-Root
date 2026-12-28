@@ -1281,55 +1281,46 @@ class MainActivity : AppCompatActivity() {
             return
         }
         navLayoutAnimator?.cancel()
-        val targetWeights = FloatArray(tabs.size) { if (it == index) 1.6f else 0.8f }
+        val start = navWeights.copyOf()
+        val target = FloatArray(tabs.size) { if (it == index) 1.6f else 0.8f }
         val d = resources.displayMetrics.density
         val total = navContainer.width.toFloat()
 
-        // 起点直接取当前渲染位置/宽度（支持动画中途打断）
-        val startX = if (navIndicator.width > 0) navIndicator.translationX else indicatorX
-        val startW = (navIndicator.width * navIndicator.scaleX).coerceAtLeast(1f)
-        val sum = targetWeights.sum()
-        var x = 0f
-        var activeW = 0f
-        for (i in tabs.indices) {
-            val wi = total * targetWeights[i] / sum
-            if (i == index) activeW = wi
-            if (i < index) x += wi
+        fun apply(w: FloatArray) {
+            navWeights = w
+            val sum = w.sum()
+            var x = 0f
+            var activeW = 0f
+            for (i in tabs.indices) {
+                val lp = tabs[i].layoutParams as LinearLayout.LayoutParams
+                lp.weight = w[i]
+                tabs[i].layoutParams = lp
+                val wi = total * w[i] / sum
+                if (i == index) activeW = wi
+                if (i < index) x += wi
+            }
+            val pillW = (activeW - 8 * d).coerceAtLeast(1f)
+            val pillX = x + 4 * d
+            navIndicator.layoutParams.width = pillW.toInt()
+            navIndicator.requestLayout()
+            navIndicator.translationX = pillX
+            navIndicator.scaleX = 1f
+            indicatorX = pillX
         }
-        val targetW = (activeW - 8 * d).coerceAtLeast(1f)
-        val targetX = x + 4 * d
 
-        // 权重与目标宽度只 layout 一次；动画期间仅改 translationX / scaleX（纯渲染变换，不触发布局）
-        navWeights = targetWeights
-        for (i in tabs.indices) {
-            val lp = tabs[i].layoutParams as LinearLayout.LayoutParams
-            lp.weight = targetWeights[i]
-            tabs[i].layoutParams = lp
-        }
-        navIndicator.layoutParams.width = targetW.toInt()
-        navIndicator.pivotX = 0f
-        navIndicator.requestLayout()
-
-        if (animate && targetW > 0f) {
-            val startScale = (startW / targetW).coerceIn(0.2f, 2f)
-            navIndicator.translationX = startX
-            navIndicator.scaleX = startScale
-            indicatorX = startX
+        if (animate) {
+            // 平滑插值 tab 权重（选中项 1.6 / 其余 0.8），保留自动放大/缩小间距过渡
             navLayoutAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 this.duration = durationMs
                 interpolator = DecelerateInterpolator(1f)
                 addUpdateListener {
                     val p = it.animatedValue as Float
-                    navIndicator.translationX = startX + (targetX - startX) * p
-                    navIndicator.scaleX = startScale + (1f - startScale) * p
-                    indicatorX = navIndicator.translationX
+                    apply(FloatArray(tabs.size) { i -> start[i] + (target[i] - start[i]) * p })
                 }
                 start()
             }
         } else {
-            navIndicator.translationX = targetX
-            navIndicator.scaleX = 1f
-            indicatorX = targetX
+            apply(target)
         }
     }
 
