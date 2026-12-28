@@ -27,7 +27,7 @@
     <string name="compat_pending">待检测</string>
     <string name="compat_ok">5.15.194 目标内核</string>
     <string name="compat_ok_515180">5.15.180 目标内核</string>
-    <string name="compat_ok_510">5.10 内核 · 143204 竞态链</string>
+    <string name="compat_ok_510">5.10 目标内核</string>
     <string name="compat_menu_title">兼容内核</string>
     <string name="compat_bad">不支持</string>
     <string name="chain_143204">143204 竞态链</string>
@@ -230,8 +230,6 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="twt_btn_load">加载 TwT 驱动</string>
     <string name="twt_btn_loading">加载中…</string>
     <string name="twt_btn_refresh">刷新状态</string>
-    <string name="twt_note_title">注意</string>
-    <string name="twt_note">仅适配 MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7。加载无签名 ko 会触发 HISec mod-sign 风险记录（不会立即重启），重启后失效。加载前需已获取临时 Root。</string>
     <string name="twt_confirm_title">加载 TwT 驱动</string>
     <string name="twt_confirm_message">将向当前内核加载内置 TwT 驱动，可能触发 HISec mod-sign 风险记录，重启后失效。仅在本人设备上继续吗？</string>
     <string name="twt_ok">驱动加载成功</string>

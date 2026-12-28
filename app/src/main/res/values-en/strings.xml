@@ -25,7 +25,7 @@
     <string name="compat_pending">Pending</string>
     <string name="compat_ok">5.15.194 target kernel</string>
     <string name="compat_ok_515180">5.15.180 target kernel</string>
-    <string name="compat_ok_510">5.10 kernel · 143204 race chain</string>
+    <string name="compat_ok_510">5.10 target kernel</string>
     <string name="compat_menu_title">Compatible kernels</string>
     <string name="compat_bad">unsupported</string>
     <string name="chain_143204">143204 race chain</string>
@@ -223,8 +223,6 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="twt_btn_load">Load TwT driver</string>
     <string name="twt_btn_loading">Loading…</string>
     <string name="twt_btn_refresh">Refresh status</string>
-    <string name="twt_note_title">Note</string>
-    <string name="twt_note">Only for MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7. Loading an unsigned ko triggers a HISec mod-sign risk record (no immediate reboot) and is lost on reboot. Temporary Root is required first.</string>
     <string name="twt_confirm_title">Load TwT driver</string>
     <string name="twt_confirm_message">This will load the bundled TwT driver into the current kernel and may trigger a HISec mod-sign risk record. It is lost on reboot. Continue only on your own device?</string>
     <string name="twt_ok">Driver loaded</string>

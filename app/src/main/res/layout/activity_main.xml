@@ -225,19 +225,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp" />
 
-                <Button
-                    android:id="@+id/btnFixLsposed"
-                    android:text="@string/btn_fix_lsposed"
-                    android:textColor="@color/primary_text"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    android:background="@drawable/bg_btn_primary"
-                    app:backgroundTint="@null"
-                    android:stateListAnimator="@null"
-                    android:layout_marginTop="10dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp" />
-
             </LinearLayout>
 
             <!-- ============ 页面2：执行（仅日志） ============ -->
@@ -348,12 +335,25 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
 
+                <Button
+                    android:id="@+id/btnFixLsposed"
+                    android:text="@string/btn_fix_lsposed"
+                    android:textColor="@color/primary_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:background="@drawable/bg_btn_primary"
+                    app:backgroundTint="@null"
+                    android:stateListAnimator="@null"
+                    android:layout_marginTop="18dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp" />
+
                 <LinearLayout
                     android:orientation="vertical"
                     android:background="@drawable/bg_card"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
-                    android:layout_marginTop="18dp"
+                    android:layout_marginTop="16dp"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
@@ -426,29 +426,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
 
-                <LinearLayout
-                    android:orientation="vertical"
-                    android:background="@drawable/bg_card"
-                    android:padding="16dp"
-                    android:layout_marginTop="14dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
-                    <TextView
-                        android:text="@string/twt_note_title"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                    <TextView
-                        android:text="@string/twt_note"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_secondary"
-                        android:lineSpacingExtra="3dp"
-                        android:layout_marginTop="8dp"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
             </LinearLayout>
 
             <!-- ============ 页面4：设置 ============ -->
@@ -766,24 +743,24 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <LinearLayout android:id="@+id/navStatus" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1.45" android:layout_width="0dp" android:layout_height="match_parent">
+            <LinearLayout android:id="@+id/navStatus" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1.6" android:layout_width="0dp" android:layout_height="match_parent">
                 <ImageView android:id="@+id/iconStatus" android:src="@drawable/ic_tab_status" android:layout_width="20dp" android:layout_height="20dp" />
-                <TextView android:id="@+id/labelStatus" android:text="@string/nav_status" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:id="@+id/labelStatus" android:text="@string/nav_status" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="8dp" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navRun" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+            <LinearLayout android:id="@+id/navRun" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.8" android:layout_width="0dp" android:layout_height="match_parent">
                 <ImageView android:id="@+id/iconRun" android:src="@drawable/ic_tab_run" android:layout_width="20dp" android:layout_height="20dp" />
-                <TextView android:id="@+id/labelRun" android:text="@string/nav_run" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:id="@+id/labelRun" android:text="@string/nav_run" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="8dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navFeature" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+            <LinearLayout android:id="@+id/navFeature" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.8" android:layout_width="0dp" android:layout_height="match_parent">
                 <ImageView android:id="@+id/iconFeature" android:src="@drawable/ic_tab_driver" android:layout_width="20dp" android:layout_height="20dp" />
-                <TextView android:id="@+id/labelFeature" android:text="@string/nav_feature" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:id="@+id/labelFeature" android:text="@string/nav_feature" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="8dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navSettings" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+            <LinearLayout android:id="@+id/navSettings" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.8" android:layout_width="0dp" android:layout_height="match_parent">
                 <ImageView android:id="@+id/iconSettings" android:src="@drawable/ic_tab_about" android:layout_width="20dp" android:layout_height="20dp" />
-                <TextView android:id="@+id/labelSettings" android:text="@string/nav_settings" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                <TextView android:id="@+id/labelSettings" android:text="@string/nav_settings" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="8dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var labelSettings: TextView
     private var currentPage = 0
     private var indicatorX = 0f
-    private var navWeights = floatArrayOf(1.45f, 0.85f, 0.85f, 0.85f)
+    private var navWeights = floatArrayOf(1.6f, 0.8f, 0.8f, 0.8f)
     private var navLayoutAnimator: ValueAnimator? = null
 
     // 主页进度卡片
@@ -1179,7 +1179,7 @@ class MainActivity : AppCompatActivity() {
         }
         navLayoutAnimator?.cancel()
         val start = navWeights.copyOf()
-        val target = FloatArray(tabs.size) { if (it == index) 1.45f else 0.85f }
+        val target = FloatArray(tabs.size) { if (it == index) 1.6f else 0.8f }
         val d = resources.displayMetrics.density
         val total = navContainer.width.toFloat()
 
