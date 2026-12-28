@@ -1631,8 +1631,11 @@ done
             val bsz = intArrayOf(1024, 512, 1024, 512, 1024, 256, 1536, 64, 2048)[phase % 9]
             val p = intArrayOf(2304, 2560, 2560, 2304)[phase % 4]
             val g = intArrayOf(25, 40, 40, 25)[phase % 4]
+            // 【2026-12-28】22:35/22:50 两次重启最后都停在 2364 + delay=144/160；
+            // 前两次 44us 档已移除，这里再把高 delay（136~208）裁掉，上限压到 128us，
+            // 保留 12:44/13:27 成功实证的 60/104 等档位。
             val delays = "40,48,52,56,60,64,68,72,76,80,84,88,96,112,104,48,52,56," +
-                "60,64,68,72,76,80,84,48,56,64,72,80,120,128,136,144,160,176,192,208"
+                "60,64,68,72,76,80,84,48,56,64,72,80,120,128"
             return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " +
                 "KP_BEHIND_SIZE=$bsz REBIRTH_PREFILL_PLAIN=$p REBIRTH_GROOM_WAIT_MS=$g " +
                 "REBIRTH_DELAYS=$delays "
