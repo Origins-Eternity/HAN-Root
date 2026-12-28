@@ -149,6 +149,15 @@ class MainActivity : AppCompatActivity() {
     private var wakeLock: PowerManager.WakeLock? = null
     private val logBuf = StringBuilder()
     private val logLock = Any()
+    // 6/7 insmod、7/7 收尾阶段日志密集：合并 TextView 刷新，避免每条日志都全量 toString 卡主线程
+    private var logUiPending = false
+    private val logUiRunnable = Runnable {
+        logUiPending = false
+        if (isFinishing || isDestroyed) return@Runnable
+        val text = synchronized(logLock) { logBuf.toString() }
+        tvLog.text = text
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
     private lateinit var logFile: File
     private var logModel = "UNKNOWN"
     private var logTimeTag = ""
@@ -1148,28 +1157,48 @@ class MainActivity : AppCompatActivity() {
 
     /** 只切页面内容（供 onCreate 恢复用，无动画） */
     private fun showPagesOnly(index: Int) {
-        pageStatus.visibility = if (index == 0) View.VISIBLE else View.GONE
-        pageRun.visibility = if (index == 1) View.VISIBLE else View.GONE
-        pageFeature.visibility = if (index == 2) View.VISIBLE else View.GONE
-        pageSettings.visibility = if (index == 3) View.VISIBLE else View.GONE
+        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
+        for (i in pages.indices) {
+            pages[i].apply {
+                visibility = if (i == index) View.VISIBLE else View.GONE
+                translationX = 0f
+                alpha = 1f
+            }
+        }
     }
 
-    /** 切换页面 + 导航动画（药丸滑动 + 图标渐变 + 文字淡入 + 页面淡入） */
+    /** 切换页面 + 导航动画（药丸滑动 + 图标渐变 + 文字淡入 + 页面横向平移淡入） */
     private fun switchPage(index: Int) {
         if (index == currentPage && pageStatus.visibility == View.VISIBLE) return
+        val prev = currentPage
         currentPage = index
         prefs.edit().putInt("page", index).apply()
         if (index == 2) refreshFeatureStatus()
 
-        // 页面淡入
+        // 按导航方向横向平移进入（右切从右进、左切从左进）
+        val dir = if (index >= prev) 1f else -1f
+        val slidePx = (resources.displayMetrics.widthPixels * 0.16f).coerceAtMost(120f)
         val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
         for (i in pages.indices) {
             if (i == index) {
-                pages[i].visibility = View.VISIBLE
-                pages[i].alpha = 0f
-                pages[i].animate().alpha(1f).setDuration(220).start()
+                val v = pages[i].apply {
+                    visibility = View.VISIBLE
+                    translationX = dir * slidePx
+                    alpha = 0f
+                }
+                v.animate()
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(240)
+                    .setInterpolator(DecelerateInterpolator(1.4f))
+                    .withEndAction { v.translationX = 0f; v.alpha = 1f }
+                    .start()
             } else {
-                pages[i].visibility = View.GONE
+                pages[i].apply {
+                    visibility = View.GONE
+                    translationX = 0f
+                    alpha = 1f
+                }
             }
         }
 
@@ -2466,8 +2495,10 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
         runOnUiThread {
-            tvLog.text = logBuf.toString()
-            logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+            if (!logUiPending) {
+                logUiPending = true
+                tipHandler.post(logUiRunnable)
+            }
         }
     }
 

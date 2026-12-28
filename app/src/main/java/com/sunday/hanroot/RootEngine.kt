@@ -677,7 +677,8 @@ fi
         for (channel in channels) {
             val r = runCatching {
                 when (channel) {
-                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 5_000), log = log)
+                    0 -> execIndependentSu(cmd,
+                        minOf(timeoutMs, if (timeoutMs <= 8_000) 5_000 else 12_000), log = log)
                     1 -> exec("su -c '$quoted'", timeoutMs, log = log)
                     else -> execLocalRoot(cmd, timeoutMs, log = log)
                 }
@@ -2161,7 +2162,7 @@ done
     private fun rootExec(cmd: String, timeoutMs: Int = 60_000): ExecResult {
         if (System.currentTimeMillis() >= hanSuUnavailableUntil) {
             val viaHanSu = runCatching {
-                execIndependentSu(cmd, minOf(timeoutMs, 5_000))
+                execIndependentSu(cmd, minOf(timeoutMs, 12_000))
             }.getOrNull()
             if (viaHanSu != null && !execDenied(viaHanSu)) return viaHanSu
         }
