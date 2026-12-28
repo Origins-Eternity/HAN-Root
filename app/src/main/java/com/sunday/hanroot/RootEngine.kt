@@ -596,26 +596,42 @@ fi
      * 供一键 Root 收尾、修复 LSPosed 与兜底复活共用。
      */
     private val daemonLock = Any()
+    @Volatile private var daemonRebuildUntil = 0L
 
     fun ensureKsuContextDaemon(): Boolean = synchronized(daemonLock) {
+        val now = System.currentTimeMillis()
+        if (now < daemonRebuildUntil) return false
+        daemonRebuildUntil = now + 5_000
         // 【2026-12-27 MAG-AN00 14:59 实测】卡死的 u:r:ueventd:s0 守护不响应 SIGTERM，
         // 普通 pkill -x 杀不掉、仍占着 14444；新 root_payload bind 失败后只 sleep 不服务，
         // 而 su -c 返回 0 让旧逻辑误判重建成功。改为 SIGKILL + 等端口释放 + 实测 han_su id，
         // 失败再强杀重试一次；synchronized 防止 DONE 收尾与 reviveHanSu 并发互杀。
         fun rebuild(forceOnly: Boolean): Boolean {
-            // 【2026-12-27 22:35 实测】pwn_stage 经 ptrace 拉起的旧守护 comm 可能不是
-            // root_payload，单靠 `pkill -9 -x` 杀不掉、仍占着 14444；追加 cmdline 匹配
-            // （`[r]` 避免误杀 pkill 自身），并把新守护 stderr 留档便于定位。
+            // 【2026-12-28 PGT-AN10 15:01~15:09 实测】杀旧守护与拉新守护必须在两条独立命令里执行：
+            // 旧实现把 `pkill -9 -f '[r]oot_payload --serve'` 和 `setsid .../root_payload --serve`
+            // 拼在同一条 `su -c` 中，pkill -f 会匹配到外层 sh -c 自身命令行里的
+            // `root_payload --serve` 并把它 SIGKILL（exit=137），新守护根本没启动，
+            // 导致 14444 一直连不上、han_su 每次探测卡满 8s，表现为修复 LSP 卡死。
             val kill = "pkill -9 -x root_payload 2>/dev/null; " +
                 "pkill -9 -f '[r]oot_payload --serve' 2>/dev/null; sleep 0.8"
-            val launch = if (forceOnly) kill else
-                "$kill; setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
+            val killQuoted = kill.replace("'", "'\\''")
+            val killR = runCatching { exec("su -c '$killQuoted'", 8_000) }.getOrNull()
+            if (killR != null && killR.exitCode == 137) {
+                logSink?.invoke("HAN_SU_REBUILD_KILL_SELF_KILLED")
+                return false
+            }
+            // pkill 退出码 1 表示「没有匹配进程」，同样算清理完成
+            if (forceOnly) return killR != null && (killR.exitCode == 0 || killR.exitCode == 1)
+            val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
             val quoted = launch.replace("'", "'\\''")
             val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
             val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
                 !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
                 runCatching { execLocalRoot(launch, 8_000).exitCode == 0 }.getOrDefault(false)
-            if (!started) return false
+            if (!started) {
+                logSink?.invoke("HAN_SU_REBUILD_LAUNCH_FAIL: shizuku=${viaShizuku?.exitCode}")
+                return false
+            }
             if (forceOnly) return true
             Thread.sleep(400)
             for (i in 0..1) {
@@ -623,6 +639,7 @@ fi
                 if (probe != null && probe.exitCode == 0 &&
                     (probe.stdout + probe.stderr).contains("uid=0(root)")) {
                     hanSuUnavailableUntil = 0L
+                    daemonRebuildUntil = 0L
                     preferredSuChannel = 0
                     logSink?.invoke("HAN_SU_REVIVED: 14444 root 守护已切换到 u:r:ksu:s0")
                     return true
@@ -660,7 +677,7 @@ fi
         for (channel in channels) {
             val r = runCatching {
                 when (channel) {
-                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 12_000), log = log)
+                    0 -> execIndependentSu(cmd, minOf(timeoutMs, 5_000), log = log)
                     1 -> exec("su -c '$quoted'", timeoutMs, log = log)
                     else -> execLocalRoot(cmd, timeoutMs, log = log)
                 }
@@ -923,10 +940,17 @@ done
                 !status.contains("failed to connect", ignoreCase = true) &&
                 !status.contains("not running", ignoreCase = true)
 
+    /** 兼容不同 LSPosed 模块打包布局：daemon 可能在根目录或 bin/，也可能还在 modules_update */
+    private val FIND_LSP_DAEMON = """
+        D=""
+        for d in /data/adb/modules/zygisk_lsposed/daemon /data/adb/modules/zygisk_lsposed/bin/daemon /data/adb/modules_update/zygisk_lsposed/daemon /data/adb/modules_update/zygisk_lsposed/bin/daemon; do
+          [ -x "${'$'}d" ] && D="${'$'}d" && break
+        done
+    """.trimIndent()
+
     fun fixLsposed(): Result<String> = runCatching {
         val KSUD = "/data/adb/ksu/bin/ksud"
         val LSPCTL = "/data/adb/ksu/bin/lspctl"
-        val DAEMON = "/data/adb/modules/zygisk_lsposed/daemon"
 
         // 0) 先实测 su 通道本身能拿到 uid=0，再区分「通道坏」与「文件缺失」。
         //    【2026-12-25 MAG-AN00 实测】su 未通时 execSu 返回 127 / inaccessible or not found，
@@ -1006,12 +1030,15 @@ done
             throw IllegalStateException("MODULES_PENDING:模块已安装，尚未生效，需要软重启激活")
         }
         val dchk = execSu(
-            "[ -x $DAEMON ] && echo HAS_LSP || echo NO_LSP", timeoutMs = 8_000
+            "$FIND_LSP_DAEMON\n[ -n \"${'$'}D\" ] && echo \"HAS_LSP:${'$'}D\" || echo NO_LSP",
+            timeoutMs = 8_000
         )
         if (dchk.exitCode == 126 || dchk.exitCode == 127 || execDenied(dchk)) {
             throw IllegalStateException("Root 通道执行失败（exit=${dchk.exitCode}），请确认已在管理器给 HAN Root 授权")
         }
-        if (!(dchk.stdout + dchk.stderr).contains("HAS_LSP")) {
+        val daemonPath = Regex("""HAS_LSP:(.+)""")
+            .find(dchk.stdout + dchk.stderr)?.groupValues?.get(1)?.trim().orEmpty()
+        if (daemonPath.isEmpty()) {
             throw IllegalStateException(
                 "MISSING_MODULES:LSPosed 模块文件不完整（缺少 daemon），请在管理器重新安装 LSPosed 模块。"
             )
@@ -1062,7 +1089,7 @@ done
         if (!lspText.contains("LSPosed", ignoreCase = true) ||
             lspText.contains("cannot connect", ignoreCase = true)
         ) {
-            suLocal("setsid $DAEMON --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &")
+            suLocal("setsid $daemonPath --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &")
             for (i in 0 until 12) {
                 Thread.sleep(1000)
                 lspText = suLocal("$LSPCTL status 2>&1")
@@ -1151,7 +1178,10 @@ done
         }
         // ksud services 在软重启后会因 `services already started, skipping` 跳过模块脚本，
         // 这里直接拉唯一 daemon（脱离 App 生命周期），本地 su 通道执行。
-        suLocal("setsid /data/adb/modules/zygisk_lsposed/daemon --force " +
+        val dchk = suLocal("$FIND_LSP_DAEMON\n[ -n \"${'$'}D\" ] && echo \"HAS_LSP:${'$'}D\" || echo NO_LSP")
+        val daemonPath = Regex("""HAS_LSP:(.+)""").find(dchk)?.groupValues?.get(1)?.trim().orEmpty()
+        if (daemonPath.isEmpty()) return@runCatching "DAEMON_FILE_MISSING"
+        suLocal("setsid $daemonPath --force " +
             "</dev/null >/data/local/tmp/han_lspd.log 2>&1 &")
         var daemonOnline = false
         for (i in 0 until 20) {
@@ -2131,7 +2161,7 @@ done
     private fun rootExec(cmd: String, timeoutMs: Int = 60_000): ExecResult {
         if (System.currentTimeMillis() >= hanSuUnavailableUntil) {
             val viaHanSu = runCatching {
-                execIndependentSu(cmd, minOf(timeoutMs, 12_000))
+                execIndependentSu(cmd, minOf(timeoutMs, 5_000))
             }.getOrNull()
             if (viaHanSu != null && !execDenied(viaHanSu)) return viaHanSu
         }
