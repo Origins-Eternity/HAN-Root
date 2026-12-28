@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var pageStatus: View
     private lateinit var pageRun: View
-    private lateinit var pageDriver: View
+    private lateinit var pageFeature: View
     private lateinit var pageSettings: View
 
     // 底部胶囊导航
@@ -49,18 +49,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navIndicator: View
     private lateinit var navStatus: View
     private lateinit var navRun: View
-    private lateinit var navDriver: View
+    private lateinit var navFeature: View
     private lateinit var navSettings: View
     private lateinit var iconStatus: ImageView
     private lateinit var iconRun: ImageView
-    private lateinit var iconDriver: ImageView
+    private lateinit var iconFeature: ImageView
     private lateinit var iconSettings: ImageView
     private lateinit var labelStatus: TextView
     private lateinit var labelRun: TextView
-    private lateinit var labelDriver: TextView
+    private lateinit var labelFeature: TextView
     private lateinit var labelSettings: TextView
     private var currentPage = 0
     private var indicatorX = 0f
+    private var navWeights = floatArrayOf(1.45f, 0.85f, 0.85f, 0.85f)
+    private var navLayoutAnimator: ValueAnimator? = null
 
     // 主页进度卡片
     private lateinit var tvPercent: TextView
@@ -210,22 +212,22 @@ class MainActivity : AppCompatActivity() {
 
         pageStatus = findViewById(R.id.pageStatus)
         pageRun = findViewById(R.id.pageRun)
-        pageDriver = findViewById(R.id.pageDriver)
+        pageFeature = findViewById(R.id.pageFeature)
         pageSettings = findViewById(R.id.pageSettings)
 
         navContainer = findViewById(R.id.navContainer)
         navIndicator = findViewById(R.id.navIndicator)
         navStatus = findViewById(R.id.navStatus)
         navRun = findViewById(R.id.navRun)
-        navDriver = findViewById(R.id.navDriver)
+        navFeature = findViewById(R.id.navFeature)
         navSettings = findViewById(R.id.navSettings)
         iconStatus = findViewById(R.id.iconStatus)
         iconRun = findViewById(R.id.iconRun)
-        iconDriver = findViewById(R.id.iconDriver)
+        iconFeature = findViewById(R.id.iconFeature)
         iconSettings = findViewById(R.id.iconSettings)
         labelStatus = findViewById(R.id.labelStatus)
         labelRun = findViewById(R.id.labelRun)
-        labelDriver = findViewById(R.id.labelDriver)
+        labelFeature = findViewById(R.id.labelFeature)
         labelSettings = findViewById(R.id.labelSettings)
 
         tvPercent = findViewById(R.id.tvPercent)
@@ -296,7 +298,7 @@ class MainActivity : AppCompatActivity() {
         // 导航点击（带动画）
         navStatus.setOnClickListener { switchPage(0) }
         navRun.setOnClickListener { switchPage(1) }
-        navDriver.setOnClickListener { switchPage(2) }
+        navFeature.setOnClickListener { switchPage(2) }
         navSettings.setOnClickListener { switchPage(3) }
         btnLoadTwt.setOnClickListener { confirmLoadTwt() }
         btnRefreshTwt.setOnClickListener { refreshTwtStatus() }
@@ -1110,7 +1112,7 @@ class MainActivity : AppCompatActivity() {
     private fun showPagesOnly(index: Int) {
         pageStatus.visibility = if (index == 0) View.VISIBLE else View.GONE
         pageRun.visibility = if (index == 1) View.VISIBLE else View.GONE
-        pageDriver.visibility = if (index == 2) View.VISIBLE else View.GONE
+        pageFeature.visibility = if (index == 2) View.VISIBLE else View.GONE
         pageSettings.visibility = if (index == 3) View.VISIBLE else View.GONE
     }
 
@@ -1122,7 +1124,7 @@ class MainActivity : AppCompatActivity() {
         if (index == 2) refreshTwtStatus()
 
         // 页面淡入
-        val pages = arrayOf(pageStatus, pageRun, pageDriver, pageSettings)
+        val pages = arrayOf(pageStatus, pageRun, pageFeature, pageSettings)
         for (i in pages.indices) {
             if (i == index) {
                 pages[i].visibility = View.VISIBLE
@@ -1133,17 +1135,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 药丸 indicator 滑动到目标 tab
-        moveIndicator(index, animate = true)
-
+        // 图标着色 + 文字淡入，再按动态权重滑动药丸到目标 tab
         applyNavState(index, animate = true)
+        moveIndicator(index, animate = true)
         findViewById<ScrollView>(R.id.rootScroll).scrollTo(0, 0)
     }
 
     /** 导航图标着色 + 文字显隐（选中项显示文字，未选中仅图标） */
     private fun applyNavState(index: Int, animate: Boolean) {
-        val icons = arrayOf(iconStatus, iconRun, iconDriver, iconSettings)
-        val labels = arrayOf(labelStatus, labelRun, labelDriver, labelSettings)
+        val icons = arrayOf(iconStatus, iconRun, iconFeature, iconSettings)
+        val labels = arrayOf(labelStatus, labelRun, labelFeature, labelSettings)
         val activeColor = ContextCompat.getColor(this, R.color.nav_active_text)
         val inactiveColor = ContextCompat.getColor(this, R.color.nav_inactive)
         for (i in icons.indices) {
@@ -1165,39 +1166,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** indicator 平移到目标 tab：中英文统一宽度，选中时一样饱满 */
+    /**
+     * 动态间距 + indicator 平移：选中 tab 用更大权重容纳原字号图标+文字，
+     * 其余 3 个仅显示图标、间距自动收窄，避免缩小原有字体。
+     */
     private fun moveIndicator(index: Int, animate: Boolean) {
-        val tabs = arrayOf(navStatus, navRun, navDriver, navSettings)
+        val tabs = arrayOf(navStatus, navRun, navFeature, navSettings)
         if (index !in tabs.indices) return
-        navContainer.post {
-            val tab = tabs[index]
-            val d = resources.displayMetrics.density
+        if (navContainer.width <= 0) {
+            navContainer.post { moveIndicator(index, animate) }
+            return
+        }
+        navLayoutAnimator?.cancel()
+        val start = navWeights.copyOf()
+        val target = FloatArray(tabs.size) { if (it == index) 1.45f else 0.85f }
+        val d = resources.displayMetrics.density
+        val total = navContainer.width.toFloat()
 
-            // 中英文统一药丸宽度 = tab 宽 - 左右各 3dp，保证 4 tab 时英文 Settings 也能完整放进
-            val targetW = tab.width - (6 * d).toInt()
-            val targetX = tab.left + (tab.width - targetW) / 2f
-
-            if (animate) {
-                val wAnim = ValueAnimator.ofInt(navIndicator.width, targetW).apply {
-                    addUpdateListener {
-                        navIndicator.layoutParams.width = it.animatedValue as Int
-                        navIndicator.requestLayout()
-                    }
-                }
-                val xAnim = ObjectAnimator.ofFloat(navIndicator, "translationX", indicatorX, targetX).apply {
-                    interpolator = DecelerateInterpolator(1.2f)
-                }
-                android.animation.AnimatorSet().apply {
-                    duration = 320
-                    playTogether(wAnim, xAnim)
-                    start()
-                }
-            } else {
-                navIndicator.layoutParams.width = targetW
-                navIndicator.requestLayout()
-                navIndicator.translationX = targetX
+        fun apply(w: FloatArray) {
+            navWeights = w
+            val sum = w.sum()
+            var x = 0f
+            var activeW = 0f
+            for (i in tabs.indices) {
+                val lp = tabs[i].layoutParams as LinearLayout.LayoutParams
+                lp.weight = w[i]
+                tabs[i].layoutParams = lp
+                val wi = total * w[i] / sum
+                if (i == index) activeW = wi
+                if (i < index) x += wi
             }
-            indicatorX = targetX
+            val pillW = activeW - (8 * d)
+            val pillX = x + (activeW - pillW) / 2f
+            navIndicator.layoutParams.width = pillW.toInt()
+            navIndicator.requestLayout()
+            navIndicator.translationX = pillX
+            indicatorX = pillX
+        }
+
+        if (animate) {
+            navLayoutAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 320
+                interpolator = DecelerateInterpolator(1.2f)
+                addUpdateListener {
+                    val p = it.animatedValue as Float
+                    apply(FloatArray(tabs.size) { i -> start[i] + (target[i] - start[i]) * p })
+                }
+                start()
+            }
+        } else {
+            apply(target)
         }
     }
 

@@ -332,16 +332,16 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ============ 页面3：驱动（TwT） ============ -->
+            <!-- ============ 页面3：功能（含 TwT 驱动） ============ -->
             <LinearLayout
-                android:id="@+id/pageDriver"
+                android:id="@+id/pageFeature"
                 android:orientation="vertical"
                 android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
                 <TextView
-                    android:text="@string/twt_title"
+                    android:text="@string/nav_feature"
                     android:textSize="26sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary"
@@ -358,7 +358,7 @@
                     android:layout_height="wrap_content">
 
                     <TextView
-                        android:text="@string/twt_card"
+                        android:text="@string/twt_title"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary"
@@ -766,24 +766,24 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <LinearLayout android:id="@+id/navStatus" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
-                <ImageView android:id="@+id/iconStatus" android:src="@drawable/ic_tab_status" android:layout_width="18dp" android:layout_height="18dp" />
-                <TextView android:id="@+id/labelStatus" android:text="@string/nav_status" android:textSize="11sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="5dp" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <LinearLayout android:id="@+id/navStatus" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1.45" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconStatus" android:src="@drawable/ic_tab_status" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelStatus" android:text="@string/nav_status" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navRun" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
-                <ImageView android:id="@+id/iconRun" android:src="@drawable/ic_tab_run" android:layout_width="18dp" android:layout_height="18dp" />
-                <TextView android:id="@+id/labelRun" android:text="@string/nav_run" android:textSize="11sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="5dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <LinearLayout android:id="@+id/navRun" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconRun" android:src="@drawable/ic_tab_run" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelRun" android:text="@string/nav_run" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navDriver" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
-                <ImageView android:id="@+id/iconDriver" android:src="@drawable/ic_tab_driver" android:layout_width="18dp" android:layout_height="18dp" />
-                <TextView android:id="@+id/labelDriver" android:text="@string/nav_driver" android:textSize="11sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="5dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <LinearLayout android:id="@+id/navFeature" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconFeature" android:src="@drawable/ic_tab_driver" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelFeature" android:text="@string/nav_feature" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/navSettings" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="1" android:layout_width="0dp" android:layout_height="match_parent">
-                <ImageView android:id="@+id/iconSettings" android:src="@drawable/ic_tab_about" android:layout_width="18dp" android:layout_height="18dp" />
-                <TextView android:id="@+id/labelSettings" android:text="@string/nav_settings" android:textSize="11sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="5dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <LinearLayout android:id="@+id/navSettings" android:orientation="horizontal" android:gravity="center" android:clickable="true" android:focusable="true" android:layout_weight="0.85" android:layout_width="0dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/iconSettings" android:src="@drawable/ic_tab_about" android:layout_width="20dp" android:layout_height="20dp" />
+                <TextView android:id="@+id/labelSettings" android:text="@string/nav_settings" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/nav_active_text" android:layout_marginStart="7dp" android:singleLine="true" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

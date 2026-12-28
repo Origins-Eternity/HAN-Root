@@ -9,9 +9,9 @@
         android:icon="@drawable/ic_tab_run"
         android:title="日志" />
     <item
-        android:id="@+id/nav_driver"
+        android:id="@+id/nav_feature"
         android:icon="@drawable/ic_tab_driver"
-        android:title="驱动" />
+        android:title="功能" />
     <item
         android:id="@+id/nav_about"
         android:icon="@drawable/ic_tab_about"

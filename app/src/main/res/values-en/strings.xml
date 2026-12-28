@@ -5,7 +5,7 @@
 
     <string name="nav_status">Status</string>
     <string name="nav_run">Log</string>
-    <string name="nav_driver">Driver</string>
+    <string name="nav_feature">Features</string>
     <string name="nav_settings">Settings</string>
 
     <string name="device_status">Device status</string>
@@ -210,9 +210,8 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="free_notice_ok">Got it</string>
     <string name="free_notice_no_more">Don\'t show again</string>
 
-    <!-- TwT driver -->
+    <!-- Features: TwT driver -->
     <string name="twt_title">TwT Driver</string>
-    <string name="twt_card">Driver info</string>
     <string name="twt_label_kernel">Kernel</string>
     <string name="twt_label_compat">Compatibility</string>
     <string name="twt_label_status">Status</string>

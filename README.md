@@ -14,7 +14,7 @@
 - Root 成功后清理 watchdog 计数，避免软重启被 rescue-party 抬成完整重启
 - 显示执行进度，失败时停止并说明原因；每次尝试单独保存日志，可在历史页回看
 - 修复 LSPosed：需要时先软重启重建 ZN 注入链，再拉起守护并重启 zygote
-- 底部导航「驱动」页：一键加载内置 TwT 驱动（MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7），运行时按 KASLR 读取 `kallsyms_lookup_name` 地址
+- 底部导航「功能」页：一键加载内置 TwT 驱动（MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7），运行时按 KASLR 读取 `kallsyms_lookup_name` 地址
 - 设置页可切换 SELinux 模式（强制执行 / 宽容模式）与 KSU 管理器
 - 启动时自动检查 GitHub 最新版本（设置页可关闭）
 
@@ -68,7 +68,7 @@
 
 ## 加载 TwT 驱动
 
-取得临时 Root 后，在底部导航「驱动」页可一键加载内置 `twt-5.15.194.ko`：
+取得临时 Root 后，在底部导航「功能」页可一键加载内置 `twt-5.15.194.ko`：
 
 1. 运行时从 `/proc/kallsyms` 读取 `kallsyms_lookup_name` 地址（KASLR 每次开机都变，不硬编码），置 `/sys/module/module/parameters/sig_enforce=0`，再用 `kallsyms_addr=0x...` 执行 `insmod`。
 2. 驱动会从 `/proc/modules`、`/sys/module`、`/proc/kallsyms` 自隐藏，可通过 `/sys/kernel/btf/TwT` 与 `dmesg | grep '[TwT]'` 判断状态，App 会自动显示加载结果与地址。
