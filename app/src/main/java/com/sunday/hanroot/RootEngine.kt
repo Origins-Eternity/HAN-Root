@@ -1835,7 +1835,7 @@ done
      * 驱动加载后会自隐藏 /proc/modules、/sys/module 与 /proc/kallsyms，
      * 但 /sys/kernel/btf/TwT 可见，dmesg 留有 [TwT]: module init success。
      */
-    data class TwtStatus(val loaded: Boolean, val kernel: String, val addr: String, val compat: Boolean)
+    data class TwtStatus(val loaded: Boolean, val kernel: String, val compat: Boolean)
 
     fun twtStatus(): TwtStatus {
         val kernel = deviceInfo().kernel
@@ -1846,9 +1846,7 @@ done
             execSu("dmesg 2>/dev/null | grep -F '[TwT]:' | tail -20", 8_000).stdout
         }.getOrDefault("") else ""
         val loaded = btf || dmesg.contains("module init success")
-        val addr = Regex("kallsyms_lookup_name_ptr from module param: (0x[0-9a-fA-F]+)")
-            .find(dmesg)?.groupValues?.get(1) ?: ""
-        return TwtStatus(loaded, kernel, addr, compat)
+        return TwtStatus(loaded, kernel, compat)
     }
 
     /**

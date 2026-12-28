@@ -71,7 +71,7 @@
 取得临时 Root 后，在底部导航「功能」页可一键加载内置 `twt-5.15.194.ko`：
 
 1. 运行时从 `/proc/kallsyms` 读取 `kallsyms_lookup_name` 地址（KASLR 每次开机都变，不硬编码），置 `/sys/module/module/parameters/sig_enforce=0`，再用 `kallsyms_addr=0x...` 执行 `insmod`。
-2. 驱动会从 `/proc/modules`、`/sys/module`、`/proc/kallsyms` 自隐藏，可通过 `/sys/kernel/btf/TwT` 与 `dmesg | grep '[TwT]'` 判断状态，App 会自动显示加载结果与地址。
+2. 驱动会从 `/proc/modules`、`/sys/module`、`/proc/kallsyms` 自隐藏，可通过 `/sys/kernel/btf/TwT` 与 `dmesg | grep '[TwT]'` 判断状态，App 会自动显示加载结果。
 3. 仅适配 `5.15.194-android13-8-gd1cdcc28f0f7`；无签名 ko 会触发 HISec `mod-sign` 风险记录（实测 `risk=1` + 6 小时静态检查，不会立即重启），重启后失效；重复加载会叠加 hook，页面在已加载时禁用按钮。
 
 ## 构建

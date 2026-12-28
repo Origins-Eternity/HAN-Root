@@ -102,10 +102,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var valTwtKernel: TextView
     private lateinit var valTwtCompat: TextView
     private lateinit var valTwtStatus: TextView
-    private lateinit var valTwtAddr: TextView
     private lateinit var tvTwtResult: TextView
     private lateinit var btnLoadTwt: Button
-    private lateinit var btnRefreshTwt: Button
     private lateinit var valLspStatus: TextView
     private lateinit var valZygiskStatus: TextView
     private var twtBusy = false
@@ -256,10 +254,8 @@ class MainActivity : AppCompatActivity() {
         valTwtKernel = findViewById(R.id.valTwtKernel)
         valTwtCompat = findViewById(R.id.valTwtCompat)
         valTwtStatus = findViewById(R.id.valTwtStatus)
-        valTwtAddr = findViewById(R.id.valTwtAddr)
         tvTwtResult = findViewById(R.id.tvTwtResult)
         btnLoadTwt = findViewById(R.id.btnLoadTwt)
-        btnRefreshTwt = findViewById(R.id.btnRefreshTwt)
         valLspStatus = findViewById(R.id.valLspStatus)
         valZygiskStatus = findViewById(R.id.valZygiskStatus)
 
@@ -306,7 +302,6 @@ class MainActivity : AppCompatActivity() {
         navFeature.setOnClickListener { switchPage(2) }
         navSettings.setOnClickListener { switchPage(3) }
         btnLoadTwt.setOnClickListener { confirmLoadTwt() }
-        btnRefreshTwt.setOnClickListener { refreshTwtStatus() }
         // 提权前仍需要 Shizuku 授权；Root 后该行显示为已 Root，不再引导 Shizuku。
         rowShizuku.setOnClickListener {
             if (rootDone || shizukuReady) return@setOnClickListener
@@ -1866,7 +1861,6 @@ class MainActivity : AppCompatActivity() {
                 valTwtKernel.text = st.kernel.ifEmpty { getString(R.string.dash) }
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
                 valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
-                valTwtAddr.text = st.addr.ifEmpty { getString(R.string.dash) }
                 btnLoadTwt.isEnabled = !twtBusy && !st.loaded
                 btnLoadTwt.text = getString(if (twtBusy) R.string.twt_btn_loading else R.string.twt_btn_load)
             }
@@ -1910,7 +1904,6 @@ class MainActivity : AppCompatActivity() {
                 btnLoadTwt.text = getString(R.string.twt_btn_load)
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
                 valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
-                valTwtAddr.text = st.addr.ifEmpty { getString(R.string.dash) }
                 toast(summary)
                 appendLog("[TwT] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(400)}")
             }
