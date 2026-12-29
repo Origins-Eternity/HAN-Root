@@ -919,11 +919,19 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
     }
 
     /**
-     * 判断 KernelSU 是否真正就绪：只认本地 /system/bin/su 与 Shizuku su -c，
-     * 绝不用 14444 root_payload socket 判定（那是 [3/7] 提权留下的 ueventd 域独立 root，
-     * ko/su_compat 未就绪时照样返回 uid=0，会把失败流程误翻成「已 Root」）。
+     * 判断 KernelSU 是否真正就绪：
+     * 1) 优先本地 /system/bin/su 与 Shizuku su -c（probeKsuSu）；
+     * 2) App(uid 10332) 在 Enforcing 下可能被 SELinux 拦住 /system/bin/su，Shizuku 也可能未启动，
+     *    此时以 14444 守护自身 SELinux 域兜底：`han_su id` 返回 context=u:r:ksu:s0 说明守护
+     *    已经被 KernelSU su 重建过、su_compat 确实生效；若为 u:r:ueventd:s0，则是 [3/7]
+     *    pwn_stage 直接拉的独立 root，不代表 KSU 越狱，绝不能判成功。
      */
-    fun isKsuRootReady(): Boolean = probeKsuSu() != null
+    fun isKsuRootReady(): Boolean {
+        if (probeKsuSu() != null) return true
+        val out = runCatching { execIndependentSu("id", 4_000) }.getOrNull()
+            ?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+        return out.contains("uid=0(root)") && out.contains("context=u:r:ksu:s0")
+    }
 
     /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
      *  这类命令会打断 framework，回退到 Shizuku 远程进程会在 waitFor() 上永久卡死。 */
