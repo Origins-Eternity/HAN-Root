@@ -2357,11 +2357,10 @@ done
             # post-fs-data 补跑 apply_kernelsu_rules/sepolicy（实测 17:26 补跑后 17:28 su_compat 才生效）。
             # 【2026-12-28】条件轮询替代开头的盲等 sleep 2（快时 1~2s 即可继续）：
             # 轮询 /proc/modules 出现 kernelsu 且 /data/adb/ksud 可执行（0.2s 间隔、最多 4s）。
-            # 【2026-12-29 6/7 卡住回归修复】late-load 必须保持后台异步、不能加 timeout 6：
-            # 它要切到 init 挂载命名空间、重装 /data/adb/ksud、初始化 feature/su_compat
-            # （/system/bin/su 就是这一步创建的），长开机/高负载/硬重启后可能超过 6s；
-            # 之前用 `timeout 6 ... late-load` 同步跑会把未完成的 late-load 直接杀掉，
-            # 导致 /system/bin/su 缺失、40s 内 su 一直不可用（13:28 现场）。
+            # 【2026-12-29】late-load 保持后台异步；硬重启后 su_compat 的 /system/bin/su
+            # 会指向上一开机残留的 /data/adb/ksud（stat 可见但 open/exec 报 ENOENT），
+            # 此时 ksud late-load 从 u:r:ueventd:s0 域跑并不能重建 magic mount，
+            # 需由下面的 repairSuCompat() 用管理器 APK 内的 libksud.so 原子重装 /data/adb/ksud。
             i=0
             while [ "${'$'}i" -lt 20 ]; do
                 grep -qi kernelsu /proc/modules 2>/dev/null && [ -x /data/adb/ksud ] && break
@@ -2381,16 +2380,24 @@ done
         // 必须走 App 自身 /system/bin/su（execLocalRoot）；模块状态仍读 /proc/modules，不依赖 14444。
         var mod = ""
         var suOut = ""
+        var repaired = false
         for (i in 0 until 40) {
             Thread.sleep(1000)
             mod = execSafe("grep -i kernelsu /proc/modules 2>/dev/null", 5_000).trim()
             if (mod.contains("kernelsu") && mod.contains("Live")) {
-                val local = runCatching { execLocalRoot("id 2>&1", 8_000) }.getOrNull()
+                // 14444 守护偶发卡死时单次探测最多 3s，避免把 40s 窗口全耗在超时上
+                val local = runCatching { execLocalRoot("id 2>&1", 3_000) }.getOrNull()
                 suOut = if (local != null && (local.stdout + local.stderr).contains("uid=0"))
                     (local.stdout + local.stderr).trim()
                 else
-                    execSafe("su -c id 2>&1", 8_000).trim()
+                    execSafe("su -c id 2>&1", 4_000).trim()
                 if (suOut.contains("uid=0")) break
+                // 第 4 秒仍拿不到 su：重装 su_compat 的 /data/adb/ksud 并补跑 late-load
+                if (i == 3 && !repaired) {
+                    repaired = true
+                    val repairOut = repairSuCompat()
+                    if (repairOut.isNotBlank()) logSink?.invoke("[6/7] $repairOut")
+                }
             }
         }
         val suOk = suOut.contains("uid=0")
@@ -2433,6 +2440,42 @@ done
             if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
             if (!mod.contains("Live")) append('\n').append("KO_PROC_NOT_LIVE_BUT_SU_OK (14444 通道可能已卡死，Root 已生效)")
         }.trim()
+    }
+
+    /**
+     * 修复硬重启后 su_compat 悬空：KernelSU 把 /system/bin/su 重定向到 /data/adb/ksud，
+     * 硬重启前安装的旧 inode 在 kernel magic mount 的 stat hook 里仍可见（size/mtime 正常），
+     * 但 open/exec 报 ENOENT；而由 u:r:ueventd:s0 域 14444 守护拉起的 ksud late-load
+     * 无法重建 init 挂载命名空间里的 magic mount（输出为空、无 ksud 进程）。
+     * 实测 14:35 用管理器 APK 内 libksud.so 原子重装 /data/adb/ksud 后 su 立即恢复。
+     * 仅在 [6/7] 已 Live 但 su 连续 4s 不可用时执行一次，健康开机零开销。
+     */
+    private fun repairSuCompat(): String {
+        val cmd = """
+            MGR=${'$'}(pm path me.weishu.kernelsu 2>/dev/null | head -1 | sed 's/^package://')
+            if [ -n "${'$'}MGR" ]; then
+                unzip -p "${'$'}MGR" lib/arm64-v8a/libksud.so > /data/adb/ksud.hannew 2>/dev/null
+                if [ -s /data/adb/ksud.hannew ]; then
+                    chmod 755 /data/adb/ksud.hannew
+                    chown 0:0 /data/adb/ksud.hannew
+                    restorecon /data/adb/ksud.hannew 2>/dev/null
+                    mv -f /data/adb/ksud.hannew /data/adb/ksud
+                    echo "SU_COMPAT_REINSTALL size=${'$'}(stat -c %s /data/adb/ksud 2>/dev/null)"
+                else
+                    rm -f /data/adb/ksud.hannew
+                    echo SU_COMPAT_REINSTALL_EXTRACT_FAIL
+                fi
+            else
+                echo SU_COMPAT_REINSTALL_NO_MANAGER
+            fi
+            (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
+            sleep 1
+            (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+        """.trimIndent()
+        return runCatching {
+            val r = rootExec(cmd, 12_000)
+            (r.stdout + " " + r.stderr).trim()
+        }.getOrDefault("SU_COMPAT_REINSTALL_FAILED").ifBlank { "SU_COMPAT_REINSTALL_DONE" }
     }
 
     /** 第 6 步 loadKo 是否实测拿到 su uid=0；未拿到绝不把界面标成「已 Root」。 */
