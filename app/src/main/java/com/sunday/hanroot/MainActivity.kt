@@ -2327,8 +2327,16 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[5/7] 修补 ko 符号、vermagic 与管理器 UAPI")
                 appendLog("[5/7] KO=${RootEngine.deviceInfo().koAsset}")
                 val managerUapi = detectManagerUapi()
-                val patched = RootEngine.patchKo(managerUapi).getOrThrow().trim()
-                patched.lineSequence().forEach { appendLog("[5/7] $it") }
+                val patchResult = RootEngine.patchKo(managerUapi).getOrThrow()
+                patchResult.log.trim().lineSequence().filter { it.isNotBlank() }
+                    .forEach { appendLog("[5/7] $it") }
+                if (patchResult.unresolvedCount > 0) {
+                    val names = patchResult.unresolvedNames.joinToString(",").ifBlank { "见上方日志" }
+                    throw IllegalStateException(
+                        "ko_patch 仍有 ${patchResult.unresolvedCount} 个符号未解析（$names），" +
+                            "已中止，未进入 [6/7] insmod；该问题与第 3 步竞态无关，重启重试通常无效，请附日志反馈"
+                    )
+                }
                 appendLog("[5/7] OK UAPI$managerUapi")
 
                 step = 6
@@ -2400,7 +2408,14 @@ class MainActivity : AppCompatActivity() {
                     ?: "竞态未命中，请重启后再试（${e.javaClass.simpleName}）"
                 failReason = reason
                 appendLog("FAILED at step $step/7: $reason")
-                appendLog("竞态失败属正常，重启后再试；若持续第三步失败，请附日志反馈。")
+                // 只有第 3 步竞态失败才提示“重启再试”；[5/7]/[6/7] 是确定性的符号修补/模块加载失败，
+                // 旧文案会误导用户以为重启能解决（issue #5）。按步骤给出准确提示。
+                appendLog(when (step) {
+                    3 -> "竞态失败属正常，重启后再试；若持续第三步失败，请附日志反馈。"
+                    5 -> "符号修补失败：[5/7] 未通过，未进入模块加载；与第 3 步竞态无关，请附日志反馈。"
+                    6 -> "模块加载失败：[6/7] insmod 未成功；与第 3 步竞态无关，请勿反复重启重试，请附日志反馈。"
+                    else -> "若反复失败，请附日志反馈。"
+                })
                 // 失败后若 14444 仍有 root shell，说明是此前成功留下的残留，
                 // 避免用户把日志末尾的 uid=0(root) 误认为本次提权成功。
                 if (runCatching { RootEngine.isRooted() }.getOrDefault(false)) {
