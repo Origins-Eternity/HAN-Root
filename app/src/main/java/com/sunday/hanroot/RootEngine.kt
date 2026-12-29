@@ -1746,12 +1746,12 @@ done
             return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 REBIRTH_DELAYS=${delays[phase % delays.size]} "
         }
         val is515Default = deviceInfo().kernel.startsWith("5.15.")
-        // X60 GT (g240cf8782771)：【2026-12-29 完全回退 12-26 21:56 旧包】
-        // 旧包 payload A53843419_244004 带 CRASHMEM/STAGEA_OPTS，首轮 512/2560/40 +
-        // 完整原生 40 档 delay（40~208），CPU 扫描表 2364 在前、0147 在后；
-        // 后续改 0147 前置/默认 env/≤128us 上限后 [pwn-prev] 仍在 Stage A post-root
-        // （STEPPREFILL free=0 → STEP GROOM/PIPE）概率 panic。故整组参数与 payload 一起回退，
-        // 不做半套组合（旧 payload 不认新增的 REBIRTH_DELAYS/KP_BEHIND_SIZE 旋钮）。
+        // X60 GT (g240cf8782771)：【2026-12-29 与 39cf782（12-26 release 1.0.7）完全对齐】
+        // 该 commit 的 payload 为 A53843419_262000：编译期固定 CRED_URING_PREFILL_PLAIN=2048、
+        // groom 固定 20ms、默认 KP_BEHIND_SIZE=512，不认 REBIRTH_PREFILL_PLAIN/GROOM_WAIT_MS
+        // 和 REBIRTH_DELAYS；首轮 512/2560/40 + 完整原生 40 档 delay（40~208），CPU 扫描
+        // 2364 在前、0147 在后。二进制、exploit-src 源码和本函数均与 39cf782 逐字一致，
+        // 复现 12-26 13:27 PWN_SUCCESS 的完整环境（behind=512/prefill=2048/groom=20ms）。
         fun agi240ScanEnv(phase: Int): String {
             val bsz = intArrayOf(512, 1024, 256, 1536, 64, 2048)[phase % 6]
             val p = intArrayOf(2560, 2304, 2816, 2176, 2944)[phase % 5]
