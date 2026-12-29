@@ -2355,10 +2355,13 @@ done
             # HAN Root 的 insmod 来自 u:r:ueventd:s0 shell，而 magic-v2 是 ksud late-load 自己加载 ko。
             # late-load 切到 init 挂载命名空间、重装 /data/adb/ksud、初始化 feature；
             # post-fs-data 补跑 apply_kernelsu_rules/sepolicy（实测 17:26 补跑后 17:28 su_compat 才生效）。
-            # 【2026-12-28】条件轮询替代盲等 sleep 2 + sleep 3：
-            # 1) 轮询 /proc/modules 出现 kernelsu 且 /data/adb/ksud 可执行（0.2s 间隔、最多 4s）；
-            # 2) late-load 同步等完成（timeout 6，最多 6s）再跑 post-fs-data，
-            #    总上界 10s < rootExec 12s 上限，快时通常 1~2s 即可走完。
+            # 【2026-12-28】条件轮询替代开头的盲等 sleep 2（快时 1~2s 即可继续）：
+            # 轮询 /proc/modules 出现 kernelsu 且 /data/adb/ksud 可执行（0.2s 间隔、最多 4s）。
+            # 【2026-12-29 6/7 卡住回归修复】late-load 必须保持后台异步、不能加 timeout 6：
+            # 它要切到 init 挂载命名空间、重装 /data/adb/ksud、初始化 feature/su_compat
+            # （/system/bin/su 就是这一步创建的），长开机/高负载/硬重启后可能超过 6s；
+            # 之前用 `timeout 6 ... late-load` 同步跑会把未完成的 late-load 直接杀掉，
+            # 导致 /system/bin/su 缺失、40s 内 su 一直不可用（13:28 现场）。
             i=0
             while [ "${'$'}i" -lt 20 ]; do
                 grep -qi kernelsu /proc/modules 2>/dev/null && [ -x /data/adb/ksud ] && break
@@ -2366,7 +2369,8 @@ done
                 i=${'$'}((i+1))
             done
             if [ -x /data/adb/ksud ]; then
-                timeout 6 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
+                (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
+                sleep 2
                 (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
             fi
         """.trimIndent()
