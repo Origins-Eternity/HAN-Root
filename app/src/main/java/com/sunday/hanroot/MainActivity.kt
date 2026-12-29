@@ -107,7 +107,6 @@ class MainActivity : AppCompatActivity() {
     // 驱动页（TwT）
     private lateinit var valTwtKernel: TextView
     private lateinit var valTwtCompat: TextView
-    private lateinit var valTwtStatus: TextView
     private lateinit var btnLoadTwt: Button
     private lateinit var valLspStatus: TextView
     private lateinit var valZygiskStatus: TextView
@@ -270,7 +269,6 @@ class MainActivity : AppCompatActivity() {
 
         valTwtKernel = findViewById(R.id.valTwtKernel)
         valTwtCompat = findViewById(R.id.valTwtCompat)
-        valTwtStatus = findViewById(R.id.valTwtStatus)
         btnLoadTwt = findViewById(R.id.btnLoadTwt)
         valLspStatus = findViewById(R.id.valLspStatus)
         valZygiskStatus = findViewById(R.id.valZygiskStatus)
@@ -392,14 +390,17 @@ class MainActivity : AppCompatActivity() {
                                 showConfirmDialog(getString(titleRes), body) { openRootManager() }
                             } else if (msg.startsWith("NEED_SOFT_REBOOT:") ||
                                 msg.startsWith("MODULES_PENDING:")) {
-                                // 【2026-12-28】已安装 ZN 时 ksud soft-reboot 会触发
-                                // emulated-soft-reboot.sh 导致黑屏不开机，修复 LSP 流程绝不再执行软重启，
-                                // 只给出明确处置指引（纯提示弹窗，不触发任何重启）。
-                                appendLog("[LSP] 已拦截带 ZN 模块的软重启，避免黑屏：${msg.take(160)}")
+                                // 临时 Root 下完整重启会丢 ko，ZN/LSP 新装后只能靠软重启激活注入；
+                                // 确认后执行 ksud soft-reboot，完成后回来再点一次「修复 LSPosed」。
+                                appendLog("[LSP] 需要先软重启激活 Zygisk Next / LSPosed：${msg.take(160)}")
                                 showConfirmDialog(
                                     getString(R.string.lsposed_need_soft_reboot_title),
                                     getString(R.string.lsposed_need_soft_reboot_message)
-                                ) {}
+                                ) {
+                                    performPower(getString(R.string.soft_restarting)) {
+                                        RootEngine.softReboot()
+                                    }
+                                }
                             } else if (msg.contains("Root 通道") || msg.contains("授权")) {
                                 // 【2026-12-27】不再弹授权引导打断修复流程；真实原因直接展示，
                                 // 若是内置 su 守护未就绪，RootEngine 会先尝试重建为 ksu 域。
@@ -1973,7 +1974,6 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 valTwtKernel.text = st.kernel.ifEmpty { getString(R.string.dash) }
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
-                valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
                 applyTwtButtonState(st.loaded, twtBusy)
             }
         }
@@ -2010,7 +2010,6 @@ class MainActivity : AppCompatActivity() {
                 val detail = res.getOrNull() ?: res.exceptionOrNull()?.message.orEmpty()
                 val summary = getString(if (ok) R.string.twt_ok else R.string.twt_fail)
                 valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
-                valTwtStatus.text = getString(if (st.loaded) R.string.twt_loaded else R.string.twt_not_loaded)
                 applyTwtButtonState(st.loaded, false)
                 toast(summary)
                 // 详细结果只写日志页，不在功能页展示大段输出

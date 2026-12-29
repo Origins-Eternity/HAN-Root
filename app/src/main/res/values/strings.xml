@@ -54,7 +54,7 @@
     <string name="lsposed_ready">LSPosed 已就绪</string>
     <string name="lsposed_need_reboot">LSPosed daemon 已启动，但仍未连接 system_server。请再点一次修复重试，或重启手机后重新一键 Root。</string>
     <string name="lsposed_need_soft_reboot_title">需要先软重启</string>
-    <string name="lsposed_need_soft_reboot_message">Zygisk Next / LSPosed 尚未注入当前 zygote。已安装 Zygisk Next 时执行软重启会触发其 emulated-soft-reboot.sh，导致黑屏不开机或丢失临时 Root，因此已禁止自动软重启。请在管理器卸载并重新安装 Zygisk Next 模块，完整重启后再跑一次一键 Root，然后点「修复 LSPosed」。</string>
+    <string name="lsposed_need_soft_reboot_message">Zygisk Next / LSPosed 已安装但尚未注入，需要先软重启激活模块。软重启保留临时 Root，完成后回来再点「修复 LSPosed」。是否现在执行？</string>
     <string name="phase_rooted">已 Root</string>
     <string name="tip_rooted">临时 Root 重启后失效</string>
     <string name="busy_no_switch">执行中</string>
@@ -218,8 +218,8 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
 
     <!-- 功能页 -->
     <string name="feature_lsp_card">模块框架</string>
-    <string name="feature_lsp_status">LSPosed 状态</string>
-    <string name="feature_zygisk_status">Zygisk 状态</string>
+    <string name="feature_lsp_status">LSPosed</string>
+    <string name="feature_zygisk_status">Zygisk</string>
     <string name="lsposed_not_ready">未加载</string>
     <string name="feature_zygisk_loaded">已加载</string>
     <string name="need_soft_reboot">需要软重启</string>
