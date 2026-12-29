@@ -216,6 +216,54 @@ done
     }
 
     /**
+     * 定向激活 Zygisk Next（替代带 ZN 时的 ksud soft-reboot）：
+     * ksud soft-reboot 会重置 sys.boot_completed 并 stop/start 整个 framework，带 ZN 模块时
+     * 在 Honor 上会被 bootfail 判成启动失败升级为硬重启（丢临时 Root）；这里只停 zygote →
+     * 应用 modules_update 里的 ZN → 执行 ZN post-fs-data.sh 拉起 zygiskd → 预拉 lspd → 启 zygote，
+     * 不改 boot_completed、不触发 bootfail，ko/内置 su 均保留。
+     */
+    private val ZN_ACTIVATE_SCRIPT: String = """#!/system/bin/sh
+LOG=/data/local/tmp/han_zn_activate.log
+echo "START ${'$'}(date '+%H:%M:%S')" > "${'$'}LOG"
+# 1) 应用 modules_update 里待生效的 ZN 模块（对应 KSU handle_updated_modules 的最小步骤）
+if [ -d /data/adb/modules_update/zygisksu ]; then
+  rm -rf /data/adb/modules/zygisksu
+  mv /data/adb/modules_update/zygisksu /data/adb/modules/zygisksu
+  rm -f /data/adb/modules/zygisksu/update
+  echo "MODULE_APPLIED" >> "${'$'}LOG"
+fi
+MODDIR=/data/adb/modules/zygisksu
+if [ ! -x "${'$'}MODDIR/bin/zygiskd" ]; then
+  echo "NO_ZYGISKD" >> "${'$'}LOG"
+  exit 1
+fi
+# 2) 先停 zygote：避免 zygiskd 对运行中的 zygote 做 live ptrace 注入触发 AP_S_PANIC 硬重启
+# 兜底：8 秒后无论脚本走到哪一步都确保 zygote 被拉起
+( sleep 8; setprop ctl.start zygote ) >/dev/null 2>&1 &
+setprop ctl.stop zygote
+i=0
+while [ -n "${'$'}(pidof zygote64)" ] && [ ${'$'}i -lt 60 ]; do sleep 0.1; i=${'$'}((i+1)); done
+echo "ZYGOTE_STOPPED i=${'$'}i pid=${'$'}(pidof zygote64)" >> "${'$'}LOG"
+# 3) zygote 已停，执行 ZN 官方 post-fs-data.sh 启动 zygiskd daemon
+cd "${'$'}MODDIR" || exit 1
+timeout 10 sh "${'$'}MODDIR/post-fs-data.sh" >/dev/null 2>&1
+echo "ZN_POSTFS rc=${'$'}? zygiskd=${'$'}(pidof zygiskd)" >> "${'$'}LOG"
+sleep 1
+# 4) 预拉 LSPosed daemon，让新 system_server 启动后能直接连上 bridge
+D=""
+for p in /data/adb/modules/zygisk_lsposed/daemon /data/adb/modules/zygisk_lsposed/bin/daemon; do
+  [ -x "${'$'}p" ] && D="${'$'}p" && break
+done
+if [ -n "${'$'}D" ]; then
+  (setsid "${'$'}D" --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &)
+  echo "LSPD_LAUNCHED ${'$'}D" >> "${'$'}LOG"
+fi
+# 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
+setprop ctl.start zygote
+echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+"""
+
+    /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
      * 【坑 2026-12-20】ksud 必须在 ksu 的 su context 下执行，不能用 14444 socket
      * （u:r:ueventd:s0 下 ksud 静默失败且 socket 执行器把 exit 恒写成 0）。
@@ -262,13 +310,12 @@ done
             }
             return r
         }
-        // 【2026-12-29】临时 Root 下完整重启会丢 ko，Zygisk Next 新装/更新后只能靠 ksud soft-reboot
-        // 在 on_post_fs_data 里应用 modules_update 并重启 zygote 完成注入，因此不能再按
-        // 「znctl 未注入」一刀切拦截（否则「提示需要软重启」和「软重启被拦截」形成死锁）。
-        // 这里区分两种状态仅用于日志：
-        //   ① pending=1：ZN 刚安装/更新，文件还在 modules_update 或 modules/zygisksu 缺 bin；
-        //   ② pending=0：模块已应用，但守护当前未注入（znctl 异常/已退出）。
-        // 两种情况都放行，由 KSU 的 soft-reboot 流程重新执行 ZN 的 post-fs-data.sh 拉起 zygiskd。
+        // 【2026-12-29】带 ZN 模块时不再调用 ksud soft-reboot：它会重置 sys.boot_completed 并
+        // stop/start 整个 framework，在 Honor 上带 ZN 时会被 bootfail 判成启动失败升级为硬重启
+        // （临时 Root 丢失）。改为定向 zygote 重启（见 ZN_ACTIVATE_SCRIPT）：
+        //   ① ZN 刚安装/更新（pending）：modules_update 里有完整模块，modules/zygisksu 缺 bin/update 标记；
+        //   ② ZN 已应用但未注入（如 Could not connect to service!）：zygote 启动时没注入。
+        //   ③ ZN 状态为「User requested to exit!」：按用户要求必须拦截，避免黑屏/硬重启。
         val znModuleExists = runCatching {
             softSu(
                 "if [ -d /data/adb/modules/zygisksu ] || [ -d /data/adb/modules_update/zygisksu ]; " +
@@ -288,16 +335,32 @@ done
                 )
             }.getOrNull()?.let { it.stdout + it.stderr }.orEmpty()
             val znPending = znProbe.contains("ZN_PENDING=1")
-            if (znPending) {
-                logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=1 (首次安装/更新待应用，允许软重启注入)")
-            } else {
-                val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
-                    .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
-                val znHealthy = isZygiskInjected(znText)
-                logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=0 healthy=$znHealthy (允许软重启重新注入) ${znText.take(120)}")
+            val znText = if (znPending) "" else runCatching {
+                softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000)
+            }.getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+            if (!znPending && znText.contains("User requested to exit", ignoreCase = true)) {
+                logSink?.invoke("SOFT_REBOOT_ZN_BLOCKED: User requested to exit ${znText.take(120)}")
+                throw IllegalStateException(
+                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 当前为「用户请求退出」状态，执行软重启会升级为硬重启并丢失临时 Root，已拦截。请完整重启后重新一键 Root 再试"
+                )
             }
+            val znHealthy = !znPending && isZygiskInjected(znText)
+            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=$znPending healthy=$znHealthy -> 改用定向 zygote 重启激活 ${znText.take(120)}")
+            runCatching {
+                val b64 = Base64.encodeToString(
+                    ZN_ACTIVATE_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                )
+                softSu(
+                    "echo '$b64' | base64 -d > /data/local/tmp/han_zn_activate.sh && " +
+                        "chmod 755 /data/local/tmp/han_zn_activate.sh; " +
+                        "setsid sh /data/local/tmp/han_zn_activate.sh </dev/null >/dev/null 2>&1 &",
+                    10_000
+                )
+            }.onSuccess { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCHED pending=$znPending") }
+                .onFailure { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCH_FAILED: ${it.message}") }
+            return@runCatching Unit
         } else {
-            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块未安装，允许软重启)")
+            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块未安装，走 ksud soft-reboot)")
         }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后

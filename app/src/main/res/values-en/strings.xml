@@ -71,7 +71,7 @@
     <string name="soft_restarting">Soft rebooting…</string>
     <string name="power_action_failed">Operation failed</string>
     <string name="soft_reboot_unsupported_title">Soft reboot blocked</string>
-    <string name="soft_reboot_unsupported_message">Zygisk Next is not properly injected; a soft reboot now may cause a black screen or lose root and has been blocked. Check znctl status or reinstall the Zygisk module and retry.</string>
+    <string name="soft_reboot_unsupported_message">Zygisk Next is in "User requested to exit" state; a soft reboot would escalate to a full reboot and lose temporary root, so it was blocked. Fully reboot and run one-click Root again.</string>
     <string name="wifi_risk_title">WiFi is off</string>
     <string name="wifi_risk_message">WiFi is off or its driver is not ready. A soft reboot may leave WiFi unable to turn back on until a full reboot. Continue anyway?</string>
     <string name="btn_retry_reboot">Reboot &amp; retry</string>
