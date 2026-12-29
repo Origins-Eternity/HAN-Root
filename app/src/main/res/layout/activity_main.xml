@@ -333,7 +333,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ============ 页面3：功能（含 TwT 驱动） ============ -->
+            <!-- ============ 页面3：功能（LSP/Zygisk 状态） ============ -->
             <LinearLayout
                 android:id="@+id/pageFeature"
                 android:orientation="vertical"
@@ -400,49 +400,6 @@
                     app:backgroundTint="@null"
                     android:stateListAnimator="@null"
                     android:layout_marginTop="10dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp" />
-
-                <LinearLayout
-                    android:orientation="vertical"
-                    android:background="@drawable/bg_card"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:layout_marginTop="16dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
-
-                    <TextView
-                        android:text="@string/twt_title"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary"
-                        android:layout_marginTop="14dp"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-
-                    <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
-                        <TextView android:text="@string/twt_label_kernel" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
-                        <TextView android:id="@+id/valTwtKernel" android:text="@string/dash" android:textSize="12sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-                    </LinearLayout>
-                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/card_stroke" />
-
-                    <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="12dp" android:paddingBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">
-                        <TextView android:text="@string/twt_label_compat" android:textSize="13sp" android:textColor="@color/text_secondary" android:layout_width="96dp" android:layout_height="wrap_content" />
-                        <TextView android:id="@+id/valTwtCompat" android:text="@string/compat_pending" android:textSize="13sp" android:textColor="@color/text_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btnLoadTwt"
-                    android:text="@string/twt_btn_load"
-                    android:textColor="@color/primary_text"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    android:background="@drawable/bg_btn_primary"
-                    app:backgroundTint="@null"
-                    android:stateListAnimator="@null"
-                    android:layout_marginTop="16dp"
                     android:layout_width="match_parent"
                     android:layout_height="52dp" />
 

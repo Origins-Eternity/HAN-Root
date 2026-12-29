@@ -857,8 +857,7 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         cmd: String,
         timeoutMs: Int = 8_000,
         accept: (ExecResult) -> Boolean = { !execDenied(it) },
-        log: Boolean = true,
-        skipHanSu: Boolean = false
+        log: Boolean = true
     ): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
         val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
@@ -866,8 +865,6 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         if (preferredSuChannel in 0..2) channels.add(preferredSuChannel)
         for (c in listOf(0, 1, 2)) if (c !in channels) channels.add(c)
         if (!shizukuOk) channels.remove(1)
-        // TwT insmod 走 14444 守护会触发 han_su "no response"（ko 实际已加载），必须绕开
-        if (skipHanSu) channels.remove(0)
         if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
         var first: ExecResult? = null
         var fallback: ExecResult? = null
@@ -2137,153 +2134,6 @@ done
             throw IllegalStateException("当前 SELinux: $state，内核已锁定，下次一键 Root 后生效")
         }
         state
-    }
-
-    /**
-     * TwT 驱动状态（MAG-AN00 / 5.15.194-android13-8-gd1cdcc28f0f7）。
-     * 驱动加载后会自隐藏 /proc/modules、/sys/module 与 /proc/kallsyms，
-     * 但 /sys/kernel/btf/TwT 可见，dmesg 留有 [TwT]: module init success。
-     */
-    data class TwtStatus(val loaded: Boolean, val kernel: String, val compat: Boolean)
-
-    private const val TWT_LOADED_MARKER = "$DEV/han_twt_loaded"
-
-    /** 成功加载 TwT 后写入本次 boot_id 标记：驱动自隐藏后 BTF/dmesg 偶发读不到时兜底 */
-    fun markTwtLoaded() {
-        val boot = bootId().orEmpty()
-        runCatching { execSu("echo '$boot' > $TWT_LOADED_MARKER 2>/dev/null", 8_000) }
-    }
-
-    fun twtStatus(): TwtStatus {
-        val kernel = deviceInfo().kernel
-        val compat = kernel.contains("5.15.194-android13-8-gd1cdcc28f0f7")
-        val btfLocal = runCatching { java.io.File("/sys/kernel/btf/TwT").exists() }.getOrDefault(false)
-        // 单次 su 查询同时覆盖 root 可见的 BTF、dmesg 与本次开机加载标记
-        val rootOut = runCatching {
-            execSu(
-                "[ -e /sys/kernel/btf/TwT ] && echo BTF_OK; " +
-                    "dmesg 2>/dev/null | grep -F '[TwT]:' | tail -20; " +
-                    "cat $TWT_LOADED_MARKER 2>/dev/null",
-                6_000
-            ).stdout
-        }.getOrDefault("")
-        val boot = bootId()
-        val markerOk = !boot.isNullOrEmpty() && rootOut.lineSequence().any { it.trim() == boot }
-        val loaded = btfLocal || rootOut.contains("BTF_OK") ||
-            rootOut.contains("module init success") || markerOk
-        return TwtStatus(loaded, kernel, compat)
-    }
-
-    /**
-     * 加载内置 TwT 驱动（单 ko，无外部脚本依赖）。
-     * kallsyms_lookup_name 受 KASLR 影响每次开机都变，必须运行时读 /proc/kallsyms；
-     * sig_enforce 置 0 后通过 module_param kallsyms_addr=0x... 传入 insmod。
-     */
-    /**
-     * 加载完整触控方案：先装 VTS 用户态触控镜像（隔离物理节点、建虚拟节点），
-     * 再加载 TwT 内核驱动；顺序不能反，twt 失败时自动回滚镜像。
-     * 每一步的返回码、输出、镜像状态与引擎日志都写入 logSink 便于排查。
-     */
-    fun loadTwtDriver(context: Context): Result<String> = runCatching {
-        val koName = "twt-5.15.194.ko"
-        val mirrorName = "vts-mirror.sh"
-        val extDir = context.getExternalFilesDir(null)
-            ?: throw IllegalStateException("外部存储不可用")
-        // [Touch] 日志同时落盘到 /data/local/tmp/han_twt_debug.log：TwT 硬重启后 App 内存日志
-        // 来不及保存，重启后仍可从 /data/local/tmp 直接读取到最后一步的 rc 与 dmesg。
-        fun touchLog(msg: String) {
-            logSink?.invoke("[Touch] $msg")
-            val escaped = msg.replace("'", "'\\''")
-            val appendCmd = "printf '%s\\n' '${escaped}' >> $DEV/han_twt_debug.log"
-            runCatching {
-                val r = runCatching { exec(appendCmd, 4_000, log = false) }.getOrNull()
-                if (r == null || r.exitCode != 0) execSu(appendCmd, 4_000, log = false)
-            }
-        }
-        fun release(name: String, mode: String) {
-            val src = java.io.File(extDir, name)
-            context.assets.open("bin/$name").use { input ->
-                src.outputStream().use { out -> input.copyTo(out) }
-            }
-            // 优先 Shizuku shell 释放到 /data/local/tmp，未授权时由 root 通道兜底
-            val cp = runCatching {
-                exec("rm -f $DEV/$name; cp '${src.absolutePath}' $DEV/$name && chmod $mode $DEV/$name", 30_000)
-            }.getOrNull()
-            if (cp == null || cp.exitCode != 0) {
-                val rr = execSu("cp '${src.absolutePath}' $DEV/$name && chmod $mode $DEV/$name", 20_000)
-                if (rr.exitCode != 0) {
-                    throw IllegalStateException("释放 $name 失败: ${rr.stderr.trim().ifEmpty { rr.stdout.trim() }}")
-                }
-            }
-        }
-        runCatching {
-            exec(
-                "cp -f $DEV/han_twt_debug.log $DEV/han_twt_debug.prev.log 2>/dev/null; " +
-                    ": > $DEV/han_twt_debug.log",
-                4_000
-            )
-        }
-        touchLog("开始加载触控方案：VTS 镜像 + TwT 驱动")
-        runCatching {
-            execSu(
-                "echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null; " +
-                    "echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null; " +
-                    "echo PANIC_ON_OOPS=$(cat /proc/sys/kernel/panic_on_oops 2>/dev/null)",
-                8_000
-            )
-        }.getOrNull()?.let { touchLog("预置防 panic: ${(it.stdout + it.stderr).trim().take(120)}") }
-        release(mirrorName, "755")
-        release(koName, "644")
-        touchLog("assets 已释放到 $DEV/$mirrorName 与 $DEV/$koName")
-
-        // 1) VTS 镜像必须先于 twt 驱动
-        val inst = execSu("sh $DEV/$mirrorName install 2>&1", 60_000)
-        val instOut = (inst.stdout + "\n" + inst.stderr).trim()
-        touchLog("VTS install rc=${inst.exitCode}\n${instOut.take(1200)}")
-        if (inst.exitCode != 0) {
-            throw IllegalStateException("VTS 镜像启动失败 (rc=${inst.exitCode}): ${instOut.take(300)}")
-        }
-
-        // 2) TwT 驱动：运行时读 kallsyms_lookup_name（KASLR），sig_enforce=0，insmod
-        val cmd = """
-            echo 0 > /proc/sys/kernel/kptr_restrict 2>/dev/null
-            ADDR=$(grep ' kallsyms_lookup_name${'$'}' /proc/kallsyms | head -n1 | cut -d' ' -f1)
-            if [ -z "${'$'}ADDR" ]; then echo "[-] kallsyms_lookup_name not found"; exit 1; fi
-            if [ -w /sys/module/module/parameters/sig_enforce ]; then
-                echo 0 > /sys/module/module/parameters/sig_enforce 2>/dev/null
-            fi
-            insmod $DEV/$koName "kallsyms_addr=0x${'$'}ADDR"
-            rc=${'$'}?
-            echo "[+] insmod rc=${'$'}rc addr=0x${'$'}ADDR"
-            dmesg 2>/dev/null | grep -F '[TwT]:' | tail -12
-            exit ${'$'}rc
-        """.trimIndent()
-        // 【2026-12-29】insmod 必须绕开 14444 han_su 通道：实测经 han_su 执行时
-        // 客户端报 "no response from 127.0.0.1:14444"(rc=127)，但 dmesg 已有
-        // [TwT]: module init success、/sys/kernel/btf/TwT 可见，即驱动实际已加载。
-        // 昨天 4 次成功全部走了 /system/bin/su（Shizuku su -c，exit=0）；这里同样优先
-        // Shizuku su / App 本地 /system/bin/su，并按 twtStatus() 实测结果判定成功。
-        val r = execSu(cmd, 30_000, skipHanSu = true)
-        val out = (r.stdout + "\n" + r.stderr).trim()
-        val loaded = r.exitCode == 0 || twtStatus().loaded
-        touchLog("TwT insmod rc=${r.exitCode} loaded=$loaded\n${out.take(1200)}")
-        if (!loaded) {
-            val rb = runCatching { execSu("sh $DEV/$mirrorName restore 2>&1", 60_000) }
-            val rbOut = rb.getOrNull()?.let { (it.stdout + "\n" + it.stderr).trim() } ?: "回滚命令异常"
-            touchLog("TwT 失败，已回滚 VTS 镜像\n${rbOut.take(600)}")
-            throw IllegalStateException("TwT 加载失败 (rc=${r.exitCode})，镜像已回滚: ${out.take(300)}")
-        }
-
-        // 3) 状态与引擎日志汇总
-        val status = runCatching {
-            execSu(
-                "sh $DEV/$mirrorName status 2>&1; echo '--- vts_mirror.log ---'; tail -20 $DEV/vts_mirror.log 2>/dev/null",
-                20_000
-            ).stdout.trim()
-        }.getOrDefault("")
-        touchLog("VTS status & engine log:\n${status.take(1500)}")
-        markTwtLoaded()
-        out + "\n" + status
     }
 
     /** root 下 dump 本次 kallsyms，并回传内容给 App（用于 host 侧或打包的 ko_patch） */

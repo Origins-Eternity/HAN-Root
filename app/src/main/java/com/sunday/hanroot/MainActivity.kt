@@ -104,14 +104,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLog: TextView
     private lateinit var logScroll: ScrollView
 
-    // 驱动页（TwT）
-    private lateinit var valTwtKernel: TextView
-    private lateinit var valTwtCompat: TextView
-    private lateinit var btnLoadTwt: Button
+    // 功能页（LSP/Zygisk 状态）
     private lateinit var valLspStatus: TextView
     private lateinit var valZygiskStatus: TextView
-    private var twtBusy = false
-    @Volatile private var twtLoaded = false
 
     // 设置页（行式，点击弹窗）
     private lateinit var rowTheme: View
@@ -267,9 +262,6 @@ class MainActivity : AppCompatActivity() {
         tvLog = findViewById(R.id.tvLog)
         logScroll = findViewById(R.id.logScroll)
 
-        valTwtKernel = findViewById(R.id.valTwtKernel)
-        valTwtCompat = findViewById(R.id.valTwtCompat)
-        btnLoadTwt = findViewById(R.id.btnLoadTwt)
         valLspStatus = findViewById(R.id.valLspStatus)
         valZygiskStatus = findViewById(R.id.valZygiskStatus)
 
@@ -315,7 +307,6 @@ class MainActivity : AppCompatActivity() {
         navRun.setOnClickListener { switchPage(1) }
         navFeature.setOnClickListener { switchPage(2) }
         navSettings.setOnClickListener { switchPage(3) }
-        btnLoadTwt.setOnClickListener { confirmLoadTwt() }
         // 提权前仍需要 Shizuku 授权；Root 后该行显示为已 Root，不再引导 Shizuku。
         rowShizuku.setOnClickListener {
             if (rootDone || shizukuReady) return@setOnClickListener
@@ -481,7 +472,6 @@ class MainActivity : AppCompatActivity() {
             moveIndicator(savedPage, animate = false)
             applyNavState(savedPage, animate = false)
         }
-        refreshTwtStatus()
         // 首次启动弹一次免费/反倒卖声明。是否展示由 native 判断（smali 无可见分支），
         // 标记文件与旧版 prefs 迁移都在 native 内完成；需要展示时才回调这里。
         navContainer.postDelayed({
@@ -1124,7 +1114,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 applyRootButtonState()
                 applyLsposedButtonState()
-                applyTwtButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
@@ -1601,7 +1590,7 @@ class MainActivity : AppCompatActivity() {
                 lsposedActive = false
                 zygiskReady = false
                 featureVersions = RootEngine.FeatureVersions()
-                runOnUiThread { applyRootButtonState(); applyLsposedButtonState(); applyTwtButtonState() }
+                runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
             }
         }
     }
@@ -1623,7 +1612,6 @@ class MainActivity : AppCompatActivity() {
         tvPhaseInline.text = getString(R.string.phase_rooted)
         tvTips.text = getString(R.string.tip_rooted)
         applyRootButtonState()
-        applyTwtButtonState()
     }
 
     /** 二次确认弹窗 */
@@ -1943,81 +1931,6 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** TwT/VTS 按钮：已加载时置灰禁用，未加载时正常可点 */
-    /** TwT 加载按钮：未取得临时 Root / 加载中 / 已加载时统一置灰禁用 */
-    private fun applyTwtButtonState(loaded: Boolean = twtLoaded, busy: Boolean = twtBusy) {
-        twtLoaded = loaded
-        val canLoad = rootDone && !busy && !loaded
-        btnLoadTwt.apply {
-            isEnabled = canLoad
-            text = getString(when {
-                busy -> R.string.twt_btn_loading
-                loaded -> R.string.twt_loaded
-                !rootDone -> R.string.twt_need_root
-                else -> R.string.twt_btn_load
-            })
-            if (!canLoad) {
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
-            } else {
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.primary_text))
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_primary)
-            }
-        }
-    }
-
-    /** 刷新 TwT / VTS 状态（内核 / 适配 / 加载） */
-    private fun refreshTwtStatus() {
-        thread {
-            val st = RootEngine.twtStatus()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                valTwtKernel.text = st.kernel.ifEmpty { getString(R.string.dash) }
-                valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
-                applyTwtButtonState(st.loaded, twtBusy)
-            }
-        }
-    }
-
-    private fun confirmLoadTwt() {
-        if (twtBusy) return
-        thread {
-            val ok = rootDone || RootEngine.isRooted()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (!ok) {
-                    toast(getString(R.string.twt_need_root))
-                    return@runOnUiThread
-                }
-                showConfirmDialog(
-                    getString(R.string.twt_confirm_title),
-                    getString(R.string.twt_confirm_message)
-                ) { performLoadTwt() }
-            }
-        }
-    }
-
-    private fun performLoadTwt() {
-        twtBusy = true
-        applyTwtButtonState(false, true)
-        appendLog("[Touch] 开始加载触控方案（VTS 镜像 + TwT 驱动）")
-        thread {
-            val res = RootEngine.loadTwtDriver(this)
-            val st = RootEngine.twtStatus()
-            runOnUiThread {
-                twtBusy = false
-                val ok = res.isSuccess && st.loaded
-                val detail = res.getOrNull() ?: res.exceptionOrNull()?.message.orEmpty()
-                val summary = getString(if (ok) R.string.twt_ok else R.string.twt_fail)
-                valTwtCompat.text = getString(if (st.compat) R.string.twt_compat_ok else R.string.twt_compat_bad)
-                applyTwtButtonState(st.loaded, false)
-                toast(summary)
-                // 详细结果只写日志页，不在功能页展示大段输出
-                appendLog("[Touch] ${if (ok) "OK" else "FAIL"}: ${detail.replace('\n', ' ').take(800)}")
-            }
-        }
-    }
-
     /** 设置行右侧当前值 + 内嵌选项选中态 */
     private fun updateSettingRows() {
         val mode = AppCompatDelegate.getDefaultNightMode()
@@ -2332,7 +2245,6 @@ class MainActivity : AppCompatActivity() {
         // 执行期间保留 Tips 轮播，进度条只随真实阶段/轮数变化
         runOnUiThread {
             applyRootButtonState()
-            applyTwtButtonState()
             tipHandler.removeCallbacks(tipRunnable)
             tipHandler.postDelayed(tipRunnable, 1500)
         }
@@ -2474,7 +2386,6 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         applyRootButtonState()
                         applyLsposedButtonState()
-                        applyTwtButtonState()
                     }
                 }
             } catch (e: Throwable) {
@@ -2505,7 +2416,6 @@ class MainActivity : AppCompatActivity() {
                     if (flowFailed) setFlowFailed()
                     else if (rootDone) showRootedState()
                     applyRootButtonState()
-                    applyTwtButtonState()
                     resumeAnimations()
                 }
                 refresh()
