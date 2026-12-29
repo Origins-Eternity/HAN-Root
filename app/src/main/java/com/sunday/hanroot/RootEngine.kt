@@ -857,7 +857,8 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         cmd: String,
         timeoutMs: Int = 8_000,
         accept: (ExecResult) -> Boolean = { !execDenied(it) },
-        log: Boolean = true
+        log: Boolean = true,
+        skipHanSu: Boolean = false
     ): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
         val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
@@ -865,6 +866,8 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         if (preferredSuChannel in 0..2) channels.add(preferredSuChannel)
         for (c in listOf(0, 1, 2)) if (c !in channels) channels.add(c)
         if (!shizukuOk) channels.remove(1)
+        // TwT insmod 走 14444 守护会触发 han_su "no response"（ko 实际已加载），必须绕开
+        if (skipHanSu) channels.remove(0)
         if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
         var first: ExecResult? = null
         var fallback: ExecResult? = null
@@ -2191,8 +2194,10 @@ done
         fun touchLog(msg: String) {
             logSink?.invoke("[Touch] $msg")
             val escaped = msg.replace("'", "'\\''")
+            val appendCmd = "printf '%s\\n' '${escaped}' >> $DEV/han_twt_debug.log"
             runCatching {
-                exec("printf '%s\\n' '${escaped}' >> $DEV/han_twt_debug.log", 4_000)
+                val r = runCatching { exec(appendCmd, 4_000, log = false) }.getOrNull()
+                if (r == null || r.exitCode != 0) execSu(appendCmd, 4_000, log = false)
             }
         }
         fun release(name: String, mode: String) {
@@ -2253,10 +2258,16 @@ done
             dmesg 2>/dev/null | grep -F '[TwT]:' | tail -12
             exit ${'$'}rc
         """.trimIndent()
-        val r = execSu(cmd, 30_000)
+        // 【2026-12-29】insmod 必须绕开 14444 han_su 通道：实测经 han_su 执行时
+        // 客户端报 "no response from 127.0.0.1:14444"(rc=127)，但 dmesg 已有
+        // [TwT]: module init success、/sys/kernel/btf/TwT 可见，即驱动实际已加载。
+        // 昨天 4 次成功全部走了 /system/bin/su（Shizuku su -c，exit=0）；这里同样优先
+        // Shizuku su / App 本地 /system/bin/su，并按 twtStatus() 实测结果判定成功。
+        val r = execSu(cmd, 30_000, skipHanSu = true)
         val out = (r.stdout + "\n" + r.stderr).trim()
-        touchLog("TwT insmod rc=${r.exitCode}\n${out.take(1200)}")
-        if (r.exitCode != 0) {
+        val loaded = r.exitCode == 0 || twtStatus().loaded
+        touchLog("TwT insmod rc=${r.exitCode} loaded=$loaded\n${out.take(1200)}")
+        if (!loaded) {
             val rb = runCatching { execSu("sh $DEV/$mirrorName restore 2>&1", 60_000) }
             val rbOut = rb.getOrNull()?.let { (it.stdout + "\n" + it.stderr).trim() } ?: "回滚命令异常"
             touchLog("TwT 失败，已回滚 VTS 镜像\n${rbOut.take(600)}")
