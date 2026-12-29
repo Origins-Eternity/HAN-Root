@@ -225,6 +225,13 @@ done
     private val ZN_ACTIVATE_SCRIPT: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
 echo "START ${'$'}(date '+%H:%M:%S')" > "${'$'}LOG"
+# 0) 记录当前 WiFi 默认路由（zygote 重启会让 netd 的策略路由错位，用于兜底恢复）
+WIFI_GW=""
+WIFI_ROUTE=$(ip -4 route show table all 2>/dev/null | grep -m1 'default .* dev wlan0')
+if [ -n "${'$'}WIFI_ROUTE" ]; then
+  WIFI_GW=$(echo "${'$'}WIFI_ROUTE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+fi
+echo "WIFI_GW=${'$'}WIFI_GW" >> "${'$'}LOG"
 # 1) 应用 modules_update 里待生效的 ZN/LSPosed 模块（对应 KSU handle_updated_modules 的最小步骤）
 for id in zygisksu zygisk_lsposed; do
   if [ -d "/data/adb/modules_update/${'$'}id" ]; then
@@ -263,6 +270,16 @@ fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 6) 只停/起 zygote 会让 netd 的策略路由仍指向旧 network id，导致 WiFi 有连接却无默认路由；
+#    重启 netd 让 system_server 重新注册网络并重建规则/路由（实测可恢复公网与 DNS）
+sleep 2
+setprop ctl.restart netd
+echo "NETD_RESTARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+sleep 4
+if [ -n "${'$'}WIFI_GW" ] && ! ip -4 route show table wlan0 2>/dev/null | grep -q '^default '; then
+  ip -4 route replace default via "${'$'}WIFI_GW" dev wlan0 table wlan0 2>/dev/null
+  echo "WIFI_ROUTE_RESTORED gw=${'$'}WIFI_GW" >> "${'$'}LOG"
+fi
 """
 
     /**
