@@ -225,13 +225,15 @@ done
     private val ZN_ACTIVATE_SCRIPT: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
 echo "START ${'$'}(date '+%H:%M:%S')" > "${'$'}LOG"
-# 1) 应用 modules_update 里待生效的 ZN 模块（对应 KSU handle_updated_modules 的最小步骤）
-if [ -d /data/adb/modules_update/zygisksu ]; then
-  rm -rf /data/adb/modules/zygisksu
-  mv /data/adb/modules_update/zygisksu /data/adb/modules/zygisksu
-  rm -f /data/adb/modules/zygisksu/update
-  echo "MODULE_APPLIED" >> "${'$'}LOG"
-fi
+# 1) 应用 modules_update 里待生效的 ZN/LSPosed 模块（对应 KSU handle_updated_modules 的最小步骤）
+for id in zygisksu zygisk_lsposed; do
+  if [ -d "/data/adb/modules_update/${'$'}id" ]; then
+    rm -rf "/data/adb/modules/${'$'}id"
+    mv "/data/adb/modules_update/${'$'}id" "/data/adb/modules/${'$'}id"
+    rm -f "/data/adb/modules/${'$'}id/update"
+    echo "MODULE_APPLIED ${'$'}id" >> "${'$'}LOG"
+  fi
+done
 MODDIR=/data/adb/modules/zygisksu
 if [ ! -x "${'$'}MODDIR/bin/zygiskd" ]; then
   echo "NO_ZYGISKD" >> "${'$'}LOG"
@@ -1144,10 +1146,18 @@ done
         //    现在两处都认；若仅在 modules_update 中，返回 MODULES_PENDING 引导先软重启激活。
         val mchk = execSu(
             """Z=0; L=0; P=0
-                |[ -f /data/adb/modules/zygisksu/module.prop ] && [ ! -e /data/adb/modules/zygisksu/disable ] && [ ! -e /data/adb/modules/zygisksu/remove ] && Z=1
-                |[ "${'$'}Z" = 0 ] && [ -f /data/adb/modules_update/zygisksu/module.prop ] && [ ! -e /data/adb/modules_update/zygisksu/disable ] && [ ! -e /data/adb/modules_update/zygisksu/remove ] && { Z=1; P=1; }
-                |[ -f /data/adb/modules/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules/zygisk_lsposed/remove ] && L=1
-                |[ "${'$'}L" = 0 ] && [ -f /data/adb/modules_update/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/remove ] && { L=1; P=1; }
+                |# 新装/更新时 KSU 会在 modules/<id> 下只留 module.prop + update 标记，
+                |# 真正文件在 modules_update/<id>；这种占位目录不能当作已生效模块。
+                |if [ -f /data/adb/modules_update/zygisksu/module.prop ] && [ ! -e /data/adb/modules_update/zygisksu/disable ] && [ ! -e /data/adb/modules_update/zygisksu/remove ]; then Z=1; P=1
+                |elif [ -f /data/adb/modules/zygisksu/module.prop ] && [ ! -e /data/adb/modules/zygisksu/disable ] && [ ! -e /data/adb/modules/zygisksu/remove ]; then
+                |  Z=1
+                |  if [ -e /data/adb/modules/zygisksu/update ] || [ ! -x /data/adb/modules/zygisksu/bin/zygiskd ]; then P=1; fi
+                |fi
+                |if [ -f /data/adb/modules_update/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules_update/zygisk_lsposed/remove ]; then L=1; P=1
+                |elif [ -f /data/adb/modules/zygisk_lsposed/module.prop ] && [ ! -e /data/adb/modules/zygisk_lsposed/disable ] && [ ! -e /data/adb/modules/zygisk_lsposed/remove ]; then
+                |  L=1
+                |  if [ -e /data/adb/modules/zygisk_lsposed/update ] || [ ! -x /data/adb/modules/zygisk_lsposed/lspctl ] || [ ! -x /data/adb/modules/zygisk_lsposed/daemon ]; then P=1; fi
+                |fi
                 |echo Z=${'$'}Z L=${'$'}L P=${'$'}P""".trimMargin(),
             timeoutMs = 8_000
         )
@@ -1188,12 +1198,24 @@ done
             )
         }
 
-        // 1) 若已注入直接返回成功
+        // 1) 若已注入直接返回成功（先确认 lspctl 真存在，避免文件缺失的 exit 127 被误报成 Root 通道失败）
         val before = execSu(
-            "L=$LSPCTL; [ -x \"${'$'}L\" ] || L=/data/adb/modules/zygisk_lsposed/lspctl; \"${'$'}L\" status 2>&1",
+            "L=\"\"; " +
+                "for p in /data/adb/ksu/bin/lspctl /data/adb/modules/zygisk_lsposed/lspctl " +
+                "/data/adb/modules/zygisk_lsposed/bin/lspctl; do " +
+                "[ -e \"${'$'}p\" ] && L=\"${'$'}p\" && break; done; " +
+                "if [ -z \"${'$'}L\" ]; then echo NO_LSPCTL; " +
+                "elif [ ! -x \"${'$'}L\" ]; then echo LSPCTL_NOT_EXEC; " +
+                "else echo \"HAS_LSPCTL:${'$'}L\"; \"${'$'}L\" status 2>&1; fi",
             timeoutMs = 8_000
         )
-        if ((before.stdout + before.stderr).contains("System server: connected", ignoreCase = true)) {
+        val beforeText = before.stdout + before.stderr
+        if (beforeText.contains("NO_LSPCTL") || beforeText.contains("LSPCTL_NOT_EXEC")) {
+            throw IllegalStateException(
+                "MISSING_MODULES:LSPosed 模块文件不完整（lspctl 不存在或不可执行），请在管理器重新安装 LSPosed 模块。"
+            )
+        }
+        if (beforeText.contains("System server: connected", ignoreCase = true)) {
             return@runCatching "OK"
         }
         if (before.exitCode == 126 || before.exitCode == 127) {
