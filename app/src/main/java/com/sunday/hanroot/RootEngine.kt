@@ -516,20 +516,22 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             // 【2026-12-26 17:51 实测】insmod 带 allow_shell=1 后，uid 2000（Shizuku/adb shell）
             // 的 su 已立刻可用（[6/7] SU_VERIFIED=1），但 App 自身 uid 10332 仍需等
             // ksu_load_allow_list 的 init task_work 异步填充，实测白等 180s。
-            // 因此前置/后置校验统一走 execSu()（本地 su 优先、回退 Shizuku su），
-            // 与第 6 步及 LSP 修复使用同一条已验证通道，不再卡在 App 自身 UID。
+            // 因此前置/后置校验只走 KernelSU su 本身（本地 /system/bin/su 优先、Shizuku su 兜底），
+            // 绝不能再走 execSu()：它会优先走 14444 han_su，旧 root_payload 的 uid=0 会被误判成
+            // KSU su 已就绪（LGE-AN00 实机日志：loadKo 已报 SU_VERIFIED=0，这里又用 han_su
+            // id -u 拿到 0，把界面误标成「成功」）。
             var pre: ExecResult? = null
             var preUid = ""
             for (i in 0 until 20) {
-                pre = runCatching { execSu("id -u", 8_000) }.getOrNull()
+                pre = runCatching { probeKsuSu(8_000) }.getOrNull()
                 preUid = pre?.stdout?.trim().orEmpty()
-                if (pre != null && pre.exitCode == 0 && preUid == "0") break
+                if (pre != null) break
                 if (i > 0 && i % 5 == 0) {
                     logSink?.invoke("ENFORCING_RESTORE: 等待 su 就绪 ${i * 3}s SU_PRE=$preUid")
                 }
                 Thread.sleep(3000)
             }
-            if (pre == null || pre.exitCode != 0 || preUid != "0") {
+            if (pre == null) {
                 val out = "SU_VERIFIED=0 SKIP_ENFORCING_SU_NOT_READY SU_PRE=$preUid"
                 logSink?.invoke("ENFORCING_RESTORE: $out")
                 return out
@@ -572,15 +574,17 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                 echo UNLABELED_AVC_DELTA=${'$'}((AVC_AFTER - AVC_BEFORE))
                 echo ENFORCING_RESTORE_DONE
             """.trimIndent()
-            val r = execSu(script, 20_000)
+            // 脚本必须走 KernelSU su（skipHanSu），避免 insmod 后已失联/无权限的 ueventd 域
+            // 14444 守护把 clearWatchdog / setenforce 一起拖死。
+            val r = execSu(script, 20_000, skipHanSu = true)
             val out = (r.stdout + r.stderr).trim()
-            val post = runCatching { execSu("id", 8_000) }.getOrNull()
+            val post = runCatching { probeKsuSu(8_000) }.getOrNull()
             val suPost = post?.stdout?.trim().orEmpty()
             val sb = StringBuilder(out)
             sb.append('\n').append("SU_REEXEC=$suPost")
             // 仿照 magic-v2：全程只进 Enforcing，绝不写 /sys/fs/selinux/enforce=0，
             // su 复验或网络异常只记录诊断行，不回退宽容模式。
-            if (post == null || post.exitCode != 0 || !suPost.contains("uid=0")) {
+            if (post == null) {
                 sb.append('\n').append("WARN_ENFORCING_SU_REEXEC_FAILED")
             }
             if (out.contains("PING_IP=FAIL")) {
@@ -898,6 +902,20 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             }
         }
         return fallback ?: first ?: throw IllegalStateException("无可用 Root 通道")
+    }
+
+    /**
+     * 【2026-12-29 issue #5 后续】只探测 KernelSU / su_compat 的真实 su 是否就绪。
+     * 与 execSu() 不同：这里只走 App 本地 /system/bin/su 与 Shizuku shell 的 su -c，
+     * 绝不复用 14444 han_su（旧 root_payload 的 uid=0 不能代表 KernelSU su 已就绪）。
+     * 成功时返回 stdout 为 "0" 的 ExecResult，否则返回 null。
+     */
+    private fun probeKsuSu(timeoutMs: Int = 8_000): ExecResult? {
+        val local = runCatching { execLocalRoot("id -u", timeoutMs) }.getOrNull()
+        if (local != null && local.exitCode == 0 && local.stdout.trim() == "0") return local
+        val viaShizuku = runCatching { exec("su -c 'id -u'", timeoutMs) }.getOrNull()
+        if (viaShizuku != null && viaShizuku.exitCode == 0 && viaShizuku.stdout.trim() == "0") return viaShizuku
+        return null
     }
 
     /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
@@ -2435,7 +2453,9 @@ done
                     execSafe("su -c id 2>&1", 4_000).trim()
                 if (suOut.contains("uid=0")) break
                 // 第 4 秒仍拿不到 su：重装 su_compat 的 /data/adb/ksud 并补跑 late-load
-                if (i == 3 && !repaired) {
+                // 模块 Live 后若连续 3s 仍拿不到 su，就重装/提取一次 ksud 并补跑 late-load；
+                // 用 i >= 3（而非 i == 3），避免模块加载慢于 3s 时永远错过修复窗口。
+                if (i >= 3 && !repaired) {
                     repaired = true
                     val repairOut = repairSuCompat()
                     if (repairOut.isNotBlank()) logSink?.invoke("[6/7] $repairOut")
@@ -2490,19 +2510,92 @@ done
         }.trim()
     }
 
+    /** 需与 MainActivity.rootManagerPackages 保持同步；repairSuCompat 在 root shell 里按此顺序 pm path。 */
+    private val KSU_MANAGER_PACKAGES = arrayOf(
+        "com.sukisu.nova", "com.sukisu.nova.pr",
+        "com.sukisu.ultra", "com.sukisu.ultra.pr",
+        "com.sukisu.bakasu", "com.bakasu.manager", "com.resukisu.manager",
+        "me.weishu.kernelsu", "me.weishu.kernelsu.nova", "me.weishu.kernelsu.next",
+        "com.rifsxd.ksunext"
+    )
+
     /**
-     * 修复硬重启后 su_compat 悬空：KernelSU 把 /system/bin/su 重定向到 /data/adb/ksud，
-     * 硬重启前安装的旧 inode 在 kernel magic mount 的 stat hook 里仍可见（size/mtime 正常），
-     * 但 open/exec 报 ENOENT；而由 u:r:ueventd:s0 域 14444 守护拉起的 ksud late-load
-     * 无法重建 init 挂载命名空间里的 magic mount（输出为空、无 ksud 进程）。
-     * 实测 14:35 用管理器 APK 内 libksud.so 原子重装 /data/adb/ksud 后 su 立即恢复。
-     * 仅在 [6/7] 已 Live 但 su 连续 4s 不可用时执行一次，健康开机零开销。
+     * 直接用 PackageManager 解析已安装管理器 APK 路径（Manifest 已声明 QUERY_ALL_PACKAGES），
+     * 作为 root shell 里 `pm path` 的兜底：部分机型 ueventd 域下 pm 可能被 SELinux 拒绝/为空。
+     */
+    private fun resolveManagerApkPath(): Pair<String, String>? {
+        val ctx = appCtx ?: return null
+        val pm = ctx.packageManager
+        for (pkg in KSU_MANAGER_PACKAGES) {
+            val info = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull() ?: continue
+            val path = info.applicationInfo?.sourceDir.orEmpty()
+            if (path.isNotBlank()) return pkg to path
+        }
+        return null
+    }
+
+    /**
+     * 修复 ksud 缺失 / 悬空导致的 su_compat 未就绪：KernelSU 把 /system/bin/su 重定向到
+     * /data/adb/ksud，硬重启前安装的旧 inode 在 kernel magic mount 的 stat hook 里仍可见
+     * （size/mtime 正常）但 open/exec 报 ENOENT；新装 SukiSU Nova 等管理器时则可能压根
+     * 还没有 /data/adb/ksud。不同分支 APK 里的 ksud 可能是 libksud.so、libapd.so，或
+     * 被 SukiSU Nova v3.0.0+ 随机命名为 libXXXXXXXXXX.so；这里会在 root shell 里定位
+     * 管理器包，按固定名或“体积 >= 1MiB + userspace/ksud/src 特征”提取后原子重装
+     * /data/adb/ksud，并补跑 late-load / post-fs-data。
+     * 仅在 [6/7] 模块已 Live 但 su 连续 3s 不可用时执行一次，健康开机零开销。
      */
     private fun repairSuCompat(): String {
+        val pkgs = KSU_MANAGER_PACKAGES.joinToString(" ") { "'$it'" }
+        val resolved = resolveManagerApkPath()
+        val seed = if (resolved != null)
+            "MGR='${resolved.second.replace("'", "'\\''")}'; MGR_PKG='${resolved.first}'"
+        else
+            "MGR=\"\"; MGR_PKG=\"\""
         val cmd = """
-            MGR=${'$'}(pm path me.weishu.kernelsu 2>/dev/null | head -1 | sed 's/^package://')
+            $seed
+            if [ -z "${'$'}MGR" ]; then
+                for pkg in $pkgs; do
+                    p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
+                    if [ -n "${'$'}p" ]; then MGR="${'$'}p"; MGR_PKG="${'$'}pkg"; break; fi
+                done
+            fi
+            if [ -z "${'$'}MGR" ]; then
+                for pkg in ${'$'}(pm list packages 2>/dev/null | sed 's/^package://' | grep -iE 'kernelsu|sukisu|bakasu|resukisu|ksunext|\.ksu'); do
+                    p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
+                    if [ -n "${'$'}p" ]; then MGR="${'$'}p"; MGR_PKG="${'$'}pkg"; break; fi
+                done
+            fi
+            echo "SU_COMPAT_MANAGER=${'$'}{MGR_PKG:-none}"
+            SO=""
             if [ -n "${'$'}MGR" ]; then
-                unzip -p "${'$'}MGR" lib/arm64-v8a/libksud.so > /data/adb/ksud.hannew 2>/dev/null
+                # 固定名优先（KernelSU / KernelSU-Next / BakaSU / 旧版 SukiSU）
+                for abi in arm64-v8a arm64; do
+                    for name in libksud.so libapd.so; do
+                        if unzip -l "${'$'}MGR" 2>/dev/null | grep -q "lib/${'$'}abi/${'$'}name${'$'}"; then
+                            SO="lib/${'$'}abi/${'$'}name"
+                            break 2
+                        fi
+                    done
+                done
+                # SukiSU Nova v3.0.0+ 把 ksud 随机命名为 libXXXXXXXXXX.so：按
+                # “体积 >= 1MiB” + 源码路径特征 userspace/ksud/src 找出真正的守护二进制，
+                # 避免误取几十 KB 的 JNI 桥（libkernelsu.so / libadbroot.so 等）。
+                if [ -z "${'$'}SO" ]; then
+                    CANDS=${'$'}(unzip -l "${'$'}MGR" 2>/dev/null | awk '${'$'}1 >= 1048576 && ${'$'}NF ~ /^lib\/arm64(-v8a)?\/lib.*\.so${'$'}/ {print ${'$'}1, ${'$'}NF}' | sort -rn | awk '{print ${'$'}2}')
+                    for e in ${'$'}CANDS; do
+                        if unzip -p "${'$'}MGR" "${'$'}e" 2>/dev/null | grep -q 'userspace/ksud/src'; then
+                            SO="${'$'}e"
+                            break
+                        fi
+                    done
+                    if [ -z "${'$'}SO" ]; then
+                        SO=${'$'}(echo "${'$'}CANDS" | head -1)
+                    fi
+                fi
+            fi
+            echo "SU_COMPAT_KSUD_ENTRY=${'$'}{SO:-none}"
+            if [ -n "${'$'}MGR" ] && [ -n "${'$'}SO" ]; then
+                unzip -p "${'$'}MGR" "${'$'}SO" > /data/adb/ksud.hannew 2>/dev/null
                 if [ -s /data/adb/ksud.hannew ]; then
                     chmod 755 /data/adb/ksud.hannew
                     chown 0:0 /data/adb/ksud.hannew
@@ -2513,12 +2606,16 @@ done
                     rm -f /data/adb/ksud.hannew
                     echo SU_COMPAT_REINSTALL_EXTRACT_FAIL
                 fi
-            else
+            elif [ -z "${'$'}MGR" ]; then
                 echo SU_COMPAT_REINSTALL_NO_MANAGER
+            else
+                echo SU_COMPAT_REINSTALL_NO_KSUD_IN_MANAGER
             fi
-            (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
-            sleep 1
-            (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+            if [ -x /data/adb/ksud ]; then
+                (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
+                sleep 1
+                (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+            fi
         """.trimIndent()
         return runCatching {
             val r = rootExec(cmd, 12_000)
