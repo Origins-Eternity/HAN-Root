@@ -210,8 +210,8 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="free_notice_no_more">Don\'t show again</string>
 
     <!-- Features -->
-    <string name="feature_lsp_card">LSPosed</string>
-    <string name="feature_lsp_status">Status</string>
+    <string name="feature_lsp_card">Module framework</string>
+    <string name="feature_lsp_status">LSPosed status</string>
     <string name="feature_zygisk_status">Zygisk status</string>
     <string name="lsposed_not_ready">Not loaded</string>
     <string name="feature_zygisk_loaded">Loaded</string>

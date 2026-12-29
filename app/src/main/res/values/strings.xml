@@ -217,8 +217,8 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="free_notice_no_more">不再提示</string>
 
     <!-- 功能页 -->
-    <string name="feature_lsp_card">LSPosed</string>
-    <string name="feature_lsp_status">状态</string>
+    <string name="feature_lsp_card">模块框架</string>
+    <string name="feature_lsp_status">LSPosed 状态</string>
     <string name="feature_zygisk_status">Zygisk 状态</string>
     <string name="lsposed_not_ready">未加载</string>
     <string name="feature_zygisk_loaded">已加载</string>

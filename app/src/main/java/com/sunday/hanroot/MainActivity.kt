@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var valLspStatus: TextView
     private lateinit var valZygiskStatus: TextView
     private var twtBusy = false
+    @Volatile private var twtLoaded = false
 
     // 设置页（行式，点击弹窗）
     private lateinit var rowTheme: View
@@ -1122,6 +1123,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 applyRootButtonState()
                 applyLsposedButtonState()
+                applyTwtButtonState()
                 valModel.text = info.model.ifEmpty { getString(R.string.dash) }
                 valSystem.text = info.systemVersion.ifEmpty { getString(R.string.dash) }
                 valKernel.text = info.kernel.ifEmpty { getString(R.string.dash) }
@@ -1598,7 +1600,7 @@ class MainActivity : AppCompatActivity() {
                 lsposedActive = false
                 zygiskReady = false
                 featureVersions = RootEngine.FeatureVersions()
-                runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
+                runOnUiThread { applyRootButtonState(); applyLsposedButtonState(); applyTwtButtonState() }
             }
         }
     }
@@ -1620,6 +1622,7 @@ class MainActivity : AppCompatActivity() {
         tvPhaseInline.text = getString(R.string.phase_rooted)
         tvTips.text = getString(R.string.tip_rooted)
         applyRootButtonState()
+        applyTwtButtonState()
     }
 
     /** 二次确认弹窗 */
@@ -1940,15 +1943,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** TwT/VTS 按钮：已加载时置灰禁用，未加载时正常可点 */
-    private fun applyTwtButtonState(loaded: Boolean, busy: Boolean) {
+    /** TwT 加载按钮：未取得临时 Root / 加载中 / 已加载时统一置灰禁用 */
+    private fun applyTwtButtonState(loaded: Boolean = twtLoaded, busy: Boolean = twtBusy) {
+        twtLoaded = loaded
+        val canLoad = rootDone && !busy && !loaded
         btnLoadTwt.apply {
-            isEnabled = !busy && !loaded
+            isEnabled = canLoad
             text = getString(when {
                 busy -> R.string.twt_btn_loading
                 loaded -> R.string.twt_loaded
+                !rootDone -> R.string.twt_need_root
                 else -> R.string.twt_btn_load
             })
-            if (busy || loaded) {
+            if (!canLoad) {
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.btn_disabled_text))
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_btn_disabled)
             } else {
@@ -2326,6 +2333,7 @@ class MainActivity : AppCompatActivity() {
         // 执行期间保留 Tips 轮播，进度条只随真实阶段/轮数变化
         runOnUiThread {
             applyRootButtonState()
+            applyTwtButtonState()
             tipHandler.removeCallbacks(tipRunnable)
             tipHandler.postDelayed(tipRunnable, 1500)
         }
@@ -2357,6 +2365,11 @@ class MainActivity : AppCompatActivity() {
                 appendLog("[1/7] 释放内置文件")
                 RootEngine.releaseAssets(this@MainActivity).getOrThrow()
                 appendLog("[1/7] OK")
+                // 上次若在 3/7 被内核 panic 重启打断，输出上次 pwn_auto.log 尾部（重启前现场）
+                runCatching { RootEngine.readPrevPwnLog() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { prev ->
+                    appendLog("[pwn-prev] 上次 3/7 运行未正常结束（异常中断/内核重启），pwn_auto.log 尾部：")
+                    prev.lineSequence().forEach { appendLog("[pwn-prev] $it") }
+                }
 
                 step = 2
                 setPhase(1)
@@ -2459,6 +2472,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         applyRootButtonState()
                         applyLsposedButtonState()
+                        applyTwtButtonState()
                     }
                 }
             } catch (e: Throwable) {
@@ -2489,6 +2503,7 @@ class MainActivity : AppCompatActivity() {
                     if (flowFailed) setFlowFailed()
                     else if (rootDone) showRootedState()
                     applyRootButtonState()
+                    applyTwtButtonState()
                     resumeAnimations()
                 }
                 refresh()

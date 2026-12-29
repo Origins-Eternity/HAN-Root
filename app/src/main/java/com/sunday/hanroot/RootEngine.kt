@@ -1502,6 +1502,9 @@ done
         // 每次一键 Root 的 [1/7] 统一清掉，再释放当前包自带的全部二进制。
         exec(
             "pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; " +
+                // 【2026-12-29】删除前先备份上一次的 pwn_auto.log：若上次在 3/7 阶段被内核
+                // panic 重启打断，这份日志仍保留着重启前最后的 STEP/STEPB* 行，是唯一定位现场。
+                "if [ -s $DEV/pwn_auto.log ]; then cp -f $DEV/pwn_auto.log $DEV/pwn_prev.log; fi; " +
                 "rm -f $DEV/SLIDE_FLAG $DEV/ROOTED_FLAG $DEV/pwn_auto.log " +
                 "$DEV/pwn_opts $DEV/pwn_crash_combo $DEV/han_lsp_prestart.sh $DEV/han_lsp_prestart.out " +
                 "$DEV/pwn_stage_510_ali $DEV/pwn_stage_510_alt $DEV/ksu-332-android13-510.ko; sleep 0.2"
@@ -2113,9 +2116,24 @@ done
      * ramoops 里的 console-ramoops 保留上一次 panic/oops 的关键行，提权成功后可读。
      */
     fun dumpLastCrash(): String {
-        val cmd = "for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* /proc/last_kmsg; do " +
+        val cmd = "echo \"PSTORE_DIR=$(ls -ld /sys/fs/pstore 2>&1 | head -1)\"; " +
+            "echo \"PSTORE_FILES=$(ls -1 /sys/fs/pstore 2>/dev/null | tr '\\n' ' ')\"; " +
+            "for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* /proc/last_kmsg; do " +
             "[ -r \"\$f\" ] && { echo \"=== \$f ===\"; grep -iE 'panic|Oops|BUG|kernelsu|Unable to handle|pc :|Call trace|Internal error' \"\$f\" | tail -40; }; done 2>/dev/null"
         return rootExec(cmd).stdout.trim()
+    }
+
+    /**
+     * 读取上一次 3/7 运行残留的 pwn_auto.log（releaseAssets 在删除前备份为 pwn_prev.log）。
+     * 若上次没有正常终态（PWN_SUCCESS / STEP_ALL_FAILED / PWN_FAILED），说明进程被重启打断，
+     * 返回其尾部行，便于确认重启前是否已走到 STEP_ROOT stage=2 / STEPFPREFILL / STEPSPRAY / STEPBTRIGGER。
+     */
+    fun readPrevPwnLog(maxLines: Int = 40): String {
+        val cmd = "if [ -s $DEV/pwn_prev.log ] && " +
+            "! grep -aqE 'PWN_SUCCESS|STEP_ALL_FAILED|PWN_FAILED' $DEV/pwn_prev.log; then " +
+            "echo \"PREV_ABNORMAL lines=$(wc -l < $DEV/pwn_prev.log)\"; " +
+            "tail -n $maxLines $DEV/pwn_prev.log; fi"
+        return runCatching { exec(cmd, 8_000) }.getOrNull()?.stdout?.trim().orEmpty()
     }
 
     /**
