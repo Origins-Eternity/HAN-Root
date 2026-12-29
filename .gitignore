@@ -27,3 +27,6 @@ signing/
 *.log
 .DS_Store
 Thumbs.db
+
+# WorkBuddy workspace memory
+.workbuddy-ai/
