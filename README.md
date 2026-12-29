@@ -34,7 +34,7 @@
 | 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 X60 GT（AGI-AN00） | `5.10.252-android12-9-g240cf8782771` | 已验证（限 10.0.0.200；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
-| 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 待实机突破（提权成功，ko 待适配） |
+| 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 待实机验证（提权成功；改用 `ksu-rea-g3f22bda.ko`，`ko_patch` 锚点兜底可解析隐藏的 `commit_creds`，已用同构建官方内核镜像离线核对） |
 | 荣耀 Magic4 Pro（LGE-AN10） | `5.10.236-android12-9-g773c3853c0d1` | 已验证（`pwn_stage_510` + `ksu-rea-g3f22bda.ko`） |
 | 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
 

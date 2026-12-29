@@ -2323,16 +2323,33 @@ done
      * 调用 ko_patch（在 root shell 里执行，需要读写 ko 文件）。
      * uapi 取当前已安装管理器的 UAPI 版本（4/5/6/7），让 ko 的 get_info 上报值和管理器一致，
      * 避免 3.3.2 报“请更新内核”、3.3.1 报“需要更新管理器”这类 UAPI 不匹配。
+     *
+     * 【2026-12-29 issue #5】ko_patch 对仍然缺失的 UND 符号只打印 unresolved=N 并照常 exit=0，
+     * 旧逻辑因此把 [5/7] 标成 OK 并继续 [6/7] insmod，最终只看到 insmod 的
+     * "failed to load ... No such file or directory"（实为内核 -ENOENT / Unknown symbol），
+     * 与第 3 步竞态无关却容易被误导成“重启再试”。这里把 unresolved 解析出来交给调用方拦截。
      */
-    fun patchKo(uapi: Int = 6): Result<String> = runCatching {
+    data class KoPatchResult(
+        val log: String,
+        val unresolvedCount: Int,
+        val unresolvedNames: List<String>
+    )
+
+    fun patchKo(uapi: Int = 6): Result<KoPatchResult> = runCatching {
         val vermagic = deviceInfo().koVermagic
         val koSrc = "$DEV/${deviceInfo().koAsset}"
         val cmd = "$KO_PATCH $koSrc $KSU_FINAL $KS '$vermagic' $uapi"
         val r = rootExec(cmd)
-        if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${r.stderr}")
         // ko_patch 的诊断写到 stderr，rootExec 按 io_uring socket 回传时可能并入 stdout，也可能留在 stderr。
         // 两边都带上，日志才能看到 uapi_patched=1 的实际结果。
-        listOf(r.stdout, r.stderr).filter { it.isNotBlank() }.joinToString("\n")
+        val out = listOf(r.stdout, r.stderr).filter { it.isNotBlank() }.joinToString("\n")
+        if (r.exitCode != 0) throw IllegalStateException("ko_patch failed: ${out.ifBlank { r.stderr }}")
+        // 输出形如：unresolved=1 commit_creds（多个符号用逗号分隔）
+        val m = Regex("""(?m)^\s*unresolved=(\d+)\s*(.*)$""").find(out)
+        val count = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val names = m?.groupValues?.get(2)?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        KoPatchResult(out, count, names)
     }
 
     /**
@@ -2372,13 +2389,22 @@ done
             # 会指向上一开机残留的 /data/adb/ksud（stat 可见但 open/exec 报 ENOENT），
             # 此时 ksud late-load 从 u:r:ueventd:s0 域跑并不能重建 magic mount，
             # 需由下面的 repairSuCompat() 用管理器 APK 内的 libksud.so 原子重装 /data/adb/ksud。
+            INSMOD_FAILED=0
             i=0
             while [ "${'$'}i" -lt 20 ]; do
                 grep -qi kernelsu /proc/modules 2>/dev/null && [ -x /data/adb/ksud ] && break
+                # insmod 拒载时立即退出等待：insmod.out 已经有错误文本，没必要空等满 4s/40s。
+                if [ -s $DEV/insmod.out ] && grep -qiE 'failed to load|Unknown symbol|invalid module|No such file|version magic|Exec format' $DEV/insmod.out; then
+                    INSMOD_FAILED=1
+                    break
+                fi
                 sleep 0.2
                 i=${'$'}((i+1))
             done
-            if [ -x /data/adb/ksud ]; then
+            # 立刻落盘一份 dmesg 快照。命令开头已 dmesg -c 清空旧日志，此刻环形缓冲区里
+            # 只有本次 insmod 的输出；等 40s 后再抓会被 qcom_smp2p 等调试日志刷掉关键报错。
+            dmesg > $DEV/insmod_dmesg.txt 2>/dev/null
+            if [ "${'$'}INSMOD_FAILED" = "0" ] && [ -x /data/adb/ksud ]; then
                 (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
                 sleep 2
                 (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
@@ -2392,6 +2418,11 @@ done
         var mod = ""
         var suOut = ""
         var repaired = false
+        var earlyInsmodFailure = ""
+        val insmodFailureRe = Regex(
+            "failed to load|Unknown symbol|invalid module|No such file|version magic|Exec format",
+            RegexOption.IGNORE_CASE
+        )
         for (i in 0 until 40) {
             Thread.sleep(1000)
             mod = execSafe("grep -i kernelsu /proc/modules 2>/dev/null", 5_000).trim()
@@ -2409,6 +2440,14 @@ done
                     val repairOut = repairSuCompat()
                     if (repairOut.isNotBlank()) logSink?.invoke("[6/7] $repairOut")
                 }
+            } else if (mod.isBlank()) {
+                // 【2026-12-29 issue #5】insmod 拒载后不要空等到 40s：insmod.out 一出现失败文本
+                // 就结束轮询，马上带上 rootExec 阶段已落盘的 dmesg 快照，避免关键报错被刷走。
+                val probe = localOrRoot("cat $DEV/insmod.out 2>/dev/null").trim()
+                if (probe.isNotEmpty() && insmodFailureRe.containsMatchIn(probe)) {
+                    earlyInsmodFailure = probe
+                    break
+                }
             }
         }
         val suOk = suOut.contains("uid=0")
@@ -2416,10 +2455,8 @@ done
         if (!mod.contains("kernelsu") && !suOk) {
             // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
             // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
-            val insmodOut = localOrRoot("cat $DEV/insmod.out 2>/dev/null")
-            val dmesg = localOrRoot(
-                "dmesg 2>/dev/null | grep -iE 'kernelsu|ksu|insmod|Unknown symbol|version|relocation|CFI|Oops|BUG|Unable to handle' | tail -30"
-            )
+            val insmodOut = earlyInsmodFailure.ifBlank { localOrRoot("cat $DEV/insmod.out 2>/dev/null") }
+            val dmesg = readInsmodDmesg()
             val detail = buildString {
                 if (insmodOut.isNotBlank()) append(" INSMOD_OUT: ").append(insmodOut)
                 if (dmesg.isNotBlank()) append(" DMESG: ").append(dmesg)
@@ -2429,7 +2466,7 @@ done
         }
         if (!suOk && !mod.contains("Live")) {
             val insmodOut = localOrRoot("cat $DEV/insmod.out 2>/dev/null")
-            val dmesg = localOrRoot("dmesg 2>/dev/null | grep -iE \"kernelsu|ksu|insmod\" | tail -30")
+            val dmesg = readInsmodDmesg()
             return@runCatching buildString {
                 append(mod).append('\n').append("KO_NOT_LIVE (模块停在 Loading，请完整重启后重试或附此诊断)")
                 if (insmodOut.isNotBlank()) append('\n').append("INSMOD_OUT: ").append(insmodOut)
@@ -2493,6 +2530,19 @@ done
     @Volatile
     var lastLoadKoSuOk: Boolean = false
         private set
+
+    /**
+     * 读取 insmod 失败现场的 dmesg。优先用 rootExec 阶段立刻落盘的快照
+     * （dmesg -c 之后只有本次加载输出），快照不可用时再退回实时 dmesg。
+     * 过滤 qcom_smp2p / sleepstate 调试刷屏；不再使用宽松的 BUG/version 关键字
+     * （grep -i 下 BUG 会命中 debug，version 会命中各种无关日志）。
+     */
+    private fun readInsmodDmesg(): String {
+        val filter = "grep -iE 'kernelsu|insmod|Unknown symbol|no symbol version|module verification|module_layout|vermagic|relocation|Oops|Unable to handle|Internal error|Call trace' | grep -viE 'smp2p|sleepstate' | tail -40"
+        val snapshot = localOrRoot("cat $DEV/insmod_dmesg.txt 2>/dev/null | $filter").trim()
+        if (snapshot.isNotBlank()) return snapshot
+        return localOrRoot("dmesg 2>/dev/null | $filter").trim()
+    }
 
     /** 诊断命令优先本地 shizuku shell，读不到再退回 14444（insmod 后 14444 可能卡死）。 */
     private fun localOrRoot(cmd: String): String {
