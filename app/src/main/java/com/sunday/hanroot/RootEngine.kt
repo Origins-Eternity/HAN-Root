@@ -2186,7 +2186,15 @@ done
         val mirrorName = "vts-mirror.sh"
         val extDir = context.getExternalFilesDir(null)
             ?: throw IllegalStateException("外部存储不可用")
-        fun touchLog(msg: String) { logSink?.invoke("[Touch] $msg") }
+        // [Touch] 日志同时落盘到 /data/local/tmp/han_twt_debug.log：TwT 硬重启后 App 内存日志
+        // 来不及保存，重启后仍可从 /data/local/tmp 直接读取到最后一步的 rc 与 dmesg。
+        fun touchLog(msg: String) {
+            logSink?.invoke("[Touch] $msg")
+            val escaped = msg.replace("'", "'\\''")
+            runCatching {
+                exec("printf '%s\\n' '${escaped}' >> $DEV/han_twt_debug.log", 4_000)
+            }
+        }
         fun release(name: String, mode: String) {
             val src = java.io.File(extDir, name)
             context.assets.open("bin/$name").use { input ->
@@ -2203,7 +2211,22 @@ done
                 }
             }
         }
+        runCatching {
+            exec(
+                "cp -f $DEV/han_twt_debug.log $DEV/han_twt_debug.prev.log 2>/dev/null; " +
+                    ": > $DEV/han_twt_debug.log",
+                4_000
+            )
+        }
         touchLog("开始加载触控方案：VTS 镜像 + TwT 驱动")
+        runCatching {
+            execSu(
+                "echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null; " +
+                    "echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null; " +
+                    "echo PANIC_ON_OOPS=$(cat /proc/sys/kernel/panic_on_oops 2>/dev/null)",
+                8_000
+            )
+        }.getOrNull()?.let { touchLog("预置防 panic: ${(it.stdout + it.stderr).trim().take(120)}") }
         release(mirrorName, "755")
         release(koName, "644")
         touchLog("assets 已释放到 $DEV/$mirrorName 与 $DEV/$koName")
