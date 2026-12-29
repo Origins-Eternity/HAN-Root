@@ -128,6 +128,37 @@ object RootEngine {
     fun restart(): Result<Unit> = runCatching { issuePower("", "reboot") }
 
     /** 软重启后自动拉起 14444 root 守护的看门狗脚本（setsid 脱离 App 生命周期，跨软重启存活）。 */
+    /**
+     * 网络恢复片段：软重启（本 App 或 KSU 管理器触发）后 netd 策略路由可能与
+     * ConnectivityService 错位，表现为 WiFi 已连接、有 IP，但无默认路由/DNS。
+     * 重启 netd 并在 3~8 秒内检查/补回 wlan0 路由表默认路由（网关优先取软重启前缓存）。
+     * 同时拼进 SERVICE_D_SCRIPT（post-fs-data.d/service.d）与 ZN_ACTIVATE_SCRIPT，
+     * 覆盖所有软重启路径，而不只是 App 内 ZN 激活。
+     */
+    private val NET_RECOVER_SCRIPT: String = """# 软重启后 netd 策略路由错位恢复（WiFi 有连接无默认路由）
+LOGN=/data/local/tmp/han_post_sr_watchdog.log
+GW_FILE=/data/local/tmp/han_wifi_gw
+if [ -d /sys/class/net/wlan0 ]; then
+  GW=$(cat "${'$'}GW_FILE" 2>/dev/null)
+  [ -z "${'$'}GW" ] && GW=$(ip -4 route show table all 2>/dev/null | grep -m1 'default .* dev wlan0' | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+  if [ -n "${'$'}GW" ]; then
+    echo "${'$'}GW" > "${'$'}GW_FILE"
+    TBL=$(ip rule 2>/dev/null | grep 'oif wlan0' | grep -m1 -o 'lookup [^ ]*' | awk '{print ${'$'}2}')
+    [ -z "${'$'}TBL" ] && TBL=wlan0
+    setprop ctl.restart netd 2>/dev/null
+    echo "NETD_RECOVER gw=${'$'}GW tbl=${'$'}TBL ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOGN"
+    for try in 1 2 3 4; do
+      sleep 2
+      if ip -4 route show table "${'$'}TBL" 2>/dev/null | grep -q '^default '; then
+        echo "NETD_ROUTE_OK try=${'$'}try" >> "${'$'}LOGN"
+        break
+      fi
+      ip -4 route replace default via "${'$'}GW" dev wlan0 table "${'$'}TBL" 2>/dev/null
+      echo "NETD_ROUTE_RESTORED try=${'$'}try" >> "${'$'}LOGN"
+    done
+  fi
+fi"""
+
     private val POST_SOFT_REBOOT_WATCHDOG: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_post_sr_watchdog.log
 echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
@@ -186,7 +217,7 @@ while [ ${'$'}i -lt 5 ]; do
   sleep 1
   i=${'$'}((i+1))
 done
-"""
+""" + "\n" + NET_RECOVER_SCRIPT + "\n"
 
     /**
      * 提前把 14444 守护自愈脚本写到 KSU 的 service.d / post-fs-data.d，
@@ -211,6 +242,14 @@ done
             if (r == null || r.exitCode != 0) ok = false
         }
         if (ok) reviveScriptsInstalledAt = System.currentTimeMillis()
+        // 缓存当前 WiFi 网关，供软重启后（路由表已被 netd 清空时）兜底补回默认路由
+        val gwCmd = """
+            GW=$(ip -4 route show table all 2>/dev/null | grep -m1 'default .* dev wlan0' | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+            [ -n "${'$'}GW" ] && echo "${'$'}GW" > /data/local/tmp/han_wifi_gw
+            echo "GATEWAY=${'$'}GW"
+        """.trimIndent()
+        runCatching { execSu(gwCmd, 6_000) }.getOrNull()
+            ?.let { logSink?.invoke("WIFI_GW_CACHE: ${(it.stdout + it.stderr).trim().take(80)}") }
         logSink?.invoke("SU_REVIVE_SCRIPTS_INSTALLED=$ok")
         return ok
     }
@@ -230,6 +269,9 @@ WIFI_GW=""
 WIFI_ROUTE=$(ip -4 route show table all 2>/dev/null | grep -m1 'default .* dev wlan0')
 if [ -n "${'$'}WIFI_ROUTE" ]; then
   WIFI_GW=$(echo "${'$'}WIFI_ROUTE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+fi
+if [ -n "${'$'}WIFI_GW" ]; then
+  echo "${'$'}WIFI_GW" > /data/local/tmp/han_wifi_gw
 fi
 echo "WIFI_GW=${'$'}WIFI_GW" >> "${'$'}LOG"
 # 1) 应用 modules_update 里待生效的 ZN/LSPosed 模块（对应 KSU handle_updated_modules 的最小步骤）
@@ -270,17 +312,8 @@ fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 6) 只停/起 zygote 会让 netd 的策略路由仍指向旧 network id，导致 WiFi 有连接却无默认路由；
-#    重启 netd 让 system_server 重新注册网络并重建规则/路由（实测可恢复公网与 DNS）
-sleep 2
-setprop ctl.restart netd
-echo "NETD_RESTARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-sleep 4
-if [ -n "${'$'}WIFI_GW" ] && ! ip -4 route show table wlan0 2>/dev/null | grep -q '^default '; then
-  ip -4 route replace default via "${'$'}WIFI_GW" dev wlan0 table wlan0 2>/dev/null
-  echo "WIFI_ROUTE_RESTORED gw=${'$'}WIFI_GW" >> "${'$'}LOG"
-fi
-"""
+# 6) 网络恢复（重启 netd + 兜底补回 wlan0 默认路由）
+""" + NET_RECOVER_SCRIPT + "\n"
 
     /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
