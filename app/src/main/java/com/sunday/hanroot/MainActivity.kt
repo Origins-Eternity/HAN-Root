@@ -2444,6 +2444,9 @@ class MainActivity : AppCompatActivity() {
                     // 异步探测，避免未授权时 su 超时阻塞主流程 thread 的 finally 收尾（日志改名/按钮恢复）。
                     // 必须容错：探测异常绝不能冒泡到外层 catch，否则会把已成功的 Root 误标 flowFailed。
                     thread {
+                        // [6/7] 的 ksud post-fs-data 是后台拉起，留 1.5s 让它先收敛再动 14444 守护，
+                        // 避免刚 insmod 完就强杀旧守护与 post-fs-data 并发叠加（PGT 11:20 重启现场）。
+                        Thread.sleep(1500)
                         // pwn_stage 拉起的 root_payload 是 u:r:ueventd:s0，Enforcing 下 shell 会卡死；
                         // 立即借已验证的 su -c 换成 u:r:ksu:s0 域守护，保证内置 han_su 真正可用。
                         appendLog("[7/7] 重建 14444 守护为 ksu 域…")

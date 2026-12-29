@@ -776,15 +776,20 @@ fi
             if (forceOnly) return killR != null && (killR.exitCode == 0 || killR.exitCode == 1)
             val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
             val quoted = launch.replace("'", "'\\''")
+            // 【2026-12-29 PGT-AN00 11:20 提权成功后整机重启】原来这里无条件并行执行
+            // `su -c 'setsid root_payload --serve &'` 和 `execLocalRoot(launch)`，
+            // 会同时拉起两个 root_payload 抢 14444；在 [6/7] 的 ksud post-fs-data 尚未收敛时
+            // 强杀旧守护 + 双份新守护叠加，易触发系统重启。改为只走一条通道：
+            // su -c 成功就不再走本地 su，失败才用本地 su 兜底，后续仍用 han_su id 实测验证。
             val viaShizuku = runCatching { exec("su -c '$quoted'", 8_000) }.getOrNull()
-            val localRes = runCatching { execLocalRoot(launch, 8_000) }
-            val local = localRes.getOrNull()
-            val started = (viaShizuku != null && viaShizuku.exitCode == 0 &&
-                !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)) ||
-                (local != null && local.exitCode == 0)
+            val viaOk = viaShizuku != null && viaShizuku.exitCode == 0 &&
+                !(viaShizuku.stdout + viaShizuku.stderr).contains("not found", ignoreCase = true)
+            val localRes = if (viaOk) null else runCatching { execLocalRoot(launch, 8_000) }
+            val local = localRes?.getOrNull()
+            val started = viaOk || (local != null && local.exitCode == 0)
             if (!started) {
                 val localOut = local?.let { (it.stdout + it.stderr).take(120).replace('\n', ' ') }
-                    ?: localRes.exceptionOrNull()?.message?.take(120) ?: "exception"
+                    ?: localRes?.exceptionOrNull()?.message?.take(120) ?: "exception"
                 logSink?.invoke("HAN_SU_REBUILD_LAUNCH_FAIL: shizuku=${viaShizuku?.exitCode} local=${local?.exitCode} localOut=$localOut")
                 return false
             }
