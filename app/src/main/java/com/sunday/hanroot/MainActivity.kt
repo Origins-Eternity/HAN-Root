@@ -1548,8 +1548,10 @@ class MainActivity : AppCompatActivity() {
             val sameBoot = bootId != null && flagged && bootId == storedBoot
 
             // sameBoot 只覆盖软重启瞬间 root shell 尚未恢复的窗口；
-            // 完整重启后 boot_id 变化，实际检测失败就回到未 Root，不再假报已 Root。
-            val rooted = sameBoot || RootEngine.isRooted()
+            // 实际检测必须走 KernelSU su（本地 /system/bin/su + Shizuku su），
+            // 绝不能用 RootEngine.isRooted()：它会命中 [3/7] 残留的 14444 ueventd 域守护，
+            // 在 ko/su_compat 从未就绪时把失败流程误翻成「已 Root」。
+            val rooted = sameBoot || RootEngine.isKsuRootReady()
             rootDone = rooted
             // 软重启会杀掉 14444 root_payload 守护进程；只要本开机周期已 Root 且内置 su 已掉，
             // 就借 Shizuku/本地 su 自动把 u:r:ksu:s0 域守护重建回来（有 5s 节流，正常在线时直接跳过）。
@@ -2330,12 +2332,13 @@ class MainActivity : AppCompatActivity() {
                 val patchResult = RootEngine.patchKo(managerUapi).getOrThrow()
                 patchResult.log.trim().lineSequence().filter { it.isNotBlank() }
                     .forEach { appendLog("[5/7] $it") }
+                // 不因 unresolved 直接中止：MAG-AN00 等 5.15.194 内核的 commit_creds 由
+                // __ksymtab_commit_creds 导出，内核 insmod 可自行解析 UND（10:05 实证
+                // unresolved=1 仍 SU_VERIFIED=1）；真正拒载由 [6/7] 的 insmod.out /
+                // insmod_dmesg.txt 快照实证判定，避免一刀切误杀本来能成功的机型。
                 if (patchResult.unresolvedCount > 0) {
                     val names = patchResult.unresolvedNames.joinToString(",").ifBlank { "见上方日志" }
-                    throw IllegalStateException(
-                        "ko_patch 仍有 ${patchResult.unresolvedCount} 个符号未解析（$names），" +
-                            "已中止，未进入 [6/7] insmod；该问题与第 3 步竞态无关，重启重试通常无效，请附日志反馈"
-                    )
+                    appendLog("[5/7] WARN: ko_patch 仍有 ${patchResult.unresolvedCount} 个符号未解析（$names），继续进 [6/7] 由 insmod 实证")
                 }
                 appendLog("[5/7] OK UAPI$managerUapi")
 

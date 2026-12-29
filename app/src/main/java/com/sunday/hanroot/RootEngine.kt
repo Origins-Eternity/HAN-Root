@@ -918,6 +918,13 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         return null
     }
 
+    /**
+     * 判断 KernelSU 是否真正就绪：只认本地 /system/bin/su 与 Shizuku su -c，
+     * 绝不用 14444 root_payload socket 判定（那是 [3/7] 提权留下的 ueventd 域独立 root，
+     * ko/su_compat 未就绪时照样返回 uid=0，会把失败流程误翻成「已 Root」）。
+     */
+    fun isKsuRootReady(): Boolean = probeKsuSu() != null
+
     /** 只走本地 KernelSU su，绝不回退 Shizuku。用于 zygote/system_server 重启窗口内的命令：
      *  这类命令会打断 framework，回退到 Shizuku 远程进程会在 waitFor() 上永久卡死。 */
     private fun execLocalSuOnly(cmd: String, timeoutMs: Int = 8_000): ExecResult =
