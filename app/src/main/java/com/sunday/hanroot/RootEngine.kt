@@ -861,7 +861,8 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         cmd: String,
         timeoutMs: Int = 8_000,
         accept: (ExecResult) -> Boolean = { !execDenied(it) },
-        log: Boolean = true
+        log: Boolean = true,
+        skipHanSu: Boolean = false
     ): ExecResult {
         val quoted = cmd.replace("'", "'\\''")
         val shizukuOk = runCatching { shizukuAvailable() }.getOrDefault(false)
@@ -869,6 +870,8 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
         if (preferredSuChannel in 0..2) channels.add(preferredSuChannel)
         for (c in listOf(0, 1, 2)) if (c !in channels) channels.add(c)
         if (!shizukuOk) channels.remove(1)
+        // PR #6 的 SELinux 恢复脚本必须绕开 14444 han_su，避免旧 ueventd 域守护拖死
+        if (skipHanSu) channels.remove(0)
         if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
         var first: ExecResult? = null
         var fallback: ExecResult? = null
