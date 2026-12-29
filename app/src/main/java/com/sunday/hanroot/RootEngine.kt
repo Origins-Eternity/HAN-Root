@@ -1589,10 +1589,17 @@ done
                     // pid=0x5f8/cred=0x7b8/fs=0x7f0，setup_mount_ns 把 cred 当 fs 操作导致
                     // [6/7] insmod 直接 panic 重启。改用 ACK 5.10.236 + REA 真实 config 编译的
                     // 专用 ko（_Static_assert 与反汇编双重校验布局，UAPI6 匹配 SukiSU Nova 35000）。
-                    // 【2026-12-27 LGE-AN10 Magic4 Pro 实证】5.10.236 taro 的
-                    // g773c3853c0d1 同样需要 REA ko：手动选 ksu-rea-g3f22bda.ko 后
-                    // patched=227、insmod Live、SU_VERIFIED=1；默认 332 ko 未在该机验证。
-                    if (kernel.contains("g3f22bda13048") || kernel.contains("g773c3853c0d1")) "ksu-rea-g3f22bda.ko"
+                    // 【2026-12-29 LGE-AN00 6/7 假死/关机根因】g49e82b2e0691 与 REA/ALT 同为
+                    // 荣耀厂商 5.10.236-android12-9 taro 内核，task_struct 布局是
+                    // pid=0x5f8 / cred=0x7b8 / fs=0x7f0，而非官方 GKI 5.10.252 ko 假定的
+                    // pid=0x5c8 / cred=0x780 / fs=0x7b8。12-29 12:16  patched=237/unresolved=0
+                    // 后 332 ko 能 insmod 但立刻假死关机，正是 setup_mount_ns 把 cred 当 fs
+                    // 写坏内核；ko_patch 只补 UND 符号/vermagic/UAPI，救不了结构布局错位。
+                    // 改用 ACK 5.10.236 + 厂商偏移编译的 REA ko（vermagic 由 ko_patch 重定位，
+                    // UAPI 由 ko_patch 对齐管理器），与同布局的 REA-AN00 / LGE-AN10 一致。
+                    if (kernel.contains("g3f22bda13048") || kernel.contains("g773c3853c0d1") ||
+                        kernel.contains("g49e82b2e0691")
+                    ) "ksu-rea-g3f22bda.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
                 else -> "ksu-magic5-35257-uapi6.ko"
