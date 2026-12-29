@@ -262,34 +262,42 @@ done
             }
             return r
         }
-        // 【2026-12-27 MAG-AN00 16:36 真机实测】必须区分两种完全不同的状态：
-        // ① ZN 模块已卸载（/data/adb/modules/zygisksu 不存在、znctl 不存在）：没有
-        //    emulated-soft-reboot.sh，ksud soft-reboot 是正常 userspace 软重启，
-        //    不丢临时 Root ko（16:36 实证 boot_id 不变、uptime 连续、24s 后 boot_completed=1），
-        //    绝不能拦截；
-        // ② 模块仍在但守护已退出（User requested to exit / failed to connect / not running）：
-        //    ksud soft-reboot 会走 ZN 的 emulated-soft-reboot.sh（zygiskd exit）并升级为
-        //    完整重启、丢失临时 Root ko，此时才需要弹窗拦截提示卸载重装 Zygisk 模块。
+        // 【2026-12-29】临时 Root 下完整重启会丢 ko，Zygisk Next 新装/更新后只能靠 ksud soft-reboot
+        // 在 on_post_fs_data 里应用 modules_update 并重启 zygote 完成注入，因此不能再按
+        // 「znctl 未注入」一刀切拦截（否则「提示需要软重启」和「软重启被拦截」形成死锁）。
+        // 这里区分两种状态仅用于日志：
+        //   ① pending=1：ZN 刚安装/更新，文件还在 modules_update 或 modules/zygisksu 缺 bin；
+        //   ② pending=0：模块已应用，但守护当前未注入（znctl 异常/已退出）。
+        // 两种情况都放行，由 KSU 的 soft-reboot 流程重新执行 ZN 的 post-fs-data.sh 拉起 zygiskd。
         val znModuleExists = runCatching {
-            softSu("[ -d /data/adb/modules/zygisksu ] && echo HAS_ZN_MODULE || echo NO_ZN_MODULE", 6_000)
-        }.getOrNull()?.let { (it.stdout + it.stderr) }.orEmpty().contains("HAS_ZN_MODULE")
-        // 【2026-12-28 实机修正】ZN 健康（inject_state:1）时，KSU 管理器与 App 的
-        // ksud soft-reboot 都能正常恢复（MAG-AN00 实测 znctl inject_state:1 / zygote_states:2）；
-        // 仅在 ZN 守护已退出、未注入或 znctl 不可用时才拦截，避免黑屏/丢临时 Root。
+            softSu(
+                "if [ -d /data/adb/modules/zygisksu ] || [ -d /data/adb/modules_update/zygisksu ]; " +
+                    "then echo HAS_ZN_MODULE; else echo NO_ZN_MODULE; fi",
+                6_000
+            )
+        }.getOrNull()?.let { it.stdout + it.stderr }.orEmpty().contains("HAS_ZN_MODULE")
         if (znModuleExists) {
-            val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
-                .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
-            val znHealthy = isZygiskInjected(znText)
-            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 healthy=$znHealthy ${znText.take(120)}")
-            if (!znHealthy) {
-                throw IllegalStateException(
-                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 守护未正常注入（znctl 状态异常），" +
-                        "此时 ksud soft-reboot 可能触发 emulated-soft-reboot.sh 导致黑屏或丢失临时 Root，已拦截。" +
-                        "请在管理器卸载并重新安装 Zygisk Next（zygisksu）模块，完整重启后再一键 Root，再点修复 LSPosed"
+            val znProbe = runCatching {
+                softSu(
+                    "P=0; " +
+                        "[ -d /data/adb/modules_update/zygisksu ] && P=1; " +
+                        "[ -f /data/adb/modules/zygisksu/update ] && P=1; " +
+                        "[ -x /data/adb/modules/zygisksu/bin/zygiskd ] || P=1; " +
+                        "echo ZN_PENDING=${'$'}P",
+                    6_000
                 )
+            }.getOrNull()?.let { it.stdout + it.stderr }.orEmpty()
+            val znPending = znProbe.contains("ZN_PENDING=1")
+            if (znPending) {
+                logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=1 (首次安装/更新待应用，允许软重启注入)")
+            } else {
+                val znText = runCatching { softSu("/data/adb/ksu/bin/znctl status 2>&1", 6_000) }
+                    .getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+                val znHealthy = isZygiskInjected(znText)
+                logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=0 healthy=$znHealthy (允许软重启重新注入) ${znText.take(120)}")
             }
         } else {
-            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块已卸载，允许软重启)")
+            logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块未安装，允许软重启)")
         }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后
