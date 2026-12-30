@@ -432,8 +432,9 @@ class MainActivity : AppCompatActivity() {
                     val out = r.getOrNull()
                     if (out != null) {
                         appendLog("[NET] 修复结果：${out.replace('\n', ' ').take(600)}")
-                        val ok = out.contains("ROUTE_ALREADY_OK") || out.contains("ROUTE_OK") ||
-                            out.contains("PING_DNS=OK")
+                        // 以真实连通性为准：只补上路由但 IP/DNS 仍不通不能报「已恢复」
+                        val ok = out.contains("PING_DNS=OK") ||
+                            (out.contains("PING_IP=OK") && !out.contains("PING_DNS=FAIL"))
                         toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
                         refreshNetStatus()
                     } else {

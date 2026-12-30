@@ -152,14 +152,23 @@ object RootEngine {
             IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
             echo "IP=${'$'}{IPADDR:-none}"
             if [ -z "${'$'}IPADDR" ]; then echo "WIFI_NO_IP（WiFi 未获取到 IPv4，请先连接 WiFi）"; exit 3; fi
-            GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
-            [ -z "${'$'}GW" ] && GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default .* dev ${'$'}IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
-            [ -z "${'$'}GW" ] && GW=${'$'}(getprop dhcp.${'$'}IFACE.gateway 2>/dev/null)
-            [ -z "${'$'}GW" ] && GW=${'$'}(dumpsys connectivity 2>/dev/null | grep -m1 'ServerAddress: /[0-9]' | sed -n 's/.*ServerAddress: \/\([0-9.]*\).*/\1/p')
+            # 网关必须与当前 IP 同网段，否则换 WiFi 后旧缓存会导致 "Nexthop has invalid gateway"
+            SUBNET=${'$'}(echo "${'$'}IPADDR" | cut -d. -f1-3)
+            GW=""
+            CAND=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+            [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
             if [ -z "${'$'}GW" ]; then
-              GW=${'$'}(echo "${'$'}IPADDR" | awk -F. '{print ${'$'}1"."${'$'}2"."${'$'}3".1"}')
+              CAND=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default via .* dev ${'$'}IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+              [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
             fi
+            if [ -z "${'$'}GW" ]; then
+              CAND=${'$'}(getprop dhcp.${'$'}IFACE.gateway 2>/dev/null)
+              [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
+            fi
+            [ -z "${'$'}GW" ] && GW="${'$'}SUBNET.1"
             echo "GW=${'$'}GW"
+            echo "ACTIVE_NET=${'$'}(dumpsys connectivity 2>/dev/null | grep -m1 'Active default network' | tr -d '\r')"
+            echo "DNS=${'$'}(getprop net.dns1 2>/dev/null)/${'$'}(getprop net.dns2 2>/dev/null)"
             TABLES=${'$'}(ip rule 2>/dev/null | grep "oif ${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
             [ -z "${'$'}TABLES" ] && TABLES=${'$'}(ip rule 2>/dev/null | grep "${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
             [ -z "${'$'}TABLES" ] && TABLES="${'$'}IFACE"
@@ -180,7 +189,7 @@ object RootEngine {
                   if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
                 done
                 if [ "${'$'}HAS_DEFAULT" = "1" ]; then echo "ROUTE_OK try=${'$'}try"; break; fi
-                for t in ${'$'}TABLES; do
+                for t in ${'$'}TABLES main; do
                   ip -4 route replace default via "${'$'}GW" dev "${'$'}IFACE" table "${'$'}t" 2>/tmp/han_net_err
                   rc=${'$'}?
                   echo "ROUTE_RESTORE try=${'$'}try table=${'$'}t rc=${'$'}rc err=${'$'}(cat /tmp/han_net_err 2>/dev/null)"
