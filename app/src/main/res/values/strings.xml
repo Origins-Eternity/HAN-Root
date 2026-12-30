@@ -226,6 +226,11 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="need_fix">需要修复</string>
     <string name="ready">已就绪</string>
     <string name="btn_fix_lsp">修复 LSPosed</string>
+    <string name="btn_fix_network">修复网络</string>
+    <string name="net_fix_running">修复网络中…</string>
+    <string name="net_fix_ok">网络已恢复</string>
+    <string name="net_fix_fail">网络修复失败</string>
+    <string name="net_fix_need_root">请先获取临时 Root</string>
 
     <!-- 提示 -->
     <string name="toast_log_copied">日志已复制</string>

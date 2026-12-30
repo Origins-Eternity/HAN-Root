@@ -159,6 +159,75 @@ if [ -d /sys/class/net/wlan0 ]; then
   fi
 fi"""
 
+    /**
+     * 手动「修复网络」（功能页按钮）：通用版软重启后网络恢复。
+     * 与早期 NET_RECOVER_SCRIPT 不同：
+     *  - 动态识别 WiFi 接口（wlan* / swlan*），不写死 wlan0；
+     *  - 网关多来源：缓存 / 路由表 / dhcp 属性 / dumpsys connectivity / 网段推断；
+     *  - 遍历 ip rule 中该接口涉及的全部 lookup 表（含数字表），逐个检查并补默认路由；
+     *  - 先检测已有默认路由，存在则直接返回不重启 netd；缺路由时才重启 netd 并在
+     *    接口有 IPv4 的前提下重试 6×2s，每次记录真实 rc/errno，不再静默吞失败；
+     *  - 最后探测 IP 与 DNS 连通性并如实回报。
+     * 需 root（execSu 走 14444 / su）。
+     */
+    fun fixNetwork(): Result<String> = runCatching {
+        val cmd = """
+            IFACE=""
+            for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
+              [ -d "${'$'}d" ] || continue
+              n=${'$'}{d##*/}
+              if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
+              [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
+            done
+            if [ -z "${'$'}IFACE" ]; then echo "NO_WIFI_IFACE（未找到 WiFi 接口）"; exit 2; fi
+            echo "IFACE=${'$'}IFACE"
+            IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+            echo "IP=${'$'}{IPADDR:-none}"
+            if [ -z "${'$'}IPADDR" ]; then echo "WIFI_NO_IP（WiFi 未获取到 IPv4，请先连接 WiFi）"; exit 3; fi
+            GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+            [ -z "${'$'}GW" ] && GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default .* dev ${'$'}IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+            [ -z "${'$'}GW" ] && GW=${'$'}(getprop dhcp.${'$'}IFACE.gateway 2>/dev/null)
+            [ -z "${'$'}GW" ] && GW=${'$'}(dumpsys connectivity 2>/dev/null | grep -m1 'ServerAddress: /[0-9]' | sed -n 's/.*ServerAddress: \/\([0-9.]*\).*/\1/p')
+            if [ -z "${'$'}GW" ]; then
+              GW=${'$'}(echo "${'$'}IPADDR" | awk -F. '{print ${'$'}1"."${'$'}2"."${'$'}3".1"}')
+            fi
+            echo "GW=${'$'}GW"
+            TABLES=${'$'}(ip rule 2>/dev/null | grep "oif ${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
+            [ -z "${'$'}TABLES" ] && TABLES=${'$'}(ip rule 2>/dev/null | grep "${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
+            [ -z "${'$'}TABLES" ] && TABLES="${'$'}IFACE"
+            echo "TABLES=$(echo ${'$'}TABLES)"
+            HAS_DEFAULT=0
+            for t in ${'$'}TABLES main; do
+              if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
+            done
+            if [ "${'$'}HAS_DEFAULT" = "1" ]; then
+              echo "ROUTE_ALREADY_OK"
+            else
+              setprop ctl.restart netd 2>/dev/null
+              echo "NETD_RESTARTED"
+              for try in 1 2 3 4 5 6; do
+                sleep 2
+                HAS_DEFAULT=0
+                for t in ${'$'}TABLES main; do
+                  if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
+                done
+                if [ "${'$'}HAS_DEFAULT" = "1" ]; then echo "ROUTE_OK try=${'$'}try"; break; fi
+                for t in ${'$'}TABLES; do
+                  ip -4 route replace default via "${'$'}GW" dev "${'$'}IFACE" table "${'$'}t" 2>/tmp/han_net_err
+                  rc=${'$'}?
+                  echo "ROUTE_RESTORE try=${'$'}try table=${'$'}t rc=${'$'}rc err=${'$'}(cat /tmp/han_net_err 2>/dev/null)"
+                done
+              done
+            fi
+            echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+            echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+        """.trimIndent()
+        val r = execSu(cmd, 35_000)
+        val out = (r.stdout + "\n" + r.stderr).trim()
+        if (r.exitCode != 0) throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r.exitCode})" })
+        out
+    }
+
     private val POST_SOFT_REBOOT_WATCHDOG: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_post_sr_watchdog.log
 echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
@@ -312,8 +381,32 @@ fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 6) 网络恢复（重启 netd + 兜底补回 wlan0 默认路由）
-""" + NET_RECOVER_SCRIPT + "\n"
+# 6) 延迟 25s 后温和恢复：只在确实缺默认路由时补路由，不重启 netd。
+# 【2026-12-30 PGT-AN10 根因】旧版在 zygote 刚起 5s 就 setprop ctl.restart netd，
+# 撞上 system_server/ConnectivityService 启动窗口，导致硬重启；且只认 wlan0 表。
+# 若仍异常，由功能页「修复网络」按钮手动处理。
+(
+  sleep 25
+  for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
+    [ -d "${'$'}d" ] || continue
+    n=${'$'}{d##*/}
+    ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet ' || continue
+    if ip -4 route show table all 2>/dev/null | grep -q "default .* dev ${'$'}n"; then exit 0; fi
+    gw=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+    if [ -z "${'$'}gw" ]; then
+      gw=${'$'}(ip -4 addr show "${'$'}n" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1 | awk -F. '{print ${'$'}1"."${'$'}2"."${'$'}3".1"}')
+    fi
+    [ -z "${'$'}gw" ] && exit 0
+    tbls=${'$'}(ip rule 2>/dev/null | grep "oif ${'$'}n" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
+    [ -z "${'$'}tbls" ] && tbls="${'$'}n"
+    for t in ${'$'}tbls; do
+      ip -4 route replace default via "${'$'}gw" dev "${'$'}n" table "${'$'}t" 2>/dev/null
+    done
+    echo "NET_LATE_RESTORE iface=${'$'}n gw=${'$'}gw tables=$(echo ${'$'}tbls) ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
+    break
+  done
+) >/dev/null 2>&1 &
+""" + "\n"
 
     /**
      * 软重启（ksud soft-reboot），保留临时 Root，用于重建 Zygisk Next 注入链。
@@ -398,6 +491,24 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             }
             val znHealthy = !znPending && isZygiskInjected(znText)
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=$znPending healthy=$znHealthy -> 改用定向 zygote 重启激活 ${znText.take(120)}")
+            // 【2026-12-30】定向 zygote 重启只应用 zygisksu / zygisk_lsposed 两个模块；
+            // 若 modules_update 里还有其它新装/更新的模块，软重启既不会应用它们，还可能让
+            // ZN 读到半应用状态导致 zygote 起不来/开不了机。直接拦截，提示完整重启。
+            val otherPending = runCatching {
+                softSu(
+                    "for d in /data/adb/modules_update/*; do [ -d \"${'$'}d\" ] || continue; " +
+                        "n=${'$'}{d##*/}; case \"${'$'}n\" in zygisksu|zygisk_lsposed) ;; *) echo \"${'$'}n\";; esac; done",
+                    6_000
+                )
+            }.getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+            if (otherPending.isNotEmpty()) {
+                val names = otherPending.lineSequence().filter { it.isNotBlank() }.joinToString(",")
+                logSink?.invoke("SOFT_REBOOT_BLOCKED_PENDING_MODULES: $names")
+                throw IllegalStateException(
+                    "NEED_FULL_REBOOT:检测到其它新装/更新模块（$names），软重启只应用 Zygisk Next / LSPosed，" +
+                        "其它模块需完整重启后重新一键 Root，否则可能开不了机"
+                )
+            }
             runCatching {
                 val b64 = Base64.encodeToString(
                     ZN_ACTIVATE_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP

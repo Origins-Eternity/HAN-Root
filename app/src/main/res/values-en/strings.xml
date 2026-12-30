@@ -219,6 +219,11 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="need_fix">Needs fix</string>
     <string name="ready">Ready</string>
     <string name="btn_fix_lsp">Fix LSPosed</string>
+    <string name="btn_fix_network">Fix network</string>
+    <string name="net_fix_running">Fixing network…</string>
+    <string name="net_fix_ok">Network restored</string>
+    <string name="net_fix_fail">Network fix failed</string>
+    <string name="net_fix_need_root">Get temporary Root first</string>
 
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>

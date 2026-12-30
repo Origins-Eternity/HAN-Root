@@ -132,6 +132,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnStart: Button
     private lateinit var btnFixLsposed: Button
+    private lateinit var btnFixNetwork: Button
+    private var netFixing = false
     private lateinit var btnHistoryLog: Button
     private lateinit var btnCopyLog: Button
     private lateinit var btnShareLog: Button
@@ -285,6 +287,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
+        btnFixNetwork = findViewById(R.id.btnFixNetwork)
         btnHistoryLog = findViewById(R.id.btnHistoryLog)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
@@ -401,6 +404,35 @@ class MainActivity : AppCompatActivity() {
                                 toastAndLog("${getString(R.string.lsposed_fix_failed)}：$msg", Toast.LENGTH_LONG)
                             }
                         }
+                    }
+                }
+            }
+        }
+        btnFixNetwork.setOnClickListener {
+            if (busy || netFixing) return@setOnClickListener
+            if (!rootDone) { toast(getString(R.string.net_fix_need_root)); return@setOnClickListener }
+            netFixing = true
+            applyLsposedButtonState()
+            btnFixNetwork.apply {
+                isEnabled = false
+                text = getString(R.string.net_fix_running)
+            }
+            appendLog("[NET] 点击修复网络")
+            thread {
+                val r = RootEngine.fixNetwork()
+                runOnUiThread {
+                    netFixing = false
+                    applyLsposedButtonState()
+                    val out = r.getOrNull()
+                    if (out != null) {
+                        appendLog("[NET] 修复结果：${out.replace('\n', ' ').take(600)}")
+                        val ok = out.contains("ROUTE_ALREADY_OK") || out.contains("ROUTE_OK") ||
+                            out.contains("PING_DNS=OK")
+                        toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
+                    } else {
+                        val msg = r.exceptionOrNull()?.message ?: ""
+                        appendLog("[NET] 修复失败：${msg.replace('\n', ' ').take(600)}")
+                        toastAndLog("${getString(R.string.net_fix_fail)}：${msg.lineSequence().firstOrNull().orEmpty().take(80)}", Toast.LENGTH_LONG)
                     }
                 }
             }
@@ -1758,6 +1790,8 @@ class MainActivity : AppCompatActivity() {
                             getString(R.string.soft_reboot_unsupported_title),
                             getString(R.string.soft_reboot_unsupported_message)
                         ) {}
+                    } else if (detail.startsWith("NEED_FULL_REBOOT:")) {
+                        toast(detail.removePrefix("NEED_FULL_REBOOT:"), Toast.LENGTH_LONG)
                     } else {
                         // 其他失败直接展示具体原因（如「内置 su 守护未就绪且 Shizuku 不可用」）。
                         toast("$detail", Toast.LENGTH_LONG)
@@ -2116,6 +2150,15 @@ class MainActivity : AppCompatActivity() {
                 if (canFix) R.color.primary_text else R.color.btn_disabled_text))
             background = ContextCompat.getDrawable(this@MainActivity,
                 if (canFix) R.drawable.bg_btn_primary else R.drawable.bg_btn_disabled)
+        }
+        val canNet = rootDone && !netFixing && !busy
+        btnFixNetwork.apply {
+            isEnabled = canNet
+            text = getString(if (netFixing) R.string.net_fix_running else R.string.btn_fix_network)
+            setTextColor(ContextCompat.getColor(this@MainActivity,
+                if (canNet) R.color.primary_text else R.color.btn_disabled_text))
+            background = ContextCompat.getDrawable(this@MainActivity,
+                if (canNet) R.drawable.bg_btn_primary else R.drawable.bg_btn_disabled)
         }
     }
 
