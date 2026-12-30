@@ -219,6 +219,17 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="need_fix">Needs fix</string>
     <string name="ready">Ready</string>
     <string name="btn_fix_lsp">Fix LSPosed</string>
+    <string name="feature_net_card">Network</string>
+    <string name="feature_net_iface">Wi-Fi</string>
+    <string name="feature_net_route">Default route</string>
+    <string name="feature_net_conn">Connectivity</string>
+    <string name="net_iface_none">No Wi-Fi</string>
+    <string name="net_route_ok">OK</string>
+    <string name="net_route_missing">Missing</string>
+    <string name="net_conn_checking">Checking…</string>
+    <string name="net_conn_ok">OK</string>
+    <string name="net_conn_dns_fail">IP OK, DNS failed</string>
+    <string name="net_conn_fail">Unavailable</string>
     <string name="btn_fix_network">Fix network</string>
     <string name="net_fix_running">Fixing network…</string>
     <string name="net_fix_ok">Network restored</string>

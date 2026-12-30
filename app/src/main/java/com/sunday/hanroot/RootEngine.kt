@@ -196,6 +196,58 @@ object RootEngine {
         out
     }
 
+    /** 功能页网络卡片状态：接口/IP、默认路由是否存在、IP/DNS 连通性 */
+    data class NetStatus(
+        val iface: String = "",
+        val ip: String = "",
+        val gw: String = "",
+        val routeOk: Boolean = false,
+        val pingIp: Boolean = false,
+        val pingDns: Boolean = false
+    )
+
+    /** 读取当前 WiFi 网络状态（需 root；只读探测，不做任何修改） */
+    fun netStatus(): NetStatus {
+        val cmd = """
+            IFACE=""
+            for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
+              [ -d "${'$'}d" ] || continue
+              n=${'$'}{d##*/}
+              if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
+              [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
+            done
+            echo "IFACE=${'$'}{IFACE:-none}"
+            if [ -n "${'$'}IFACE" ]; then
+              IP=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+              echo "IP=${'$'}{IP:-none}"
+              GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+              [ -z "${'$'}GW" ] && GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default .* dev ${'$'}IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+              echo "GW=${'$'}{GW:-none}"
+              if ip -4 route show table all 2>/dev/null | grep -q "default .* dev ${'$'}IFACE"; then echo ROUTE=ok; else echo ROUTE=missing; fi
+              echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+              echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+            else
+              echo "IP=none"
+              echo "GW=none"
+              echo ROUTE=missing
+              echo PING_IP=FAIL
+              echo PING_DNS=FAIL
+            fi
+        """.trimIndent()
+        val out = runCatching { execSu(cmd, 15_000) }.getOrNull()
+            ?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
+        fun v(k: String): String = out.lineSequence().map { it.trim() }
+            .firstOrNull { it.startsWith("$k=") }?.substringAfter("=")?.trim().orEmpty()
+        return NetStatus(
+            iface = v("IFACE").let { if (it == "none") "" else it },
+            ip = v("IP").let { if (it == "none") "" else it },
+            gw = v("GW").let { if (it == "none") "" else it },
+            routeOk = v("ROUTE") == "ok",
+            pingIp = v("PING_IP") == "OK",
+            pingDns = v("PING_DNS") == "OK"
+        )
+    }
+
     private val POST_SOFT_REBOOT_WATCHDOG: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_post_sr_watchdog.log
 echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"

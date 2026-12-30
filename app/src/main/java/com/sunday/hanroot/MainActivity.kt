@@ -133,6 +133,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStart: Button
     private lateinit var btnFixLsposed: Button
     private lateinit var btnFixNetwork: Button
+    private lateinit var valNetIface: TextView
+    private lateinit var valNetRoute: TextView
+    private lateinit var valNetConn: TextView
     private var netFixing = false
     private lateinit var btnHistoryLog: Button
     private lateinit var btnCopyLog: Button
@@ -288,6 +291,9 @@ class MainActivity : AppCompatActivity() {
         btnStart = findViewById(R.id.btnStart)
         btnFixLsposed = findViewById(R.id.btnFixLsposed)
         btnFixNetwork = findViewById(R.id.btnFixNetwork)
+        valNetIface = findViewById(R.id.valNetIface)
+        valNetRoute = findViewById(R.id.valNetRoute)
+        valNetConn = findViewById(R.id.valNetConn)
         btnHistoryLog = findViewById(R.id.btnHistoryLog)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
@@ -429,6 +435,7 @@ class MainActivity : AppCompatActivity() {
                         val ok = out.contains("ROUTE_ALREADY_OK") || out.contains("ROUTE_OK") ||
                             out.contains("PING_DNS=OK")
                         toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
+                        refreshNetStatus()
                     } else {
                         val msg = r.exceptionOrNull()?.message ?: ""
                         appendLog("[NET] 修复失败：${msg.replace('\n', ' ').take(600)}")
@@ -1210,6 +1217,7 @@ class MainActivity : AppCompatActivity() {
         val prev = currentPage
         currentPage = target
         prefs.edit().putInt("page", target).apply()
+        if (target == 2) refreshNetStatus()
 
         val container = findViewById<HorizontalScrollView>(R.id.pageContainer)
         val w = if (pageWidthPx > 0) pageWidthPx else pageContainerWidth()
@@ -1603,6 +1611,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!busy) showRootedState()
                 }
+                refreshNetStatus()
                 // 【2026-12-25】ksud soft-reboot 会先执行 ZN 的 emulated-soft-reboot.sh
                 // (`zygiskd exit`) 再跳过模块脚本，导致 ZN daemon 停了没人拉、LSP 连不上。
                 // 每次已 Root 进页面都做一次轻量自愈检查：ZN 正常时仅两条本地 su 查询即返回；
@@ -1625,6 +1634,7 @@ class MainActivity : AppCompatActivity() {
                 zygiskReady = false
                 featureVersions = RootEngine.FeatureVersions()
                 runOnUiThread { applyRootButtonState(); applyLsposedButtonState() }
+                refreshNetStatus()
             }
         }
     }
@@ -2119,6 +2129,31 @@ class MainActivity : AppCompatActivity() {
         sec >= 3600 -> getString(R.string.uptime_hm, sec / 3600, (sec % 3600) / 60, sec % 60)
         sec >= 60 -> getString(R.string.uptime_m, sec / 60, sec % 60)
         else -> getString(R.string.uptime_lt1, sec)
+    }
+
+    /** 刷新功能页网络卡片（接口/IP、默认路由、连通性）；未 Root 时只显示占位 */
+    private fun refreshNetStatus() {
+        if (!rootDone) {
+            valNetIface.text = getString(R.string.dash)
+            valNetRoute.text = getString(R.string.dash)
+            valNetConn.text = getString(R.string.dash)
+            return
+        }
+        valNetConn.text = getString(R.string.net_conn_checking)
+        thread {
+            val st = RootEngine.netStatus()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                valNetIface.text = if (st.iface.isEmpty()) getString(R.string.net_iface_none)
+                    else st.iface + (if (st.ip.isNotEmpty()) " · ${st.ip}" else "")
+                valNetRoute.text = getString(if (st.routeOk) R.string.net_route_ok else R.string.net_route_missing)
+                valNetConn.text = getString(when {
+                    st.pingDns -> R.string.net_conn_ok
+                    st.pingIp -> R.string.net_conn_dns_fail
+                    else -> R.string.net_conn_fail
+                })
+            }
+        }
     }
 
     /** 功能页 LSPosed 卡片状态；显示模块版本+加载状态，已就绪 / 未 Root 时按钮置灰 */

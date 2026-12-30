@@ -226,6 +226,17 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="need_fix">需要修复</string>
     <string name="ready">已就绪</string>
     <string name="btn_fix_lsp">修复 LSPosed</string>
+    <string name="feature_net_card">网络状态</string>
+    <string name="feature_net_iface">无线网络</string>
+    <string name="feature_net_route">默认路由</string>
+    <string name="feature_net_conn">连通性</string>
+    <string name="net_iface_none">未连接 WiFi</string>
+    <string name="net_route_ok">正常</string>
+    <string name="net_route_missing">缺失</string>
+    <string name="net_conn_checking">检测中…</string>
+    <string name="net_conn_ok">正常</string>
+    <string name="net_conn_dns_fail">IP 通，DNS 异常</string>
+    <string name="net_conn_fail">不可用</string>
     <string name="btn_fix_network">修复网络</string>
     <string name="net_fix_running">修复网络中…</string>
     <string name="net_fix_ok">网络已恢复</string>
