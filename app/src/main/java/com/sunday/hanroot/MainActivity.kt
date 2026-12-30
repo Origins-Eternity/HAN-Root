@@ -2134,9 +2134,10 @@ class MainActivity : AppCompatActivity() {
     /** 刷新功能页网络卡片（接口/IP、默认路由、连通性）；未 Root 时只显示占位 */
     private fun refreshNetStatus() {
         if (!rootDone) {
-            valNetIface.text = getString(R.string.dash)
-            valNetRoute.text = getString(R.string.dash)
-            valNetConn.text = getString(R.string.dash)
+            // 与上方 LSP/Zygisk 卡片保持一致：未 Root 统一提示「请先获取临时 Root」
+            valNetIface.text = getString(R.string.net_fix_need_root)
+            valNetRoute.text = getString(R.string.net_fix_need_root)
+            valNetConn.text = getString(R.string.net_fix_need_root)
             return
         }
         valNetConn.text = getString(R.string.net_conn_checking)
