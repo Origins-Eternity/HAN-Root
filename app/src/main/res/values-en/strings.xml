@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">HAN Root</string>
-    <string name="subtitle">5.15.194 / 5.10 kernel · KernelSU one-tap</string>
+    <string name="subtitle">5.15.194 / 5.15.180 / 5.10 kernels · KernelSU one-tap</string>
 
     <string name="nav_status">Status</string>
     <string name="nav_run">Log</string>
@@ -197,7 +197,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_section_license">License</string>
     <string name="about_section_disclaimer">Disclaimer</string>
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
-    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices. On 5.15.194 it is verified on MAG-AN00, same-kernel Magic5 series and Magic VS3 using the bundled relocated ko; 5.10.* uses the experimental manager ksud late-load path (Magic4 5.10.66 target pending device verification).\n\nTemporary, lost on reboot. Other kernels or builds are not supported.</string>
+    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices on 5.15.194 / 5.15.180 / 5.10 kernels. It relocates and loads the KernelSU module on-device, matches the installed manager UAPI (4/5/6/7), and rebuilds the built-in han_su daemon.\n\nVerified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more; see README. Includes one-tap LSPosed repair and manual network repair after soft reboot.\n\nTemporary root is lost on full reboot. For personal research on your own devices only.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found</string>

@@ -1,6 +1,6 @@
 # HAN Root
 
-一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90、90 GT、100、200、300、Magic4 / Magic4 Pro、Magic5 系列、Magic V2、X60 GT 等机型上验证可用，见[兼容范围](#兼容范围)。
+一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型上验证可用，见[兼容范围](#兼容范围)。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
 
@@ -14,7 +14,7 @@
 - Root 成功后清理 watchdog 计数，避免软重启被 rescue-party 抬成完整重启
 - 显示执行进度，失败时停止并说明原因；每次尝试单独保存日志，可在历史页回看
 - 修复 LSPosed：需要时先软重启重建 ZN 注入链，再拉起守护并重启 zygote
-- 底部导航「功能」页：LSPosed / Zygisk 状态卡片与修复入口
+- 底部导航「功能」页：LSPosed / Zygisk 状态卡片与修复入口、网络状态卡片（接口 / 默认路由 / 连通性）与手动修复网络
 - 设置页可切换 SELinux 模式（强制执行 / 宽容模式）与 KSU 管理器
 - 启动时自动检查 GitHub 最新版本（设置页可关闭）
 
@@ -26,21 +26,22 @@
 | --- | --- | --- |
 | 荣耀 90（REA-AN00） | `5.10.236-android12-9-g3f22bda13048` | 已验证 |
 | 荣耀 90 GT（MAG-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
+| 荣耀 90 Pro（REP-AN00） | `5.10.236-android12-9-g3c84ac3cc469` | 已验证 |
 | 荣耀 100（MAA-AN00） | `5.15.180-android13-8-g8a5665422aad` | 已验证 |
 | 荣耀 100 Pro（MAA-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 200（ELI-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 |
 | 荣耀 300（AMM-AN00） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 |
 | 荣耀 Magic V2（VER-AN10） | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | 已验证 |
-| 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
-| 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
-| 荣耀 X60 GT（AGI-AN00） | `5.10.252-g240cf8782771` / `5.10.236-gfb0096ef85d2` | 已验证（10.0.0.200 / 10.0.0.175；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
 | 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 已验证（感谢 [@fall2wish](https://github.com/fall2wish) 的 [PR #6](https://github.com/Origins-Eternity/HAN-Root/pull/6)） |
 | 荣耀 Magic4 Pro（LGE-AN10） | `5.10.236-android12-9-g773c3853c0d1` | 已验证 |
+| 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
+| 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
+| 荣耀 X60 GT（AGI-AN00） | `5.10.252-g240cf8782771` / `5.10.236-gfb0096ef85d2` | 已验证（10.0.0.200 / 10.0.0.175；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
 
 说明：
 
-- 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮采用实机成功相位 `behind=1024 / prefill=2304 / groom=25`，并剔除实机多次触发整机重启的 `44us` 档。失败后按机型轮换参数相位自动有限次重试。
+- 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮沿用 12-26 成功相位 `KP_BEHIND_SIZE=512 / prefill=2048 / groom=20ms`，Stage A 命中后异常中断时仅轮换 `behind` 档位。失败后按机型轮换参数相位自动有限次重试。
 - 已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=1 v=4 q=7`、`old=0 morph=7 v=5 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，但同一机型不同次运行命中的 delay/时序并不相同。
 
 ## 使用
@@ -79,7 +80,7 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
 
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
-`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.7`。
+`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.0.8`。
 
 ## Release 签名
 

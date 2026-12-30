@@ -1,7 +1,7 @@
 {
-  "tag": "v1.0.7",
-  "name": "HAN Root v1.0.7",
-  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.7",
-  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.7/HAN-Root-v1.0.7.apk",
-  "notes": "新增兼容\n- 新增已验证机型：REA-AN00（荣耀 90）、AGI-AN00（荣耀 X60 GT）、ELI-AN00（荣耀 200）、MAA-AN10（荣耀 100 Pro）、PGT-AN00（荣耀 Magic5）、PGT-AN10（荣耀 Magic5 Pro）。\n- 新增 5.10 专用参数表：AGI-AN00、REA-AN00，并为 REA-AN00 配套专用 KernelSU ko。\n\n内置 su 与 Root 通道\n- 新增独立 han_su 客户端与三通道动态降级，不依赖 KernelSU 授权或 Shizuku 服务；14444 掉线自动复活 root_payload，内置 su 持续优先。\n- 修复 MagicOS 上 setprop sys.powerctl 静默空操作导致的「点确定不重启」，改以 /system/bin/reboot 为主并核对生效。\n\n5.10 竞态提权\n- X60 GT：Stage B 热组合循环、全局端口序号、behind 尺寸轮换至 kmalloc-2k、预写 sk+0x100 触发 cap_effective 下溢。\n- QUARANTINE 不再 reboot，改为诊断并自动重试；5.15 重试轮换 REBIRTH_DELAYS。\n- X50 / 60 Plus（parrot）实测仅 rmem=1344 假阳性、无可用悬挂引用，已移除并拦截。\n\nKernelSU 模块\n- 5.10 改用官方 KernelSU v3.3.2 LKM ko；ko_patch 支持隐藏 commit_creds 锚点解析与任意长度 vermagic 重建 .modinfo。\n- insmod 后改由本地 shizuku shell 验证，避免已 Root 却误报 step6 异常中断。\n\nLSPosed 修复与界面\n- 不再 live 执行 ZN post-fs-data.sh，改为只读检测 + 弹窗引导软重启；恢复电源菜单软重启按钮，点击修复即反馈，全程严格 Enforcing。\n- 设置页新增手动选择 KernelSU ko 与管理器。"
+  "tag": "v1.0.8",
+  "name": "HAN Root v1.0.8",
+  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.8",
+  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.8/HAN-Root-v1.0.8.apk",
+  "notes": "新增荣耀 90 Pro（REP-AN00）、X60 GT 10.0.0.175 适配与 Magic4 / Magic4 Pro（PR #6）；内置 han_su 与 14444 守护自愈、功能页网络状态卡片与手动修复网络、5.15.180 / 10.0.0.200 竞态相位兜底。"
 }

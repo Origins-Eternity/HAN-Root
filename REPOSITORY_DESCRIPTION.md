@@ -1,1 +1,1 @@
-HAN Root — 荣耀设备一键临时 Root 工具，通过 Shizuku 执行提权与 KernelSU 加载。5.15.194 已验证 MAG-AN00、同内核 Magic5 系列、Magic VS3、荣耀 100 系列、荣耀 200（ELI-AN00，升级后内核同为 5.15.194）与 MAA-AN00；5.10.* 走管理器 ksud late-load 实验路径。支持保存/回看 Root 日志、软重启后一键修复 LSPosed、应用内检查更新与启动自动检查。
+HAN Root — 荣耀设备一键临时 Root 工具，支持 5.15.194 / 5.15.180 / 5.10 内核，现场重定位并加载 KernelSU 模块，自动匹配管理器 UAPI 并重建内置 han_su 守护。已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型验证；支持一键修复 LSPosed（Zygisk Next + LSPosed）、软重启后手动修复网络与应用内检查更新。完整重启后临时 Root 自动失效。
