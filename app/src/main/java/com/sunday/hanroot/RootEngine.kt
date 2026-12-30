@@ -1755,6 +1755,10 @@ done
                     // 按完整构建串分流，避免用错 slide 基准导致提权失败（stage A slide_ok=0）。
                     // g240cf8782771 = AGI-AN00/X60 GT 5.10.252，符号地址整体偏移，单独标定。
                     if (kernel.contains("g240cf8782771")) "pwn_stage_240cf"
+                    // gfb0096ef85d2 = AGI-AN00/X60 GT 10.0.0.175 的 5.10.236 内核：
+                    // 从官方 OTA v875329 还原 135687 个 kallsyms，与 240cf 仅 14 个符号小幅偏移
+                    // (-0x4760~+0x80)，结构偏移完全一致，按同相位编译 pwn_stage_240cf_agi175。
+                    else if (kernel.contains("gfb0096ef85d2")) "pwn_stage_240cf_agi175"
                     // REP-AN00 g3c84ac3cc469：从官方 OTA v879405 还原 140058 个 kallsyms 逐项核对，
                     // 与 g3f22bda13048 仅 3 个 .data 符号各差 -0x40（fair_sched_class /
                     // security_hook_heads / anon_pipe_buf_ops），已单独编译 pwn_stage_510_rep。
@@ -1793,7 +1797,8 @@ done
                     // 改用 ACK 5.10.236 + 厂商偏移编译的 REA ko（vermagic 由 ko_patch 重定位，
                     // UAPI 由 ko_patch 对齐管理器），与同布局的 REA-AN00 / LGE-AN10 一致。
                     if (kernel.contains("g3f22bda13048") || kernel.contains("g773c3853c0d1") ||
-                        kernel.contains("g49e82b2e0691") || kernel.contains("g3c84ac3cc469")
+                        kernel.contains("g49e82b2e0691") || kernel.contains("g3c84ac3cc469") ||
+                        kernel.contains("gfb0096ef85d2")
                     ) "ksu-rea-g3f22bda.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
@@ -1913,7 +1918,10 @@ done
         // 保留的优化仅有：'B' 哨兵 QUARANTINE 重试时在【全量扫描模式下】轮换 prefill/groom 相位，
         // 不再锁 CPU 组合、不裁剪 delay 表。
         val lgeKernel = deviceInfo().kernel.contains("g49e82b2e0691")
-        val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771")
+        // X60 GT 两档内核（10.0.0.200 g240cf8782771 / 10.0.0.175 gfb0096ef85d2）共用
+        // 240cf 相位与 Stage B 4 分钟预算（对应 payload 均基于 pwn_stage_240cf.c 编译）。
+        val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771") ||
+            deviceInfo().kernel.contains("gfb0096ef85d2")
         // 【2026-12-26 AMM-AN00 荣耀300 / DVD-AN80 / LGE-AN00】三簇 1+3+4 平台
         // Stage A cross-cache 窗口偏窄，QUARANTINE 重试时轮换 prefill/groom 相位，
         // 并把重试上限从 2 提到 6、Stage B 预算放到 240s（12-21 AMM 成功案例 Stage B 182s）。
