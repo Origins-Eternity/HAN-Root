@@ -211,6 +211,7 @@ object RootEngine {
 
     /** 功能页网络卡片状态：接口/IP、默认路由是否存在、IP/DNS 连通性 */
     data class NetStatus(
+        val available: Boolean = false,
         val iface: String = "",
         val ip: String = "",
         val gw: String = "",
@@ -247,13 +248,20 @@ object RootEngine {
               echo PING_DNS=FAIL
             fi
         """.trimIndent()
-        val out = runCatching {
+        val rootOut = runCatching {
             runCatching { execIndependentSu(cmd, 20_000) }.getOrNull()
                 ?.takeIf { !execDenied(it) } ?: execSu(cmd, 20_000)
         }.getOrNull()?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
-        fun v(k: String): String = out.lineSequence().map { it.trim() }
+        // 只读网络探测优先走 Shizuku / 普通 shell（ip / ping 无需 root），
+        // 不可用时再回退 root 通道；都读不到才由 UI 提示需要临时 Root。
+        val shellOut = runCatching { exec(cmd, 20_000, log = false) }.getOrNull()
+            ?.takeIf { it.exitCode == 0 && it.stdout.contains("IFACE=") }
+            ?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
+        val finalOut = if (shellOut.isNotEmpty()) shellOut else rootOut
+        fun v(k: String): String = finalOut.lineSequence().map { it.trim() }
             .firstOrNull { it.startsWith("$k=") }?.substringAfter("=")?.trim().orEmpty()
         return NetStatus(
+            available = finalOut.contains("IFACE="),
             iface = v("IFACE").let { if (it == "none") "" else it },
             ip = v("IP").let { if (it == "none") "" else it },
             gw = v("GW").let { if (it == "none") "" else it },
@@ -406,10 +414,15 @@ cd "${'$'}MODDIR" || exit 1
 timeout 10 sh "${'$'}MODDIR/post-fs-data.sh" >/dev/null 2>&1
 echo "ZN_POSTFS rc=${'$'}? zygiskd=${'$'}(pidof zygiskd)" >> "${'$'}LOG"
 sleep 1
-# 4) 不再手工预拉 LSPosed daemon：ZN 1.5.4 (905) 起 zygiskd 会自行拉起模块 service，
-#    LSPosed 的 service.sh 本身就是 daemon --force；再手工 setsid
-#    daemon --force 会造成 lspd 双开（实测 han_lspd.log 直接 Segmentation fault）
-#    并与新 zygote 注入链冲突导致硬重启。
+# 4) 预拉 LSPosed daemon，让新 system_server 启动后能直接连上 bridge
+D=""
+for p in /data/adb/modules/zygisk_lsposed/daemon /data/adb/modules/zygisk_lsposed/bin/daemon; do
+  [ -x "${'$'}p" ] && D="${'$'}p" && break
+done
+if [ -n "${'$'}D" ]; then
+  (setsid "${'$'}D" --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &)
+  echo "LSPD_LAUNCHED ${'$'}D" >> "${'$'}LOG"
+fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
@@ -422,7 +435,7 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
      * 全程严格 Enforcing，不改写 SELinux 状态；软重启前清看门狗计数，防止
      * rescue-party 把软重启抬成完整重启。
      */
-    fun softReboot(): Result<Unit> = runCatching {
+    fun softReboot(fromPowerMenu: Boolean = false): Result<Unit> = runCatching {
         // 【2026-12-27】内置 su 优先：先把 14444 守护重建为 u:r:ksu:s0 域，再探测 Root。
         // 避免 pwn_stage 遗留的 ueventd 域守护在 Enforcing 下卡死、误报「需要授权」。
         val daemonOk = runCatching { ensureKsuContextDaemon() }.getOrDefault(false)
@@ -496,6 +509,26 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                     "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 当前为「用户请求退出」状态，执行软重启会升级为硬重启并丢失临时 Root，已拦截。请完整重启后重新一键 Root 再试"
                 )
             }
+            // 【2026-12-30】Zygisk Next 1.5.4 (versionCode 905) 在 MagicOS 11 /
+            // KernelSU 35257 / 5.15.194 上实测不兼容：zygiskd service-stage 静默失败，
+            // 无论定向 zygote 重启还是 ksud soft-reboot 都会硬重启丢临时 Root。
+            // 按版本直接拦截（只读），提示更换管理器中的 ZN 版本。
+            val znVer = runCatching {
+                softSu(
+                    "grep -m1 -E '^(version|versionCode)=' /data/adb/modules/zygisksu/module.prop 2>/dev/null",
+                    6_000
+                )
+            }.getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
+            val znCode = Regex("versionCode=(\\d+)").find(znVer)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val znIs154 = znCode >= 905 || znVer.contains("1.5.4")
+            if (znIs154) {
+                logSink?.invoke("SOFT_REBOOT_ZN_INCOMPATIBLE: $znVer")
+                throw IllegalStateException(
+                    "ZN_VERSION_UNSUPPORTED:Zygisk Next 1.5.4（${znVer.replace('\n', ' ').take(80)}）" +
+                        "与当前内核/系统不兼容，修复 LSP 会触发硬重启并丢失临时 Root。" +
+                        "请在管理器中更换为其他版本的 Zygisk Next 后重试"
+                )
+            }
             val znHealthy = !znPending && isZygiskInjected(znText)
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=$znPending healthy=$znHealthy -> 改用定向 zygote 重启激活 ${znText.take(120)}")
             // 【2026-12-30】定向 zygote 重启只应用 zygisksu / zygisk_lsposed 两个模块。
@@ -530,6 +563,22 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             }
         } else {
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块未安装，走 ksud soft-reboot)")
+        }
+        // 电源菜单的软重启仅保留删除看门狗（上方 clearWatchdog）与 ksud soft-reboot：
+        // 安装其他模块后由 KSU 自行应用并拉起模块 service，App 不再额外挂看门狗或拉 lsp，
+        // 避免重复拉起 lsp 与模块 service 冲突导致硬重启。
+        if (fromPowerMenu) {
+            val pr = softSu("/data/adb/ksu/bin/ksud soft-reboot", 30_000)
+            val pt = (pr.stdout + pr.stderr).trim()
+            logSink?.invoke("POWER_SOFT_REBOOT: exit=${pr.exitCode} ${pt.take(160)}")
+            if (pt.contains("No such file", ignoreCase = true) ||
+                pt.contains("not found", ignoreCase = true) ||
+                pt.contains("Failed to set property", ignoreCase = true) ||
+                pr.exitCode == 126 || pr.exitCode == 127
+            ) {
+                throw IllegalStateException("软重启失败：$pt".ifBlank { "ksud soft-reboot exit=${pr.exitCode}" })
+            }
+            return@runCatching Unit
         }
         // 软重启会重启 userspace，root_payload/14444 随之被杀；先挂一个 root 看门狗脚本，
         // 等 boot_completed 重新变 1 后自动拉起 root_payload --serve，让软重启回来后

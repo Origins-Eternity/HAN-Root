@@ -52,7 +52,7 @@
     <string name="lsposed_ready">LSPosed ready</string>
     <string name="lsposed_need_reboot">LSPosed daemon is running but system_server is still not connected. Tap Fix again, or reboot and run one-tap Root again.</string>
     <string name="lsposed_need_soft_reboot_title">Soft reboot required</string>
-    <string name="lsposed_need_soft_reboot_message">Zygisk Next / LSPosed is installed but not injected yet; a soft reboot is needed to activate it. Temporary root is kept. Come back and tap Fix LSPosed again after the reboot. Soft reboot now?</string>
+    <string name="lsposed_need_soft_reboot_message">Zygisk Next / LSPosed is installed but not injected yet. Tapping OK will automatically soft-reboot, rebuild the injection chain and start LSPosed; no need to tap Fix again afterwards. Temporary root is kept. Continue?</string>
     <string name="phase_rooted">Rooted</string>
     <string name="tip_rooted">Temporary root is lost on reboot</string>
     <string name="busy_no_switch">Busy</string>

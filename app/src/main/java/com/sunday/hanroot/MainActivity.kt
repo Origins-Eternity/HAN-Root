@@ -1770,7 +1770,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.soft_restart_confirm_message)
             ) {
                 warnWifiBeforeSoftRestart {
-                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot() }
+                    performPower(getString(R.string.soft_restarting)) { RootEngine.softReboot(fromPowerMenu = true) }
                 }
             }
         }
@@ -1796,7 +1796,12 @@ class MainActivity : AppCompatActivity() {
                     appendLog("电源操作失败: $detail")
                     // 【2026-12-27】原生 sys.powerctl=soft-reboot 不可用时弹窗拦截，
                     // 明确提示卸载重装 Zygisk Next 模块；绝不回退 ksud soft-reboot（会变硬重启丢 Root）。
-                    if (detail.startsWith("SOFT_REBOOT_UNSUPPORTED:")) {
+                    if (detail.startsWith("ZN_VERSION_UNSUPPORTED:")) {
+                        showConfirmDialog(
+                            getString(R.string.soft_reboot_unsupported_title),
+                            detail.removePrefix("ZN_VERSION_UNSUPPORTED:")
+                        ) {}
+                    } else if (detail.startsWith("SOFT_REBOOT_UNSUPPORTED:")) {
                         showConfirmDialog(
                             getString(R.string.soft_reboot_unsupported_title),
                             getString(R.string.soft_reboot_unsupported_message)
@@ -2132,18 +2137,18 @@ class MainActivity : AppCompatActivity() {
 
     /** 刷新功能页网络卡片（接口/IP、默认路由、连通性）；未 Root 时只显示占位 */
     private fun refreshNetStatus() {
-        if (!rootDone) {
-            // 与上方 LSP/Zygisk 卡片保持一致：未 Root 统一提示「请先获取临时 Root」
-            valNetIface.text = getString(R.string.net_fix_need_root)
-            valNetRoute.text = getString(R.string.net_fix_need_root)
-            valNetConn.text = getString(R.string.net_fix_need_root)
-            return
-        }
         valNetConn.text = getString(R.string.net_conn_checking)
         thread {
             val st = RootEngine.netStatus()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!st.available) {
+                    // 所有通道都读不到网络信息时，仅在接口行提示需要 Root，其余留占位
+                    valNetIface.text = getString(R.string.net_fix_need_root)
+                    valNetRoute.text = getString(R.string.dash)
+                    valNetConn.text = getString(R.string.dash)
+                    return@runOnUiThread
+                }
                 valNetIface.text = if (st.iface.isEmpty()) getString(R.string.net_iface_none)
                     else st.iface + (if (st.ip.isNotEmpty()) " · ${st.ip}" else "")
                 valNetRoute.text = getString(if (st.routeOk) R.string.net_route_ok else R.string.net_route_missing)
