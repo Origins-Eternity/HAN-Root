@@ -2298,11 +2298,20 @@ done
                 "启动 pwn_stage（X60 GT 10.0.0.175 全量扫描 + behind=512 / KP_AUX_B_SIZE=1024）…",
                 exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L
             )
-            agi240Kernel -> runStage(
-                agi240ScanEnv(0),
-                "启动 pwn_stage（X60 GT 全量扫描 + Stage B 表头重扫/独立 4 分钟预算）…",
-                exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L
-            )
+            agi240Kernel -> {
+                val fb = if (deviceInfo().kernel.contains("g240cf8782771"))
+                    agi240StageARebootFallback() else null
+                val env0 = agi240ScanEnv(0)
+                val (env, label) = if (fb != null) {
+                    val (last, next) = fb
+                    logSink?.invoke("AGI240_STAGEA_REBOOT_FALLBACK: 上次 behind=$last 时 Stage A 命中后异常中断，本轮换 behind=$next")
+                    env0.replace("KP_BEHIND_SIZE=512", "KP_BEHIND_SIZE=$next") to
+                        "启动 pwn_stage（X60 GT 10.0.0.200 异常中断兜底：behind $last→$next）…"
+                } else {
+                    env0 to "启动 pwn_stage（X60 GT 全量扫描 + Stage B 表头重扫/独立 4 分钟预算）…"
+                }
+                runStage(env, label, exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L)
+            }
             else -> runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
                 "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
@@ -2311,6 +2320,35 @@ done
                 exploitTimeoutMs, 30_000L, fatalOnMiss = true
             )
         }
+    }
+
+    /**
+     * X60 GT 10.0.0.200 (g240cf8782771) 保守兜底：
+     * 仅当上一次 pwn_prev.log 出现 "STEP_ROOT ... stage=1"（Stage A 已真命中）且无
+     * PWN_SUCCESS / PWN_FAILED / STEP_ALL_FAILED / QUARANTINE / STAGEA_INVALID 终态
+     * （即 Stage A 命中后在构造/读回阶段触发内核 panic 硬重启），才返回
+     * (lastBehind, nextBehind)，供首轮仅替换 KP_BEHIND_SIZE 一档；
+     * 12-26 成功版本的默认 512/2560/40 首轮相位与二进制均不改动。
+     */
+    fun agi240StageARebootFallback(): Pair<Int, Int>? {
+        val txt = runCatching {
+            execSafe(
+                "grep -aE 'STAGEA_BEHIND|STEP_ROOT|PWN_SUCCESS|PWN_FAILED|" +
+                    "STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
+            ).trim()
+        }.getOrDefault("")
+        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1")) return null
+        if (txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
+            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
+            txt.contains("STAGEA_INVALID")
+        ) return null
+        val last = txt.lineSequence().mapNotNull {
+            Regex("STAGEA_BEHIND size=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()
+        }.lastOrNull() ?: return null
+        val seq = intArrayOf(512, 1024, 256, 1536, 64, 2048)
+        val idx = seq.indexOf(last)
+        val next = if (idx >= 0) seq[(idx + 1) % seq.size] else 1024
+        return last to next
     }
 
     /**
