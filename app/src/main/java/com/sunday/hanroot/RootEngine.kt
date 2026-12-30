@@ -406,15 +406,10 @@ cd "${'$'}MODDIR" || exit 1
 timeout 10 sh "${'$'}MODDIR/post-fs-data.sh" >/dev/null 2>&1
 echo "ZN_POSTFS rc=${'$'}? zygiskd=${'$'}(pidof zygiskd)" >> "${'$'}LOG"
 sleep 1
-# 4) 预拉 LSPosed daemon，让新 system_server 启动后能直接连上 bridge
-D=""
-for p in /data/adb/modules/zygisk_lsposed/daemon /data/adb/modules/zygisk_lsposed/bin/daemon; do
-  [ -x "${'$'}p" ] && D="${'$'}p" && break
-done
-if [ -n "${'$'}D" ]; then
-  (setsid "${'$'}D" --force </dev/null >/data/local/tmp/han_lspd.log 2>&1 &)
-  echo "LSPD_LAUNCHED ${'$'}D" >> "${'$'}LOG"
-fi
+# 4) 不再手工预拉 LSPosed daemon：ZN 1.5.4 (905) 起 zygiskd 会自行拉起模块 service，
+#    LSPosed 的 service.sh 本身就是 daemon --force；再手工 setsid
+#    daemon --force 会造成 lspd 双开（实测 han_lspd.log 直接 Segmentation fault）
+#    并与新 zygote 注入链冲突导致硬重启。
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
