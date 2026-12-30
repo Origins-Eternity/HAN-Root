@@ -1633,6 +1633,10 @@ done
                     // 按完整构建串分流，避免用错 slide 基准导致提权失败（stage A slide_ok=0）。
                     // g240cf8782771 = AGI-AN00/X60 GT 5.10.252，符号地址整体偏移，单独标定。
                     if (kernel.contains("g240cf8782771")) "pwn_stage_240cf"
+                    // REP-AN00 g3c84ac3cc469：从官方 OTA v879405 还原 140058 个 kallsyms 逐项核对，
+                    // 与 g3f22bda13048 仅 3 个 .data 符号各差 -0x40（fair_sched_class /
+                    // security_hook_heads / anon_pipe_buf_ops），已单独编译 pwn_stage_510_rep。
+                    else if (kernel.contains("g3c84ac3cc469")) "pwn_stage_510_rep"
                     else if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd"
                     else "pwn_stage_510"
                 else -> "pwn_stage"
@@ -1667,7 +1671,7 @@ done
                     // 改用 ACK 5.10.236 + 厂商偏移编译的 REA ko（vermagic 由 ko_patch 重定位，
                     // UAPI 由 ko_patch 对齐管理器），与同布局的 REA-AN00 / LGE-AN10 一致。
                     if (kernel.contains("g3f22bda13048") || kernel.contains("g773c3853c0d1") ||
-                        kernel.contains("g49e82b2e0691")
+                        kernel.contains("g49e82b2e0691") || kernel.contains("g3c84ac3cc469")
                     ) "ksu-rea-g3f22bda.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
