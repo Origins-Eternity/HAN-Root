@@ -182,7 +182,7 @@ object RootEngine {
             else
               setprop ctl.restart netd 2>/dev/null
               echo "NETD_RESTARTED"
-              for try in 1 2 3 4 5 6; do
+              for try in 1 2 3 4; do
                 sleep 2
                 HAS_DEFAULT=0
                 for t in ${'$'}TABLES main; do
@@ -196,10 +196,14 @@ object RootEngine {
                 done
               done
             fi
-            echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
-            echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+            echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+            echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
         """.trimIndent()
-        val r = execSu(cmd, 35_000)
+        // 直连 14444 han_su 并给足超时：execSu 的 channel0 硬限 12s，
+        // 而 restart netd + 轮询 + ping 可能超过 12s，导致客户端先超时报「修复失败」，
+        // netd 还没收敛就中断；只有直连不可用时才回退 execSu 的其他通道。
+        val r = runCatching { execIndependentSu(cmd, 35_000) }.getOrNull()
+            ?.takeIf { !execDenied(it) } ?: execSu(cmd, 35_000)
         val out = (r.stdout + "\n" + r.stderr).trim()
         if (r.exitCode != 0) throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r.exitCode})" })
         out
@@ -233,8 +237,8 @@ object RootEngine {
               [ -z "${'$'}GW" ] && GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default .* dev ${'$'}IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
               echo "GW=${'$'}{GW:-none}"
               if ip -4 route show table all 2>/dev/null | grep -q "default .* dev ${'$'}IFACE"; then echo ROUTE=ok; else echo ROUTE=missing; fi
-              echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
-              echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 2 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+              echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+              echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
             else
               echo "IP=none"
               echo "GW=none"
@@ -243,8 +247,10 @@ object RootEngine {
               echo PING_DNS=FAIL
             fi
         """.trimIndent()
-        val out = runCatching { execSu(cmd, 15_000) }.getOrNull()
-            ?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
+        val out = runCatching {
+            runCatching { execIndependentSu(cmd, 20_000) }.getOrNull()
+                ?.takeIf { !execDenied(it) } ?: execSu(cmd, 20_000)
+        }.getOrNull()?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
         fun v(k: String): String = out.lineSequence().map { it.trim() }
             .firstOrNull { it.startsWith("$k=") }?.substringAfter("=")?.trim().orEmpty()
         return NetStatus(
