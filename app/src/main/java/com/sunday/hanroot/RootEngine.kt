@@ -288,6 +288,8 @@ done
     /** KernelSU service.d 脚本：软重启/开机时由 ksud 以 root 执行，确保 14444 守护在 userspace 重启后自动回来。 */
     private val SERVICE_D_SCRIPT: String = """#!/system/bin/sh
 # HAN Root: 软重启/开机后自动拉起 14444 root 守护（供内置 han_su 使用）
+# 清看门狗缓解计数，防止 rescue-party 把软重启抬成完整重启
+rm -f /metadata/watchdog/mitigation_count.txt 2>/dev/null
 i=0
 while [ ${'$'}i -lt 5 ]; do
   if /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
@@ -486,9 +488,10 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             }
             val znHealthy = !znPending && isZygiskInjected(znText)
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=1 pending=$znPending healthy=$znHealthy -> 改用定向 zygote 重启激活 ${znText.take(120)}")
-            // 【2026-12-30】定向 zygote 重启只应用 zygisksu / zygisk_lsposed 两个模块；
-            // 若 modules_update 里还有其它新装/更新的模块，软重启既不会应用它们，还可能让
-            // ZN 读到半应用状态导致 zygote 起不来/开不了机。直接拦截，提示完整重启。
+            // 【2026-12-30】定向 zygote 重启只应用 zygisksu / zygisk_lsposed 两个模块。
+            // 若 modules_update 里还有其它新装/更新模块，必须改用 ksud soft-reboot 才能让
+            // KSU 完整应用全部模块并执行各模块 post-fs-data.sh；先清看门狗计数、装 14444
+            // 自愈脚本再下发（见下方公共软重启流程），避免 bootfail 抬成硬重启或丢内置 su。
             val otherPending = runCatching {
                 softSu(
                     "for d in /data/adb/modules_update/*; do [ -d \"${'$'}d\" ] || continue; " +
@@ -498,25 +501,23 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             }.getOrNull()?.let { (it.stdout + it.stderr).trim() }.orEmpty()
             if (otherPending.isNotEmpty()) {
                 val names = otherPending.lineSequence().filter { it.isNotBlank() }.joinToString(",")
-                logSink?.invoke("SOFT_REBOOT_BLOCKED_PENDING_MODULES: $names")
-                throw IllegalStateException(
-                    "NEED_FULL_REBOOT:检测到其它新装/更新模块（$names），软重启只应用 Zygisk Next / LSPosed，" +
-                        "其它模块需完整重启后重新一键 Root，否则可能开不了机"
-                )
+                logSink?.invoke("SOFT_REBOOT_OTHER_PENDING_MODULES: $names -> 改用 ksud soft-reboot 完整应用全部模块")
+                // 不 return：继续走下方 ksud soft-reboot（已清 watchdog + 将装 service.d 自愈脚本）
+            } else {
+                runCatching {
+                    val b64 = Base64.encodeToString(
+                        ZN_ACTIVATE_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                    )
+                    softSu(
+                        "echo '$b64' | base64 -d > /data/local/tmp/han_zn_activate.sh && " +
+                            "chmod 755 /data/local/tmp/han_zn_activate.sh; " +
+                            "setsid sh /data/local/tmp/han_zn_activate.sh </dev/null >/dev/null 2>&1 &",
+                        10_000
+                    )
+                }.onSuccess { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCHED pending=$znPending") }
+                    .onFailure { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCH_FAILED: ${it.message}") }
+                return@runCatching Unit
             }
-            runCatching {
-                val b64 = Base64.encodeToString(
-                    ZN_ACTIVATE_SCRIPT.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
-                )
-                softSu(
-                    "echo '$b64' | base64 -d > /data/local/tmp/han_zn_activate.sh && " +
-                        "chmod 755 /data/local/tmp/han_zn_activate.sh; " +
-                        "setsid sh /data/local/tmp/han_zn_activate.sh </dev/null >/dev/null 2>&1 &",
-                    10_000
-                )
-            }.onSuccess { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCHED pending=$znPending") }
-                .onFailure { logSink?.invoke("ZN_ZYGOTE_ACTIVATE_LAUNCH_FAILED: ${it.message}") }
-            return@runCatching Unit
         } else {
             logSink?.invoke("SOFT_REBOOT_ZN_STATE: module=0 (ZN 模块未安装，走 ksud soft-reboot)")
         }

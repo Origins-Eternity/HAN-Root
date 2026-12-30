@@ -1800,8 +1800,6 @@ class MainActivity : AppCompatActivity() {
                             getString(R.string.soft_reboot_unsupported_title),
                             getString(R.string.soft_reboot_unsupported_message)
                         ) {}
-                    } else if (detail.startsWith("NEED_FULL_REBOOT:")) {
-                        toast(detail.removePrefix("NEED_FULL_REBOOT:"), Toast.LENGTH_LONG)
                     } else {
                         // 其他失败直接展示具体原因（如「内置 su 守护未就绪且 Shizuku 不可用」）。
                         toast("$detail", Toast.LENGTH_LONG)
