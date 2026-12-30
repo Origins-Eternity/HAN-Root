@@ -2352,6 +2352,15 @@ class MainActivity : AppCompatActivity() {
                 setPhase(6)
                 appendLog("[7/7] 收尾：清理看门狗计数")
                 val enforceSelinux = prefs.getString("selinux_mode", "enforcing") != "permissive"
+                // 【2026-12-30】必须在切 Enforcing 之前（此时 pwn_stage 仍把 SELinux 放在
+                // Permissive、App 还能执行 /system/bin/su）把 14444 守护从 u:r:ueventd:s0
+                // 重建为 u:r:ksu:s0。否则一旦切回 Enforcing，untrusted_app 执行 su 会被
+                // SELinux 拦（inaccessible or not found），后续 ensureKsuContextDaemon()
+                // 与自愈脚本全部救不回 14444，反复出现 han_su 超时 / SHIZUKU_DOWN。
+                if (RootEngine.lastLoadKoSuOk) {
+                    appendLog("[7/7] 切 Enforcing 前重建 14444 守护为 ksu 域…")
+                    runCatching { RootEngine.ensureKsuContextDaemon() }
+                }
                 RootEngine.postRootCleanup(enforceSelinux)
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
