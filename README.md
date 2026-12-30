@@ -1,5 +1,7 @@
 # HAN Root
 
+> 提权漏洞：CVE-2026-143204（UAR / Use-After-Rebirth，TCP request-child 乱序队列浅拷贝 UAF），上游公开漏洞。
+
 一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型上验证可用，见[兼容范围](#兼容范围)。
 
 > 本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。
