@@ -1949,6 +1949,17 @@ done
             return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 REBIRTH_DELAYS=${delays[phase % delays.size]} "
         }
         val is515Default = deviceInfo().kernel.startsWith("5.15.")
+        // 5.15.180 (MAA-AN00 g8a5665422aad 等)：12-30 17:36 实测全绿门限 270 次但
+        // RACEPOST 恒 rmem=1344 假阳性、0 次 rmem=0，卡在 slab 相位不匹配。
+        // pwn_stage_180 已改为运行时支持 REBIRTH_PREFILL_PLAIN / REBIRTH_GROOM_WAIT_MS
+        // （默认 2048/20ms 与旧版完全一致），超时后可轮换相位重试，不再只换 delay。
+        val is515180 = deviceInfo().kernel.startsWith("5.15.180-")
+        fun phase515180Env(phase: Int): String {
+            val p = intArrayOf(2048, 2560, 2304, 2816, 1792, 3072)[phase % 6]
+            val g = intArrayOf(20, 40, 25, 60, 30, 15)[phase % 6]
+            return "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 " +
+                "REBIRTH_PREFILL_PLAIN=$p REBIRTH_GROOM_WAIT_MS=$g "
+        }
         // X60 GT (g240cf8782771)：【2026-12-29 与 39cf782（12-26 release 1.0.7）完全对齐】
         // 该 commit 的 payload 为 A53843419_262000：编译期固定 CRED_URING_PREFILL_PLAIN=2048、
         // groom 固定 20ms、默认 KP_BEHIND_SIZE=512，不认 REBIRTH_PREFILL_PLAIN/GROOM_WAIT_MS
@@ -2061,7 +2072,7 @@ done
             // 或时序参数不变即判定卡死，配合全量扫描的硬时长上限，双保险。
             var lastProgress = ""
             var lastChange = System.currentTimeMillis()
-            val stageStart = System.currentTimeMillis()
+            var stageStart = System.currentTimeMillis()
             // 【2026-12-22 ELI-AN00】是否曾读到过进度行。不能直接用 lastProgress.isNotEmpty()
             // 判断"是否已开始"：grep 偶发读不到日志时 latest 为空，若此时把 lastProgress 置空，
             // 停滞守卫 lastProgress.isNotEmpty() 会变 false，看门狗被静默禁用 → 无限"提权进行中"
@@ -2082,13 +2093,47 @@ done
             // 不对，有限次自动重启重试比直接判失败更有效（MAA 18:34 日志实证：
             // RACEPOST root=1 + STEP_ROOT stage=1 已命中，却因二次采样终止）。
             var quarantineRetries = 0
+            // 5.15.180：首轮门限窗口打开但 0 次 rmem=0（全 rmem=1344 假阳性）时，
+            // 自动重启并轮换 prefill/groom 相位重试一次，错开 slab 相位。
+            var rmemZeroPhaseRetries = 0
             // 【2026-12-21 PGT-AN10】Stage A 跑通后会进入第二个 attempt 准备 Stage B，
             // 这段准备过程没有任何进度行（pwn_stage 的 make_window_holder / aux 线程
             // 都不打印），旧看门狗按普通 20s 停滞直接 kill，把已拿到的 cred/slide 一起
             // 丢了。这里单独记住 Stage A 已就绪，放宽阈值并扩大进度行匹配范围。
             var stageAReady = false
             var stageAReadyAt = 0L
-            while (System.currentTimeMillis() < deadline) {
+            while (true) {
+                if (System.currentTimeMillis() >= deadline) {
+                // 超时也抓一份门限统计与 Stage A 采样，否则日志只剩超时一行无从调参
+                dumpDiagnostics("STEP_ALL_FAILED")
+                val zeroRmemHits = runCatching {
+                    execSafe("grep -ac 'RACEPOST .* rmem=0 ' $DEV/pwn_auto.log 2>/dev/null").trim().toIntOrNull() ?: 0
+                }.getOrDefault(0)
+                if (is515180 && rmemZeroPhaseRetries < 1 && zeroRmemHits == 0) {
+                    rmemZeroPhaseRetries++
+                    killPwn()
+                    onProgress("全绿门限已达但 0 次 rmem=0（slab 相位假阳性），重启并轮换 prefill/groom 相位重试 $rmemZeroPhaseRetries/1…")
+                    Thread.sleep(1500)
+                    startStage(phase515180Env(rmemZeroPhaseRetries))
+                    val t = System.currentTimeMillis()
+                    stageStart = t
+                    deadline = t + timeoutMs
+                    lastProgress = ""
+                    hasProgress = false
+                    lastAttempt = -1
+                    lastChange = t
+                    stageAReady = false
+                    stageAReadyAt = 0L
+                    // deadline 已重置，继续新一轮
+                    continue
+                } else {
+                    killPwn()
+                    if (fatalOnMiss) {
+                        throw IllegalStateException("提权超时（${timeoutMs / 60_000} 分钟），建议重启后重试")
+                    }
+                    return false
+                }
+                }
                 val terminal = execSafe(
                     "grep -aE 'PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_auto.log | tail -1"
                 ).trim()
@@ -2133,6 +2178,7 @@ done
                                 slowSoc -> slowScanEnv(quarantineRetries)
                                 agi175Kernel -> agi175ScanEnv(quarantineRetries)
                                 agi240Kernel -> agi240ScanEnv(quarantineRetries)
+                                is515180 -> phase515180Env(quarantineRetries)
                                 is515Default -> phase515Env(quarantineRetries)
                                 else -> env
                             }
@@ -2230,13 +2276,6 @@ done
                 onProgress(latest.ifEmpty { "提权进行中…" })
                 Thread.sleep(3000)
             }
-            killPwn()
-            if (fatalOnMiss) {
-                // 超时也抓一份门限统计与 Stage A 采样，否则日志只剩超时一行无从调参
-                dumpDiagnostics("STEP_ALL_FAILED")
-                throw IllegalStateException("提权超时（${timeoutMs / 60_000} 分钟），建议重启后重试")
-            }
-            return false
         }
 
         // 【2026-12-25 按 121 份日志统一统计】40 份完整成功中最慢 4m05s（AMM 12-21，
