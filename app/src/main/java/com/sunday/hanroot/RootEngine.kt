@@ -167,8 +167,12 @@ object RootEngine {
             LAN_DROP_RULE=0
             lan_check() {
               LAN_MCAST=${'$'}(ip link show dev "${'$'}IFACE" 2>/dev/null | grep -qi MULTICAST && echo on || echo off)
-              LAN_SUBNET_ROUTE=${'$'}(ip -4 route show dev "${'$'}IFACE" 2>/dev/null | grep -qv '^default ' && echo ok || echo missing)
-              LAN_DROP_RULE=${'$'}(iptables -S 2>/dev/null | grep -iE 'DROP|REJECT' | grep -icE '224\.|239\.|255\.|5353|1900')
+              # 网段路由可能只存在于策略路由表（table wlan0 / 10xx），必须查 table all
+              LAN_SUBNET_ROUTE=${'$'}(ip -4 route show table all dev "${'$'}IFACE" 2>/dev/null | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+ ' && echo ok || echo missing)
+              # 【2026-12-31 MAG-AN00 实测】只统计会作用于 wlan0 的 DROP/REJECT：
+              # 排除蜂窝/虚拟出口（高通 nm_qti_filter_ssdp_dropper 对 rmnet_data+ 丢 SSDP 1900
+              # 的规则与 wlan0 无关，曾导致每次误报 LAN_STATUS=bad）；255. 收紧为广播地址。
+              LAN_DROP_RULE=${'$'}(iptables -S 2>/dev/null | grep -iE 'DROP|REJECT' | grep -ivE -- '-o [^ ]*(rmnet|dummy|ccmni)' | grep -icE '224\.|239\.|255\.255\.255\.255|5353|1900')
               [ -n "${'$'}LAN_DROP_RULE" ] || LAN_DROP_RULE=0
             }
             lan_check
