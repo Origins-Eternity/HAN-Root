@@ -338,10 +338,11 @@ object RootEngine {
 
     /**
      * 14444 守护自愈公共 shell 函数（watchdog 与 KSU service.d 共用）。
-     * 【2026-12-31 MAG-AN00 实证】root_payload --serve 是单线程 accept 循环，
-     * 一条未正常结束的客户端连接会把它卡在「监听但不回包」；此时 han_su id 无
-     * __HAN_SU_RC__ 而超时，旧守护又占着 14444，新进程 bind 失败只 sleep 不服务。
-     * 因此：探活一律 timeout 3；强杀按 /proc/<pid>/cmdline 精确匹配并等端口释放；
+     * 【2026-12-31 MAG-AN00 实证根治】旧 root_payload 监听 socket 无 CLOEXEC、fork 的 sh
+     * 也不 close(l)，导致 ZN 的 zn-nsdaemon-zygote 等后代继承 fd 3 持有 14444；kill -9
+     * 父进程后端口不释放，新守护 bind 失败只 sleep，han_su 连进无主监听口 → 超时。
+     * 新二进制已在子进程 close(l)+SOCK_CLOEXEC 根治；脚本侧仍保留兜底：
+     * 探活一律 timeout 3；先 TERM 后 KILL；端口未释放时不再盲目拉起（记 DAEMON_PORT_LEAK）；
      * 重建后必须实测 han_su id 返回 uid=0(root)；netd 非 running 时纯 ctl.start 兜底。
      */
     private val DAEMON_HEAL_FUNCS: String = """#!/system/bin/sh
@@ -351,20 +352,39 @@ KILL_PAYLOAD() {
     pid=${'$'}{p##*/}
     IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
     case "${'$'}a0" in
-      */root_payload|root_payload) kill -9 "${'$'}pid" 2>/dev/null ;;
+      */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
     esac
   done
   pk=0
-  while [ ${'$'}pk -lt 20 ]; do
+  while [ ${'$'}pk -lt 15 ]; do
     grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
     sleep 0.1
     pk=${'$'}((pk+1))
   done
+  if grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null; then
+    for p in /proc/[0-9]*; do
+      pid=${'$'}{p##*/}
+      IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+      case "${'$'}a0" in
+        */root_payload|root_payload) kill -9 "${'$'}pid" 2>/dev/null ;;
+      esac
+    done
+    pk=0
+    while [ ${'$'}pk -lt 20 ]; do
+      grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
+      sleep 0.1
+      pk=${'$'}((pk+1))
+    done
+  fi
 }
 PROBE_HAN_SU() {
   timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
 }
 LAUNCH_PAYLOAD() {
+  if grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null; then
+    echo "DAEMON_PORT_LEAK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    return 1
+  fi
   # 必须以 u:r:ksu:s0 域启动：ueventd 域的 root_payload 在 Enforcing 下 shell 会卡死
   LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
   if command -v su >/dev/null 2>&1; then
@@ -1086,12 +1106,14 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                   pid=${'$'}{p##*/}
                   IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
                   case "${'$'}a0" in
-                    */root_payload|root_payload) kill -9 "${'$'}pid" 2>/dev/null ;;
+                    */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
                   esac
                 done
                 sleep 0.8
             """.trimIndent()
+            val kill9 = kill.replace("kill -TERM", "kill -9")
             val killQuoted = kill.replace("'", "'\\''")
+            val kill9Quoted = kill9.replace("'", "'\\''")
             var killR = runCatching { exec("su -c '$killQuoted'", 8_000) }.getOrNull()
             if (killR == null || killR.exitCode == 126 || killR.exitCode == 127) {
                 val local = runCatching { execLocalRoot(kill, 8_000) }.getOrNull()
@@ -1101,9 +1123,10 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                 logSink?.invoke("HAN_SU_REBUILD_KILL_SELF_KILLED")
                 return false
             }
-            // 【2026-12-31 MAG-AN00 实证】SIGKILL 后未必立刻释放 14444；卡死的单线程守护
-            // 还会留 CLOSE_WAIT 僵死连接。必须读 /proc/net/tcp 确认 127.0.0.1:14444(0x386C)
-            // 已无 LISTEN，否则新进程 bind 失败只 sleep，而 su -c 返回 0 掩盖失败。
+            // 【2026-12-31 MAG-AN00 实证】旧版 root_payload 的监听 fd 无 CLOEXEC，被后代
+            // 进程继承后 SIGKILL 也无法释放 14444；新二进制已在子进程 close(l) 根治。
+            // 这里仍校验端口释放：未释放先补 SIGKILL；仍无主 LISTEN 则中止重建，避免
+            // 再拉起一个 bind 失败后 sleep 的空守护进程。
             val portWait = """
                 i=0
                 while [ ${'$'}i -lt 20 ]; do
@@ -1116,8 +1139,12 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             val portR = runCatching { exec(portWait, 4_000) }.getOrNull()
             if (portR != null && (portR.stdout + portR.stderr).contains("PORT_STILL_HELD")) {
                 logSink?.invoke("HAN_SU_REBUILD_PORT_STILL_HELD")
-                runCatching { exec("su -c '$killQuoted'", 8_000) }
-                runCatching { exec(portWait, 4_000) }
+                runCatching { exec("su -c '$kill9Quoted'", 8_000) }
+                val portR2 = runCatching { exec(portWait, 4_000) }.getOrNull()
+                if (portR2 == null || !(portR2.stdout + portR2.stderr).contains("PORT_RELEASED")) {
+                    logSink?.invoke("HAN_SU_REBUILD_PORT_LEAK_ABORT")
+                    return false
+                }
             }
             // pkill 退出码 1 表示「没有匹配进程」，同样算清理完成
             if (forceOnly) return killR != null && (killR.exitCode == 0 || killR.exitCode == 1)
