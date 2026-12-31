@@ -2023,10 +2023,12 @@ done
                     // 写坏内核；ko_patch 只补 UND 符号/vermagic/UAPI，救不了结构布局错位。
                     // 改用 ACK 5.10.236 + 厂商偏移编译的 REA ko（vermagic 由 ko_patch 重定位，
                     // UAPI 由 ko_patch 对齐管理器），与同布局的 REA-AN00 / LGE-AN10 一致。
-                    if (kernel.contains("g3f22bda13048") || kernel.contains("g773c3853c0d1") ||
-                        kernel.contains("g49e82b2e0691") || kernel.contains("g3c84ac3cc469") ||
-                        kernel.contains("gfb0096ef85d2")
-                    ) "ksu-rea-g3f22bda.ko"
+                    // 【2026-12-31 REA-AN00 9.0.0.220 ga88335e8db40 根因】新构建串不在白名单时
+                    // 落到 GKI 5.10.252 的 332 ko，[6/7] kernelsu_init→escape_to_root_for_init
+                    // 调 commit_creds+0x2cc 触发 BUG、模块卡 Loading、su 永不就绪。荣耀 taro
+                    // 5.10.236-android12-9 全系均为厂商布局（pid=0x5f8/cred=0x7b8/fs=0x7f0），
+                    // 按内核串前缀统一选 REA ko，避免后续新构建再回落到 GKI ko。
+                    if (kernel.contains("5.10.236-android12-9-")) "ksu-rea-g3f22bda.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
                 else -> "ksu-magic5-35257-uapi6.ko"
