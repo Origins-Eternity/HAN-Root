@@ -144,6 +144,7 @@ object RootEngine {
     fun fixNetwork(): Result<String> = runCatching {
         val cmd = """
 
+
 IFACE=""
 for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
   [ -d "${'$'}d" ] || continue
@@ -183,7 +184,6 @@ defping() {
 }
 get_defnet
 MOBILE_UP=${'$'}(mobile_up)
-DEFNET_DIRTY=0
 echo "DEFNET=${'$'}DEFNET"
 echo "MOBILE_UP=${'$'}MOBILE_UP"
 if [ -z "${'$'}IFACE" ]; then
@@ -283,8 +283,14 @@ if [ "${'$'}LAN_MCAST" != "on" ]; then
   echo "MULTICAST_ON"
   lan_check
 fi
-# 1) WiFi 有 IP 但外网不通：原 netd 兜底（不重连 WiFi）
-if [ -n "${'$'}IPADDR" ] && [ "${'$'}WIFI_PING_IP" != "OK" ]; then
+# 1) 默认网络缺失且蜂窝已拨号：走实机验证过的最小流量恢复（切一次移动数据开关）
+if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
+  mobile_recover
+  get_defnet
+  echo "DEFNET_AFTER=${'$'}DEFNET"
+fi
+# 2) WiFi 无 IPv4 或 WiFi 外网不通，且默认网络不是可用蜂窝：netd 兜底（不重连 WiFi）
+if { [ -z "${'$'}IPADDR" ] || [ "${'$'}WIFI_PING_IP" != "OK" ]; } && [ "${'$'}DEFNET" != "cellular" ]; then
   echo "NETD_FALLBACK_START"
   ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
   setprop ctl.restart netd 2>/dev/null
@@ -305,21 +311,8 @@ if [ -n "${'$'}IPADDR" ] && [ "${'$'}WIFI_PING_IP" != "OK" ]; then
   WIFI_PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
   WIFI_PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
   echo "NETD_FALLBACK_DONE"
-  DEFNET_DIRTY=1
-fi
-# 2) 默认网络缺失且蜂窝已拨号：走实机验证过的最小流量恢复（切一次移动数据开关）
-if [ "${'$'}DEFNET_DIRTY" = "1" ]; then get_defnet; fi
-if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
-  mobile_recover
   get_defnet
   echo "DEFNET_AFTER=${'$'}DEFNET"
-  if [ "${'$'}DEFNET" = "none" ]; then
-    setprop ctl.restart netd 2>/dev/null
-    echo "NETD_RESTARTED"
-    sleep 3
-    get_defnet
-    echo "DEFNET_AFTER=${'$'}DEFNET"
-  fi
 fi
 # 3) 最终以默认路由外网连通性为准
 defping
