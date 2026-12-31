@@ -241,7 +241,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="net_fix_running">修复网络中…</string>
     <string name="net_fix_ok">网络已恢复</string>
     <string name="net_fix_fail">网络修复失败</string>
-    <string name="net_fix_lan_bad">外网已通，局域网发现仍异常，请开关一次 WiFi</string>
+    <string name="net_fix_lan_bad">外网已通，局域网发现仍异常，建议完整重启后重试</string>
     <string name="net_fix_need_root">请先获取临时 Root</string>
 
     <!-- 提示 -->

@@ -133,12 +133,11 @@ object RootEngine {
      *  - 动态识别 WiFi 接口（wlan* / swlan*），不写死 wlan0；
      *  - 网关多来源：缓存 / 路由表 / dhcp 属性 / dumpsys connectivity / 网段推断；
      *  - 遍历 ip rule 中该接口涉及的全部 lookup 表（含数字表），逐个检查并补默认路由；
-     *  - 先跑常规流程：有 IPv4 才检查/补默认路由（缺路由时重启 netd 并 4×2s 重试，
-     *    每次记录真实 rc/errno）；
-     *  - 若前置条件不满足（无 IPv4 / 无 WiFi 接口）、最终 IP 不通，或局域网组播/广播
-     *    异常（MULTICAST 标志丢失 / 直连网段路由缺失 / iptables 丢弃组播），最后兜底
-     *    重启 netd、打开 MULTICAST 并温和重连（cmd wifi reconnect，不触发 WiFi 芯片下电），
-     *    等 DHCP/路由收敛后如实回报最终连通性与局域网状态。
+     *  - 先跑常规流程：有 IPv4 才检查/补默认路由（直接补路由，4×2s 重试并记录真实
+     *    rc/errno），MULTICAST 标志缺失时先尝试 ip link set multicast on；
+     *  - 若常规流程后仍异常（无 IPv4 / 无 WiFi 接口 / 最终 IP 不通 / 局域网组播异常），
+     *    最后才统一用重启 netd + cmd wifi reconnect 兜底（不重启 WiFi 驱动，避免
+     *    触发高通 MHI 上下电超时），等收敛后如实回报最终连通性与局域网状态。
      * 需 root（execSu 走 14444 / su）。
      */
     fun fixNetwork(): Result<String> = runCatching {
@@ -169,7 +168,7 @@ object RootEngine {
             lan_check() {
               LAN_MCAST=${'$'}(ip link show dev "${'$'}IFACE" 2>/dev/null | grep -qi MULTICAST && echo on || echo off)
               LAN_SUBNET_ROUTE=${'$'}(ip -4 route show dev "${'$'}IFACE" 2>/dev/null | grep -qv '^default ' && echo ok || echo missing)
-              LAN_DROP_RULE=${'$'}(iptables -S 2>/dev/null | grep -icE '(DROP|REJECT).*(224\.|239\.|255\.|5353|1900)')
+              LAN_DROP_RULE=${'$'}(iptables -S 2>/dev/null | grep -iE 'DROP|REJECT' | grep -icE '224\.|239\.|255\.|5353|1900')
               [ -n "${'$'}LAN_DROP_RULE" ] || LAN_DROP_RULE=0
             }
             lan_check
@@ -207,8 +206,6 @@ object RootEngine {
             if [ "${'$'}HAS_DEFAULT" = "1" ]; then
               echo "ROUTE_ALREADY_OK"
             else
-              setprop ctl.restart netd 2>/dev/null
-              echo "NETD_RESTARTED"
               for try in 1 2 3 4; do
                 sleep 2
                 HAS_DEFAULT=0
@@ -230,8 +227,14 @@ object RootEngine {
             PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
             LAN_BAD=0
             if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; fi
-            # 兜底：前置流程无 IP、最终 IP 不通，或局域网组播/广播异常时，
-            # 最后重启 netd、打开 MULTICAST 并温和重连 WiFi
+            # 常规轻量恢复：仅补 MULTICAST 标志，不重启 netd
+            if [ "${'$'}LAN_MCAST" != "on" ]; then
+              ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
+              echo "MULTICAST_ON"
+              lan_check
+            fi
+            if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; else LAN_BAD=0; fi
+            # 最后兜底：常规流程后仍无 IP、外网不通或局域网组播异常，才重启 netd 并温和重连
             # （不执行 svc wifi disable/enable，避免触发高通 MHI 上下电超时）
             if [ -z "${'$'}IPADDR" ] || [ "${'$'}PING_IP" != "OK" ] || [ "${'$'}LAN_BAD" = "1" ]; then
               echo "NETD_FALLBACK_START"
@@ -489,31 +492,6 @@ fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 6) 定向 zygote 重启会让 system_server 重建而 netd 不重启，可能丢失 wlan0 的
-#    MULTICAST 标志 / 直连网段路由，或残留组播 DROP 规则：表现为外网正常但
-#    发现不了局域网设备、QQ 图片发不出（微信走服务器中转正常）。
-#    这里只做温和校验恢复，不执行 svc wifi disable/enable（避免 MHI 上下电超时）。
-sleep 3
-LAN_IF=""
-for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
-  [ -d "${'$'}d" ] || continue
-  n=${'$'}{d##*/}
-  if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then LAN_IF="${'$'}n"; break; fi
-  [ -z "${'$'}LAN_IF" ] && LAN_IF="${'$'}n"
-done
-if [ -n "${'$'}LAN_IF" ]; then
-  MCAST=${'$'}(ip link show dev "${'$'}LAN_IF" 2>/dev/null | grep -qi MULTICAST && echo on || echo off)
-  SUBROUTE=${'$'}(ip -4 route show dev "${'$'}LAN_IF" 2>/dev/null | grep -qv '^default ' && echo ok || echo missing)
-  DROPS=${'$'}(iptables -S 2>/dev/null | grep -icE '(DROP|REJECT).*(224\.|239\.|255\.|5353|1900)')
-  [ -n "${'$'}DROPS" ] || DROPS=0
-  echo "LAN_CHECK mcast=${'$'}MCAST subnet_route=${'$'}SUBROUTE drop_rules=${'$'}DROPS" >> "${'$'}LOG"
-  if [ "${'$'}MCAST" != "on" ] || [ "${'$'}SUBROUTE" != "ok" ] || [ "${'$'}DROPS" -gt 0 ]; then
-    ip link set dev "${'$'}LAN_IF" multicast on 2>/dev/null
-    setprop ctl.restart netd 2>/dev/null
-    cmd wifi reconnect >/dev/null 2>&1
-    echo "LAN_RECOVERED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  fi
-fi
 """ + "\n"
 
     /**
