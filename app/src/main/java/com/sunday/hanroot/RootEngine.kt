@@ -192,7 +192,7 @@ mobile_recover() {
   echo "${'$'}OUT"
   case "${'$'}OUT" in
     *"Failure calling service phone"*|*"Can't find service: phone"*)
-      echo "PHONE_SERVICE_DEAD"
+      echo "PHONE_SERVICE_UNAVAILABLE"
       return 0 ;;
   esac
   sleep 2
@@ -201,19 +201,29 @@ mobile_recover() {
   echo "MOBILE_RECOVER_DONE"
 }
 mobile_recover_fast() {
-  # 重启 netd 后再补切一次数据开关，让 Telephony 重新发起数据呼叫并注册默认网络
+  # 重启 netd 后再补切一次数据开关，让 Telephony 重新发起数据呼叫并注册默认网络。
+  # 【2026-12-31 MAA-AN10 反馈】定向 zygote 重启后 phone 进程需要几十秒才恢复，
+  # 期间 `svc data` 报 Failure calling service phone；切一次默认数据卡（卡1/卡2）
+  # 即可让 Telephony 重新选卡拨号。这里在 phone 暂不可用时等几秒重试一次。
   echo "MOBILE_RECOVER2_START"
-  OUT=${'$'}(timeout 4 svc data disable 2>&1)
-  echo "${'$'}OUT"
-  case "${'$'}OUT" in
-    *"Failure calling service phone"*|*"Can't find service: phone"*)
-      echo "PHONE_SERVICE_DEAD"
-      return 0 ;;
-  esac
-  sleep 1
-  timeout 4 svc data enable 2>&1
-  sleep 3
-  echo "MOBILE_RECOVER2_DONE"
+  t=0
+  while [ ${'$'}t -lt 2 ]; do
+    OUT=${'$'}(timeout 3 svc data disable 2>&1)
+    echo "${'$'}OUT"
+    case "${'$'}OUT" in
+      *"Failure calling service phone"*|*"Can't find service: phone"*)
+        echo "PHONE_SERVICE_UNAVAILABLE try=${'$'}t"
+        sleep 3
+        t=${'$'}((t+1))
+        continue ;;
+    esac
+    sleep 1
+    timeout 3 svc data enable 2>&1
+    sleep 3
+    echo "MOBILE_RECOVER2_DONE"
+    return 0
+  done
+  echo "PHONE_SERVICE_UNAVAILABLE_FINAL"
 }
 defping() {
   PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
