@@ -184,22 +184,35 @@ get_defnet() {
 }
 mobile_up() { ip -4 addr show 2>/dev/null | grep -qE 'inet .* (rmnet|ccmni)' && echo ok || echo none; }
 mobile_recover() {
-  # 【2026-12-31 MAG-AN00 实机验证最小方案】默认网络缺失但蜂窝已拨号时，
-  # 切一次移动数据开关即可让 ConnectivityService 重新把蜂窝选为默认网络
+  # 【2026-12-31 MAA-AN10 实测】定向 zygote 重启后 phone binder 可能已死：
+  # `svc data` 会报 Failure calling service phone 且可能阻塞十几秒，必须加 timeout，
+  # 否则整个脚本拖过 han_su 45s 超时被截断成 no response；检测到 phone 死了就跳过。
   echo "MOBILE_RECOVER_START"
-  svc data disable 2>/dev/null
-  sleep 3
-  svc data enable 2>/dev/null
-  sleep 5
+  OUT=${'$'}(timeout 5 svc data disable 2>&1)
+  echo "${'$'}OUT"
+  case "${'$'}OUT" in
+    *"Failure calling service phone"*|*"Can't find service: phone"*)
+      echo "PHONE_SERVICE_DEAD"
+      return 0 ;;
+  esac
+  sleep 2
+  timeout 5 svc data enable 2>&1
+  sleep 4
   echo "MOBILE_RECOVER_DONE"
 }
 mobile_recover_fast() {
   # 重启 netd 后再补切一次数据开关，让 Telephony 重新发起数据呼叫并注册默认网络
   echo "MOBILE_RECOVER2_START"
-  svc data disable 2>/dev/null
-  sleep 2
-  svc data enable 2>/dev/null
-  sleep 4
+  OUT=${'$'}(timeout 4 svc data disable 2>&1)
+  echo "${'$'}OUT"
+  case "${'$'}OUT" in
+    *"Failure calling service phone"*|*"Can't find service: phone"*)
+      echo "PHONE_SERVICE_DEAD"
+      return 0 ;;
+  esac
+  sleep 1
+  timeout 4 svc data enable 2>&1
+  sleep 3
   echo "MOBILE_RECOVER2_DONE"
 }
 defping() {
@@ -319,8 +332,11 @@ if [ "${'$'}DEFNET" = "none" ]; then
   get_defnet
   echo "DEFNET_AFTER=${'$'}DEFNET"
 fi
-# 2) WiFi 无 IPv4 或 WiFi 外网不通，且默认网络不是可用蜂窝：netd 兜底（不重连 WiFi）
-if { [ -z "${'$'}IPADDR" ] || [ "${'$'}WIFI_PING_IP" != "OK" ]; } && [ "${'$'}DEFNET" != "cellular" ]; then
+# 2) WiFi 无 IPv4 / WiFi 外网不通 / 数据面通了但系统仍无默认网络（DEFNET=none），
+#    且默认网络不是可用蜂窝：netd 兜底（不重连 WiFi）。定向 zygote 重启后
+#    system_server/ConnectivityService 重建但 netd 保留旧状态，会出现路由补好后
+#    仍 Active default network: none，必须重启 netd 让系统重新注册网络。
+if { [ -z "${'$'}IPADDR" ] || [ "${'$'}WIFI_PING_IP" != "OK" ] || [ "${'$'}DEFNET" = "none" ]; } && [ "${'$'}DEFNET" != "cellular" ]; then
   echo "NETD_FALLBACK_START"
   ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
   setprop ctl.restart netd 2>/dev/null
@@ -1993,6 +2009,10 @@ done
 
     private fun execDenied(r: ExecResult): Boolean {
         val text = r.stdout + r.stderr
+        // 【2026-12-31 MAA-AN10 实测】han_su 的 "no response" 是命令跑太久客户端超时，
+        // 守护进程本身还活着（服务端 shell 仍在继续执行）；不能当成通道被拒去触发
+        // kill/重建 14444，否则会误报「su 掉了 / 无可用 Root 通道」。
+        if (text.contains("no response from 127.0.0.1", ignoreCase = true)) return false
         return r.exitCode == 126 || r.exitCode == 127 ||
             text.contains("inaccessible", ignoreCase = true) ||
             text.contains("not found", ignoreCase = true) ||

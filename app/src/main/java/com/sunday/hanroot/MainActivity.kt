@@ -442,7 +442,10 @@ class MainActivity : AppCompatActivity() {
                         // 以真实连通性为准：只补上路由但 IP/DNS 仍不通不能报「已恢复」
                         val ok = out.contains("PING_DNS=OK") ||
                             (out.contains("PING_IP=OK") && !out.contains("PING_DNS=FAIL"))
-                        if (ok && out.contains("LAN_STATUS=bad")) {
+                        if (ok && out.contains("DEFNET=none")) {
+                            // 数据面通了但系统没有默认网络（定向 zygote 重启后 netd/Connectivity 脱节）
+                            toastAndLog(getString(R.string.net_fix_defnet_none), Toast.LENGTH_LONG)
+                        } else if (ok && out.contains("LAN_STATUS=bad")) {
                             toastAndLog(getString(R.string.net_fix_lan_bad), Toast.LENGTH_LONG)
                         } else {
                             toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
