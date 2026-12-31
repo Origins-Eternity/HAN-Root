@@ -435,7 +435,11 @@ class MainActivity : AppCompatActivity() {
                         // 以真实连通性为准：只补上路由但 IP/DNS 仍不通不能报「已恢复」
                         val ok = out.contains("PING_DNS=OK") ||
                             (out.contains("PING_IP=OK") && !out.contains("PING_DNS=FAIL"))
-                        toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
+                        if (ok && out.contains("LAN_STATUS=bad")) {
+                            toastAndLog(getString(R.string.net_fix_lan_bad), Toast.LENGTH_LONG)
+                        } else {
+                            toastAndLog(getString(if (ok) R.string.net_fix_ok else R.string.net_fix_fail), Toast.LENGTH_LONG)
+                        }
                         refreshNetStatus()
                     } else {
                         val msg = r.exceptionOrNull()?.message ?: ""
