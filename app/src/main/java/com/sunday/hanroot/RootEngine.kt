@@ -133,9 +133,11 @@ object RootEngine {
      *  - 动态识别 WiFi 接口（wlan* / swlan*），不写死 wlan0；
      *  - 网关多来源：缓存 / 路由表 / dhcp 属性 / dumpsys connectivity / 网段推断；
      *  - 遍历 ip rule 中该接口涉及的全部 lookup 表（含数字表），逐个检查并补默认路由；
-     *  - 先检测已有默认路由，存在则直接返回不重启 netd；缺路由时才重启 netd 并在
-     *    接口有 IPv4 的前提下重试 6×2s，每次记录真实 rc/errno，不再静默吞失败；
-     *  - 最后探测 IP 与 DNS 连通性并如实回报。
+     *  - 先跑常规流程：有 IPv4 才检查/补默认路由（缺路由时重启 netd 并 4×2s 重试，
+     *    每次记录真实 rc/errno）；
+     *  - 若前置条件不满足（无 IPv4 / 无 WiFi 接口）或最终 IP 不通，最后兜底重启 netd
+     *    并温和重连（cmd wifi reconnect，不触发 WiFi 芯片下电），等 DHCP/路由收敛后
+     *    如实回报最终连通性。
      * 需 root（execSu 走 14444 / su）。
      */
     fun fixNetwork(): Result<String> = runCatching {
@@ -147,11 +149,20 @@ object RootEngine {
               if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
               [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
             done
-            if [ -z "${'$'}IFACE" ]; then echo "NO_WIFI_IFACE（未找到 WiFi 接口）"; exit 2; fi
+            if [ -z "${'$'}IFACE" ]; then
+              echo "NO_WIFI_IFACE（未找到 WiFi 接口，直接执行 netd 兜底）"
+              setprop ctl.restart netd 2>/dev/null
+              echo "NETD_RESTARTED"
+              sleep 3
+              cmd wifi reconnect >/dev/null 2>&1
+              echo "PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+              echo "PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+              exit 0
+            fi
             echo "IFACE=${'$'}IFACE"
             IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
             echo "IP=${'$'}{IPADDR:-none}"
-            if [ -z "${'$'}IPADDR" ]; then echo "WIFI_NO_IP（WiFi 未获取到 IPv4，请先连接 WiFi）"; exit 3; fi
+            if [ -n "${'$'}IPADDR" ]; then
             # 网关必须与当前 IP 同网段，否则换 WiFi 后旧缓存会导致 "Nexthop has invalid gateway"
             SUBNET=${'$'}(echo "${'$'}IPADDR" | cut -d. -f1-3)
             GW=""
@@ -196,14 +207,39 @@ object RootEngine {
                 done
               done
             fi
-            echo "PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
-            echo "PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+            else
+              echo "WIFI_NO_IP（WiFi 未获取到 IPv4，跳过前置路由修复，进入 netd 兜底）"
+            fi
+            PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+            PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
+            # 兜底：前置流程无 IP 或最终 IP 不通时，最后重启 netd 并温和重连 WiFi
+            # （不执行 svc wifi disable/enable，避免触发高通 MHI 上下电超时）
+            if [ -z "${'$'}IPADDR" ] || [ "${'$'}PING_IP" != "OK" ]; then
+              echo "NETD_FALLBACK_START"
+              setprop ctl.restart netd 2>/dev/null
+              echo "NETD_RESTARTED"
+              sleep 3
+              cmd wifi reconnect >/dev/null 2>&1
+              for t in 1 2 3 4 5 6; do
+                IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+                [ -n "${'$'}IPADDR" ] && break
+                sleep 1
+              done
+              echo "AFTER_IP=${'$'}{IPADDR:-none}"
+              ROUTE_AFTER=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default .* dev ${'$'}IFACE")
+              echo "AFTER_ROUTE=${'$'}{ROUTE_AFTER:-missing}"
+              PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+              PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
+              echo "NETD_FALLBACK_DONE"
+            fi
+            echo "PING_IP=${'$'}PING_IP"
+            echo "PING_DNS=${'$'}PING_DNS"
         """.trimIndent()
         // 直连 14444 han_su 并给足超时：execSu 的 channel0 硬限 12s，
-        // 而 restart netd + 轮询 + ping 可能超过 12s，导致客户端先超时报「修复失败」，
+        // 而 restart netd + 兜底轮询 + ping 可能超过 12s，导致客户端先超时报「修复失败」，
         // netd 还没收敛就中断；只有直连不可用时才回退 execSu 的其他通道。
-        val r = runCatching { execIndependentSu(cmd, 35_000) }.getOrNull()
-            ?.takeIf { !execDenied(it) } ?: execSu(cmd, 35_000)
+        val r = runCatching { execIndependentSu(cmd, 45_000) }.getOrNull()
+            ?.takeIf { !execDenied(it) } ?: execSu(cmd, 45_000)
         val out = (r.stdout + "\n" + r.stderr).trim()
         if (r.exitCode != 0) throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r.exitCode})" })
         out
