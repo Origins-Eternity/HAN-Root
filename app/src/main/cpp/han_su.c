@@ -26,8 +26,10 @@
 /* 【2026-12-27 MAG-AN00 实测】2s 接收超时会把 [6/7] insmod（sleep 2 + sleep 3）
  * 与 [7/7] enforcing_restore（sleep 1 + ping）这类长命令腰斩：han_su 提前 close，
  * 服务端持久 shell 仍在跑、后续连接排队，于是 `id` 都报 no response 并雪崩。
- * 放宽到 10s；读到完整 __HAN_SU_RC__=N 仍立即返回，短命令延迟不变。 */
-#define RECV_TIMEOUT_SEC 10
+ * 【2026-12-31】修复网络含 dumpsys connectivity + 流量开关恢复（sleep 3 + sleep 5），
+ * 10s 仍会截断成 no response(127)，App 误判「无可用 Root 通道」；放宽到 45s，
+ * 读到完整 __HAN_SU_RC__=N 仍立即返回，短命令延迟不变。 */
+#define RECV_TIMEOUT_SEC 45
 #define MAX_OUTPUT (4 * 1024 * 1024)
 
 static int connect_rootd(void) {
