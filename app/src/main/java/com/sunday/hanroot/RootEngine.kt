@@ -336,9 +336,70 @@ object RootEngine {
         )
     }
 
-    private val POST_SOFT_REBOOT_WATCHDOG: String = """#!/system/bin/sh
+    /**
+     * 14444 守护自愈公共 shell 函数（watchdog 与 KSU service.d 共用）。
+     * 【2026-12-31 MAG-AN00 实证】root_payload --serve 是单线程 accept 循环，
+     * 一条未正常结束的客户端连接会把它卡在「监听但不回包」；此时 han_su id 无
+     * __HAN_SU_RC__ 而超时，旧守护又占着 14444，新进程 bind 失败只 sleep 不服务。
+     * 因此：探活一律 timeout 3；强杀按 /proc/<pid>/cmdline 精确匹配并等端口释放；
+     * 重建后必须实测 han_su id 返回 uid=0(root)；netd 非 running 时纯 ctl.start 兜底。
+     */
+    private val DAEMON_HEAL_FUNCS: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_post_sr_watchdog.log
-echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
+KILL_PAYLOAD() {
+  for p in /proc/[0-9]*; do
+    pid=${'$'}{p##*/}
+    IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+    case "${'$'}a0" in
+      */root_payload|root_payload) kill -9 "${'$'}pid" 2>/dev/null ;;
+    esac
+  done
+  pk=0
+  while [ ${'$'}pk -lt 20 ]; do
+    grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
+    sleep 0.1
+    pk=${'$'}((pk+1))
+  done
+}
+PROBE_HAN_SU() {
+  timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
+}
+LAUNCH_PAYLOAD() {
+  # 必须以 u:r:ksu:s0 域启动：ueventd 域的 root_payload 在 Enforcing 下 shell 会卡死
+  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
+  if command -v su >/dev/null 2>&1; then
+    su -c "${'$'}LAUNCH" 2>/dev/null || { setcon u:r:ksu:s0 2>/dev/null; eval "${'$'}LAUNCH"; }
+  else
+    setcon u:r:ksu:s0 2>/dev/null
+    eval "${'$'}LAUNCH"
+  fi
+  lk=0
+  while [ ${'$'}lk -lt 10 ]; do
+    grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null && break
+    sleep 0.2
+    lk=${'$'}((lk+1))
+  done
+  PROBE_HAN_SU
+}
+HEAL_DAEMON() {
+  hk=0
+  while [ ${'$'}hk -lt 3 ]; do
+    PROBE_HAN_SU && return 0
+    KILL_PAYLOAD
+    LAUNCH_PAYLOAD && return 0
+    hk=${'$'}((hk+1))
+  done
+  return 1
+}
+ENSURE_NETD() {
+  [ "${'$'}(getprop init.svc.netd 2>/dev/null)" = "running" ] && return 0
+  setprop ctl.start netd 2>/dev/null
+  echo "NETD_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  return 0
+}
+"""
+
+    private val POST_SOFT_REBOOT_WATCHDOG: String = DAEMON_HEAL_FUNCS + """echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
 i=0
 while [ ${'$'}i -lt 600 ]; do
   [ "${'$'}(getprop sys.boot_completed)" = "0" ] && break
@@ -353,49 +414,49 @@ while [ ${'$'}j -lt 1800 ]; do
   j=${'$'}((j+1))
 done
 echo "BC1 ${'$'}(date '+%H:%M:%S') j=${'$'}j" >> "${'$'}LOG"
-# 软重启后 framework / SELinux / ksud late-load 仍在收敛，单次拉起可能失败或守护随后被杀；
-# 循环重试直到 14444 真正能返回 uid=0(root)（最多 60s），避免内置 su 永久丢失。
-k=0
-while [ ${'$'}k -lt 30 ]; do
-  if /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "ROOTPAYLOAD_ALIVE ${'$'}(date '+%H:%M:%S') k=${'$'}k" >> "${'$'}LOG"
-    break
-  fi
-  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
-  if command -v su >/dev/null 2>&1; then
-    su -c "${'$'}LAUNCH" 2>/dev/null || setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
-  else
-    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
-  fi
-  echo "ROOTPAYLOAD_RETRY ${'$'}k ${'$'}(date '+%H:%M:%S') pid=${'$'}(pidof root_payload)" >> "${'$'}LOG"
-  sleep 2
-  k=${'$'}((k+1))
-done
+# 软重启后 framework / SELinux / ksud late-load 仍在收敛；延时 4s 再复核，
+# 覆盖「刚起来能通、收敛后守护卡死」以及 netd 停在 stopping 的窗口。
+sleep 4
+ENSURE_NETD
+if HEAL_DAEMON; then
+  echo "ROOTPAYLOAD_ALIVE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "ROOTPAYLOAD_HEAL_FAILED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
 """
 
-    /** KernelSU service.d 脚本：软重启/开机时由 ksud 以 root 执行，确保 14444 守护在 userspace 重启后自动回来。 */
-    private val SERVICE_D_SCRIPT: String = """#!/system/bin/sh
+    /** KernelSU service.d / post-fs-data.d 脚本：由 ksud 以 root 执行，确保 14444 守护在 userspace 重启后自动回来。 */
+    private val SERVICE_D_SCRIPT: String = DAEMON_HEAL_FUNCS + """
 # HAN Root: 软重启/开机后自动拉起 14444 root 守护（供内置 han_su 使用）
 # 清看门狗缓解计数，防止 rescue-party 把软重启抬成完整重启
 rm -f /metadata/watchdog/mitigation_count.txt 2>/dev/null
-i=0
-while [ ${'$'}i -lt 5 ]; do
-  if /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "SERVICE_D_ALIVE ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
-    break
-  fi
-  # 必须以 u:r:ksu:s0 域启动：ueventd 域的 root_payload 在 Enforcing 下 shell 会卡死
-  LAUNCH="setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
-  if command -v su >/dev/null 2>&1; then
-    su -c "${'$'}LAUNCH" 2>/dev/null || { setcon u:r:ksu:s0 2>/dev/null; eval "${'$'}LAUNCH"; }
+if [ "${'$'}1" = "--delayed" ]; then
+  # boot_completed=1 后延时复核：此时 SELinux / ksud / netd 已收敛，
+  # 能抓到「post-fs-data 瞬时探测活着、随后守护卡死」并补起 netd。
+  j=0
+  while [ ${'$'}j -lt 300 ]; do
+    [ "${'$'}(getprop sys.boot_completed 2>/dev/null)" = "1" ] && break
+    sleep 0.2
+    j=${'$'}((j+1))
+  done
+  sleep 4
+  ENSURE_NETD
+  if PROBE_HAN_SU; then
+    echo "RECHECK_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  elif HEAL_DAEMON; then
+    echo "DAEMON_STUCK_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   else
-    setcon u:r:ksu:s0 2>/dev/null
-    eval "${'$'}LAUNCH"
+    echo "DAEMON_STUCK_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   fi
-  echo "SERVICE_D_RETRY ${'$'}i ${'$'}(date '+%H:%M:%S')" >> /data/local/tmp/han_post_sr_watchdog.log
-  sleep 1
-  i=${'$'}((i+1))
-done
+  exit 0
+fi
+if HEAL_DAEMON; then
+  echo "SERVICE_D_ALIVE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "SERVICE_D_RETRY_EXHAUSTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
+# 挂延时复核（${'$'}0 指向当前 service.d / post-fs-data.d 副本），覆盖收敛后的卡死窗口
+setsid sh "${'$'}0" --delayed </dev/null >/dev/null 2>&1 &
 """
 
     /**
@@ -1005,7 +1066,7 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
     fun ensureKsuContextDaemon(): Boolean = synchronized(daemonLock) {
         val now = System.currentTimeMillis()
         if (now < daemonRebuildUntil) return false
-        daemonRebuildUntil = now + 5_000
+        daemonRebuildUntil = now + 2_000
         // 【2026-12-27 MAG-AN00 14:59 实测】卡死的 u:r:ueventd:s0 守护不响应 SIGTERM，
         // 普通 pkill -x 杀不掉、仍占着 14444；新 root_payload bind 失败后只 sleep 不服务，
         // 而 su -c 返回 0 让旧逻辑误判重建成功。改为 SIGKILL + 等端口释放 + 实测 han_su id，
@@ -1040,6 +1101,24 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                 logSink?.invoke("HAN_SU_REBUILD_KILL_SELF_KILLED")
                 return false
             }
+            // 【2026-12-31 MAG-AN00 实证】SIGKILL 后未必立刻释放 14444；卡死的单线程守护
+            // 还会留 CLOSE_WAIT 僵死连接。必须读 /proc/net/tcp 确认 127.0.0.1:14444(0x386C)
+            // 已无 LISTEN，否则新进程 bind 失败只 sleep，而 su -c 返回 0 掩盖失败。
+            val portWait = """
+                i=0
+                while [ ${'$'}i -lt 20 ]; do
+                  grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
+                  sleep 0.1
+                  i=${'$'}((i+1))
+                done
+                grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null && echo PORT_STILL_HELD || echo PORT_RELEASED
+            """.trimIndent()
+            val portR = runCatching { exec(portWait, 4_000) }.getOrNull()
+            if (portR != null && (portR.stdout + portR.stderr).contains("PORT_STILL_HELD")) {
+                logSink?.invoke("HAN_SU_REBUILD_PORT_STILL_HELD")
+                runCatching { exec("su -c '$killQuoted'", 8_000) }
+                runCatching { exec(portWait, 4_000) }
+            }
             // pkill 退出码 1 表示「没有匹配进程」，同样算清理完成
             if (forceOnly) return killR != null && (killR.exitCode == 0 || killR.exitCode == 1)
             val launch = "setsid $PAYLOAD --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &"
@@ -1062,7 +1141,19 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
                 return false
             }
             if (forceOnly) return true
-            Thread.sleep(400)
+            // 等 14444 真正进入 LISTEN（最多 2s）再探活，避免 400ms 盲等撞上 bind 未就绪
+            val listenWait = """
+                i=0
+                while [ ${'$'}i -lt 20 ]; do
+                  grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null && break
+                  sleep 0.1
+                  i=${'$'}((i+1))
+                done
+                grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null && echo LISTEN_OK || echo LISTEN_WAIT
+            """.trimIndent()
+            runCatching { exec(listenWait, 4_000) }.getOrNull()
+                ?.takeIf { (it.stdout + it.stderr).contains("LISTEN_WAIT") }
+                ?.let { logSink?.invoke("HAN_SU_REBUILD_LISTEN_WAIT") }
             for (i in 0..1) {
                 val probe = runCatching { execIndependentSu("id", 3_000) }.getOrNull()
                 if (probe != null && probe.exitCode == 0 &&
