@@ -135,9 +135,10 @@ object RootEngine {
      *  - 遍历 ip rule 中该接口涉及的全部 lookup 表（含数字表），逐个检查并补默认路由；
      *  - 先跑常规流程：有 IPv4 才检查/补默认路由（直接补路由，4×2s 重试并记录真实
      *    rc/errno），MULTICAST 标志缺失时先尝试 ip link set multicast on；
-     *  - 若常规流程后仍异常（无 IPv4 / 无 WiFi 接口 / 最终 IP 不通 / 局域网组播异常），
-     *    最后才统一用重启 netd + cmd wifi reconnect 兜底（不重启 WiFi 驱动，避免
-     *    触发高通 MHI 上下电超时），等收敛后如实回报最终连通性与局域网状态。
+     *  - 局域网组播只做只读诊断与轻量补 MULTICAST 标志，绝不因此重启 netd 或重连 WiFi；
+     *  - 若常规流程后仍无 IPv4 / 无 WiFi 接口 / 最终 IP 不通，最后才统一用重启 netd +
+     *    cmd wifi reconnect 兜底（不重启 WiFi 驱动，避免触发高通 MHI 上下电超时），
+     *    等收敛后如实回报最终连通性与局域网状态。
      * 需 root（execSu 走 14444 / su）。
      */
     fun fixNetwork(): Result<String> = runCatching {
@@ -227,16 +228,17 @@ object RootEngine {
             PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
             LAN_BAD=0
             if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; fi
-            # 常规轻量恢复：仅补 MULTICAST 标志，不重启 netd
+            # 常规轻量恢复：仅补 MULTICAST 标志，不重启 netd、不重连 WiFi
             if [ "${'$'}LAN_MCAST" != "on" ]; then
               ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
               echo "MULTICAST_ON"
               lan_check
             fi
             if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; else LAN_BAD=0; fi
-            # 最后兜底：常规流程后仍无 IP、外网不通或局域网组播异常，才重启 netd 并温和重连
+            # 最后兜底：仅当无 IP 或外网不通时重启 netd 并温和重连；
+            # 局域网组播异常只诊断/轻量补 MULTICAST，绝不因此重启 netd 打断正常 WiFi
             # （不执行 svc wifi disable/enable，避免触发高通 MHI 上下电超时）
-            if [ -z "${'$'}IPADDR" ] || [ "${'$'}PING_IP" != "OK" ] || [ "${'$'}LAN_BAD" = "1" ]; then
+            if [ -z "${'$'}IPADDR" ] || [ "${'$'}PING_IP" != "OK" ]; then
               echo "NETD_FALLBACK_START"
               ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
               setprop ctl.restart netd 2>/dev/null
