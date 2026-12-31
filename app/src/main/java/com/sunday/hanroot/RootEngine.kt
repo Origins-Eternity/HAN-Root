@@ -193,6 +193,15 @@ mobile_recover() {
   sleep 5
   echo "MOBILE_RECOVER_DONE"
 }
+mobile_recover_fast() {
+  # 重启 netd 后再补切一次数据开关，让 Telephony 重新发起数据呼叫并注册默认网络
+  echo "MOBILE_RECOVER2_START"
+  svc data disable 2>/dev/null
+  sleep 2
+  svc data enable 2>/dev/null
+  sleep 4
+  echo "MOBILE_RECOVER2_DONE"
+}
 defping() {
   PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
   PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
@@ -203,7 +212,7 @@ echo "DEFNET=${'$'}DEFNET"
 echo "MOBILE_UP=${'$'}MOBILE_UP"
 if [ -z "${'$'}IFACE" ]; then
   echo "NO_WIFI_IFACE（未找到 WiFi 接口，尝试流量恢复）"
-  if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
+  if [ "${'$'}DEFNET" = "none" ]; then
     mobile_recover
     get_defnet
     echo "DEFNET_AFTER=${'$'}DEFNET"
@@ -212,6 +221,11 @@ if [ -z "${'$'}IFACE" ]; then
     setprop ctl.restart netd 2>/dev/null
     echo "NETD_RESTARTED"
     sleep 3
+    get_defnet
+    echo "DEFNET_AFTER=${'$'}DEFNET"
+  fi
+  if [ "${'$'}DEFNET" = "none" ]; then
+    mobile_recover_fast
     get_defnet
     echo "DEFNET_AFTER=${'$'}DEFNET"
   fi
@@ -298,8 +312,9 @@ if [ "${'$'}LAN_MCAST" != "on" ]; then
   echo "MULTICAST_ON"
   lan_check
 fi
-# 1) 默认网络缺失且蜂窝已拨号：走实机验证过的最小流量恢复（切一次移动数据开关）
-if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
+# 1) 默认网络缺失：切一次移动数据开关（不要求 rmnet 已有 IP——定向 zygote 重启后
+#    数据呼叫可能根本没建立，此时也要靠开关重新拨号，不能因为 MOBILE_UP=none 跳过）
+if [ "${'$'}DEFNET" = "none" ]; then
   mobile_recover
   get_defnet
   echo "DEFNET_AFTER=${'$'}DEFNET"
@@ -328,6 +343,11 @@ if { [ -z "${'$'}IPADDR" ] || [ "${'$'}WIFI_PING_IP" != "OK" ]; } && [ "${'$'}DE
   echo "NETD_FALLBACK_DONE"
   get_defnet
   echo "DEFNET_AFTER=${'$'}DEFNET"
+  if [ "${'$'}DEFNET" = "none" ]; then
+    mobile_recover_fast
+    get_defnet
+    echo "DEFNET_AFTER=${'$'}DEFNET"
+  fi
 fi
 # 3) 最终以默认路由外网连通性为准
 defping
@@ -682,50 +702,56 @@ fi
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 # 6) 【2026-12-31 MAA-AN10 实测】定向 zygote 重启会杀掉 App 进程并让 Shizuku 失联，
-# netd 也未随 zygote 重启；ZYGOTE_STARTED 后延时复核并自愈 14444 守护 / netd，
-# 避免重启后「su 掉了、修复网络提示请先获取临时 Root」无人接管。
-# 注意：本脚本自身以 u:r:ksu:s0 root 运行，直接拉起 root_payload 即可（不依赖 su_compat）。
-(
-  sleep 10
-  LOG=/data/local/tmp/han_zn_activate.log
+# netd 也未随 zygote 重启；ZYGOTE_STARTED 后延时复核并自愈 14444 守护 / netd。
+# 写成独立脚本并用 setsid 脱离本脚本进程组执行，避免随激活脚本退出/被杀而丢失。
+cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
+#!/system/bin/sh
+LOG=/data/local/tmp/han_zn_activate.log
+sleep 10
+if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+  echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "POST_ZYGOTE_DAEMON_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  for p in /proc/[0-9]*; do
+    pid=${'$'}{p##*/}
+    IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+    case "${'$'}a0" in
+      */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
+    esac
+  done
+  sleep 0.5
+  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
+  i=0
+  while [ ${'$'}i -lt 10 ]; do
+    timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && break
+    sleep 0.3
+    i=${'$'}((i+1))
+  done
   if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   else
-    echo "POST_ZYGOTE_DAEMON_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    for p in /proc/[0-9]*; do
-      pid=${'$'}{p##*/}
-      IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
-      case "${'$'}a0" in
-        */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
-      esac
-    done
-    sleep 0.5
-    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
-    i=0
-    while [ ${'$'}i -lt 10 ]; do
-      timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && break
-      sleep 0.3
-      i=${'$'}((i+1))
-    done
-    if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-      echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    else
-      echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    fi
+    echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   fi
-  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "POST_ZYGOTE_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  else
-    echo "POST_ZYGOTE_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  fi
-  N=${'$'}(getprop init.svc.netd 2>/dev/null)
-  if [ "${'$'}N" != "running" ]; then
-    setprop ctl.start netd 2>/dev/null
-    echo "POST_ZYGOTE_NETD_START n=${'$'}N ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  else
-    echo "POST_ZYGOTE_NETD_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  fi
-) </dev/null >/dev/null 2>&1 &
+fi
+if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
+  echo "POST_ZYGOTE_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "POST_ZYGOTE_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
+N=${'$'}(getprop init.svc.netd 2>/dev/null)
+if [ "${'$'}N" != "running" ]; then
+  setprop ctl.start netd 2>/dev/null
+  echo "POST_ZYGOTE_NETD_START n=${'$'}N ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "POST_ZYGOTE_NETD_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
+DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
+WLAN_IP=${'$'}(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+RMNET_IP=${'$'}(ip -4 addr show 2>/dev/null | grep -oE 'inet [0-9.]+ [^ ]*rmnet[^ ]*' | head -1)
+echo "POST_ZYGOTE_NET defnet=${'$'}{DEFNET_ID:-none} wlan=${'$'}{WLAN_IP:-none} rmnet=${'$'}{RMNET_IP:-none} netd=${'$'}N" >> "${'$'}LOG"
+HEAL_EOF
+chmod 755 /data/local/tmp/han_post_zygote_heal.sh
+setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
 """ + "\n"
 
     /**
