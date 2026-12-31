@@ -150,16 +150,58 @@ object RootEngine {
               if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
               [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
             done
-            if [ -z "${'$'}IFACE" ]; then
-              echo "NO_WIFI_IFACE（未找到 WiFi 接口，直接执行 netd 兜底）"
-              setprop ctl.restart netd 2>/dev/null
-              echo "NETD_RESTARTED"
+            echo "IFACE=${'$'}{IFACE:-none}"
+            # 默认网络 / 蜂窝状态探测
+            get_defnet() {
+              DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
+              DEFNET=none
+              if [ -n "${'$'}DEFNET_ID" ]; then
+                case "${'$'}(dumpsys connectivity 2>/dev/null | grep -m1 "NetworkAgentInfo{network{${'$'}DEFNET_ID}")" in
+                  *WIFI*) DEFNET=wifi ;;
+                  *CELLULAR*) DEFNET=cellular ;;
+                  *) DEFNET=other ;;
+                esac
+              fi
+            }
+            mobile_up() { ip -4 addr show 2>/dev/null | grep -qE 'inet .* (rmnet|ccmni)' && echo ok || echo none; }
+            mobile_recover() {
+              # 【2026-12-31 MAG-AN00 实机验证最小方案】默认网络缺失但蜂窝已拨号时，
+              # 切一次移动数据开关即可让 ConnectivityService 重新把蜂窝选为默认网络
+              echo "MOBILE_RECOVER_START"
+              svc data disable 2>/dev/null
               sleep 3
-              echo "PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
-              echo "PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
+              svc data enable 2>/dev/null
+              sleep 5
+              echo "MOBILE_RECOVER_DONE"
+            }
+            defping() {
+              PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+              PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
+            }
+            get_defnet
+            MOBILE_UP=${'$'}(mobile_up)
+            echo "DEFNET=${'$'}DEFNET"
+            echo "MOBILE_UP=${'$'}MOBILE_UP"
+            if [ -z "${'$'}IFACE" ]; then
+              echo "NO_WIFI_IFACE（未找到 WiFi 接口，尝试流量恢复）"
+              if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
+                mobile_recover
+                get_defnet
+                echo "DEFNET_AFTER=${'$'}DEFNET"
+              fi
+              if [ "${'$'}DEFNET" = "none" ]; then
+                setprop ctl.restart netd 2>/dev/null
+                echo "NETD_RESTARTED"
+                sleep 3
+                get_defnet
+                echo "DEFNET_AFTER=${'$'}DEFNET"
+              fi
+              defping
+              echo "LAN_STATUS=na"
+              echo "PING_IP=${'$'}PING_IP"
+              echo "PING_DNS=${'$'}PING_DNS"
               exit 0
             fi
-            echo "IFACE=${'$'}IFACE"
             # 局域网组播/广播通路检查：定向 zygote 重启后 netd 规则或 wlan0 组播状态
             # 可能不同步，表现为外网正常但发现不了局域网设备、QQ 图片发不出（微信走服务器中转正常）。
             LAN_MCAST=unknown
@@ -181,6 +223,8 @@ object RootEngine {
             echo "LAN_DROP_RULE=${'$'}LAN_DROP_RULE"
             IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
             echo "IP=${'$'}{IPADDR:-none}"
+            WIFI_PING_IP=FAIL
+            WIFI_PING_DNS=FAIL
             if [ -n "${'$'}IPADDR" ]; then
             # 网关必须与当前 IP 同网段，否则换 WiFi 后旧缓存会导致 "Nexthop has invalid gateway"
             SUBNET=${'$'}(echo "${'$'}IPADDR" | cut -d. -f1-3)
@@ -202,7 +246,7 @@ object RootEngine {
             TABLES=${'$'}(ip rule 2>/dev/null | grep "oif ${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
             [ -z "${'$'}TABLES" ] && TABLES=${'$'}(ip rule 2>/dev/null | grep "${'$'}IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
             [ -z "${'$'}TABLES" ] && TABLES="${'$'}IFACE"
-            echo "TABLES=$(echo ${'$'}TABLES)"
+            echo "TABLES=${'$'}(echo ${'$'}TABLES)"
             HAS_DEFAULT=0
             for t in ${'$'}TABLES main; do
               if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
@@ -224,23 +268,19 @@ object RootEngine {
                 done
               done
             fi
+            WIFI_PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+            WIFI_PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
             else
-              echo "WIFI_NO_IP（WiFi 未获取到 IPv4，跳过前置路由修复，进入 netd 兜底）"
+              echo "WIFI_NO_IP（WiFi 未获取到 IPv4，跳过前置路由修复）"
             fi
-            PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
-            PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
-            LAN_BAD=0
-            if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; fi
             # 常规轻量恢复：仅补 MULTICAST 标志，不重启 netd、不重连 WiFi
             if [ "${'$'}LAN_MCAST" != "on" ]; then
               ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
               echo "MULTICAST_ON"
               lan_check
             fi
-            if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; else LAN_BAD=0; fi
-            # 最后兜底：仅当无 IP 或外网不通时重启 netd（与 1.0.8-dev 一致，不重连 WiFi）；
-            # 局域网组播异常只诊断/轻量补 MULTICAST，绝不因此重启 netd 打断正常 WiFi
-            if [ -z "${'$'}IPADDR" ] || [ "${'$'}PING_IP" != "OK" ]; then
+            # 1) WiFi 有 IP 但外网不通：原 netd 兜底（不重连 WiFi）
+            if [ -n "${'$'}IPADDR" ] && [ "${'$'}WIFI_PING_IP" != "OK" ]; then
               echo "NETD_FALLBACK_START"
               ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
               setprop ctl.restart netd 2>/dev/null
@@ -258,27 +298,49 @@ object RootEngine {
               echo "AFTER_LAN_MCAST=${'$'}LAN_MCAST"
               echo "AFTER_LAN_SUBNET_ROUTE=${'$'}LAN_SUBNET_ROUTE"
               echo "AFTER_LAN_DROP_RULE=${'$'}LAN_DROP_RULE"
-              PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
-              PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
+              WIFI_PING_IP=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
+              WIFI_PING_DNS=${'$'}(ping -I ${'$'}IFACE -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
               echo "NETD_FALLBACK_DONE"
             fi
+            # 2) 默认网络缺失且蜂窝已拨号：走实机验证过的最小流量恢复（切一次移动数据开关）
+            get_defnet
+            if [ "${'$'}DEFNET" = "none" ] && [ "${'$'}MOBILE_UP" = "ok" ]; then
+              mobile_recover
+              get_defnet
+              echo "DEFNET_AFTER=${'$'}DEFNET"
+              if [ "${'$'}DEFNET" = "none" ]; then
+                setprop ctl.restart netd 2>/dev/null
+                echo "NETD_RESTARTED"
+                sleep 3
+                get_defnet
+                echo "DEFNET_AFTER=${'$'}DEFNET"
+              fi
+            fi
+            # 3) 最终以默认路由外网连通性为准
+            defping
             LAN_BAD=0
             if [ "${'$'}LAN_MCAST" != "on" ] || [ "${'$'}LAN_SUBNET_ROUTE" != "ok" ] || [ "${'$'}LAN_DROP_RULE" -gt 0 ]; then LAN_BAD=1; fi
-            echo "LAN_STATUS=${'$'}([ "${'$'}LAN_BAD" = "0" ] && echo ok || echo bad)"
+            if [ -n "${'$'}IPADDR" ]; then
+              echo "LAN_STATUS=${'$'}([ "${'$'}LAN_BAD" = "0" ] && echo ok || echo bad)"
+            else
+              echo "LAN_STATUS=na"
+            fi
+            get_defnet
+            echo "DEFNET=${'$'}DEFNET"
+            echo "MOBILE_UP=${'$'}(mobile_up)"
             echo "PING_IP=${'$'}PING_IP"
             echo "PING_DNS=${'$'}PING_DNS"
         """.trimIndent()
-        // 直连 14444 han_su 并给足超时：execSu 的 channel0 硬限 12s，
-        // 而 restart netd + 兜底轮询 + ping 可能超过 12s，导致客户端先超时报「修复失败」，
-        // netd 还没收敛就中断；只有直连不可用时才回退 execSu 的其他通道。
-        val r = runCatching { execIndependentSu(cmd, 45_000) }.getOrNull()
-            ?.takeIf { !execDenied(it) } ?: execSu(cmd, 45_000)
+        // 直连 14444 han_su 并给足超时：WiFi 路由修复 + 流量开关恢复可能超过 45s，
+        // 只有直连不可用时才回退 execSu 的其他通道。
+        val r = runCatching { execIndependentSu(cmd, 60_000) }.getOrNull()
+            ?.takeIf { !execDenied(it) } ?: execSu(cmd, 60_000)
         val out = (r.stdout + "\n" + r.stderr).trim()
         if (r.exitCode != 0) throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r.exitCode})" })
         out
     }
 
-    /** 功能页网络卡片状态：接口/IP、默认路由是否存在、IP/DNS 连通性 */
+    /** 功能页网络卡片状态：WiFi、默认网络/移动数据与默认路由连通性 */
     data class NetStatus(
         val available: Boolean = false,
         val iface: String = "",
@@ -286,10 +348,18 @@ object RootEngine {
         val gw: String = "",
         val routeOk: Boolean = false,
         val pingIp: Boolean = false,
-        val pingDns: Boolean = false
-    )
+        val pingDns: Boolean = false,
+        val defaultNet: String = "none",
+        val mobileUp: Boolean = false,
+        val defaultPing: Boolean = false,
+        val defaultDns: Boolean = false
+    ) {
+        /** 默认网络存在且外网+DNS 正常：网络卡片正常、修复网络按钮置灰 */
+        val healthy: Boolean
+            get() = available && defaultNet != "none" && defaultNet.isNotEmpty() && defaultDns
+    }
 
-    /** 读取当前 WiFi 网络状态（需 root；只读探测，不做任何修改） */
+    /** 读取当前网络状态（需 root 或 Shizuku/shell；只读探测，不做任何修改） */
     fun netStatus(): NetStatus {
         val cmd = """
             IFACE=""
@@ -316,6 +386,19 @@ object RootEngine {
               echo PING_IP=FAIL
               echo PING_DNS=FAIL
             fi
+            DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
+            DEFNET=none
+            if [ -n "${'$'}DEFNET_ID" ]; then
+              case "${'$'}(dumpsys connectivity 2>/dev/null | grep -m1 "NetworkAgentInfo{network{${'$'}DEFNET_ID}")" in
+                *WIFI*) DEFNET=wifi ;;
+                *CELLULAR*) DEFNET=cellular ;;
+                *) DEFNET=other ;;
+              esac
+            fi
+            echo "DEFNET=${'$'}DEFNET"
+            echo "MOBILE_UP=${'$'}(ip -4 addr show 2>/dev/null | grep -qE 'inet .* (rmnet|ccmni)' && echo ok || echo none)"
+            echo "DEF_PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
+            echo "DEF_PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
         """.trimIndent()
         val rootOut = runCatching {
             runCatching { execIndependentSu(cmd, 20_000) }.getOrNull()
@@ -336,7 +419,11 @@ object RootEngine {
             gw = v("GW").let { if (it == "none") "" else it },
             routeOk = v("ROUTE") == "ok",
             pingIp = v("PING_IP") == "OK",
-            pingDns = v("PING_DNS") == "OK"
+            pingDns = v("PING_DNS") == "OK",
+            defaultNet = v("DEFNET").ifEmpty { "none" },
+            mobileUp = v("MOBILE_UP") == "ok",
+            defaultPing = v("DEF_PING_IP") == "OK",
+            defaultDns = v("DEF_PING_DNS") == "OK"
         )
     }
 

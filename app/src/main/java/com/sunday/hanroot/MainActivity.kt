@@ -136,7 +136,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var valNetIface: TextView
     private lateinit var valNetRoute: TextView
     private lateinit var valNetConn: TextView
+    private lateinit var valNetMobile: TextView
     private var netFixing = false
+    @Volatile private var netHealthy = false
     private lateinit var btnHistoryLog: Button
     private lateinit var btnCopyLog: Button
     private lateinit var btnShareLog: Button
@@ -294,6 +296,7 @@ class MainActivity : AppCompatActivity() {
         valNetIface = findViewById(R.id.valNetIface)
         valNetRoute = findViewById(R.id.valNetRoute)
         valNetConn = findViewById(R.id.valNetConn)
+        valNetMobile = findViewById(R.id.valNetMobile)
         btnHistoryLog = findViewById(R.id.btnHistoryLog)
         btnCopyLog = findViewById(R.id.btnCopyLog)
         btnShareLog = findViewById(R.id.btnShareLog)
@@ -2139,7 +2142,7 @@ class MainActivity : AppCompatActivity() {
         else -> getString(R.string.uptime_lt1, sec)
     }
 
-    /** 刷新功能页网络卡片（接口/IP、默认路由、连通性）；未 Root 时只显示占位 */
+    /** 刷新功能页网络卡片（WiFi、默认路由、默认网络连通性、移动数据）；正常时修复按钮置灰 */
     private fun refreshNetStatus() {
         valNetConn.text = getString(R.string.net_conn_checking)
         thread {
@@ -2151,16 +2154,29 @@ class MainActivity : AppCompatActivity() {
                     valNetIface.text = getString(R.string.net_fix_need_root)
                     valNetRoute.text = getString(R.string.dash)
                     valNetConn.text = getString(R.string.dash)
+                    valNetMobile.text = getString(R.string.dash)
+                    netHealthy = false
+                    applyLsposedButtonState()
                     return@runOnUiThread
                 }
                 valNetIface.text = if (st.iface.isEmpty()) getString(R.string.net_iface_none)
                     else st.iface + (if (st.ip.isNotEmpty()) " · ${st.ip}" else "")
-                valNetRoute.text = getString(if (st.routeOk) R.string.net_route_ok else R.string.net_route_missing)
+                // 默认网络为蜂窝时 WiFi 网段路由缺失属正常，不显示「缺失」
+                val routeOk = st.routeOk || st.defaultNet == "cellular"
+                valNetRoute.text = getString(if (routeOk) R.string.net_route_ok else R.string.net_route_missing)
                 valNetConn.text = getString(when {
-                    st.pingDns -> R.string.net_conn_ok
-                    st.pingIp -> R.string.net_conn_dns_fail
+                    st.defaultDns -> R.string.net_conn_ok
+                    st.defaultPing -> R.string.net_conn_dns_fail
                     else -> R.string.net_conn_fail
                 })
+                valNetMobile.text = getString(when {
+                    st.defaultNet == "cellular" -> R.string.net_mobile_ok
+                    st.mobileUp && st.defaultNet == "wifi" -> R.string.net_mobile_standby
+                    st.mobileUp -> R.string.net_mobile_not_default
+                    else -> R.string.net_mobile_none
+                })
+                netHealthy = st.healthy
+                applyLsposedButtonState()
             }
         }
     }
@@ -2195,10 +2211,15 @@ class MainActivity : AppCompatActivity() {
             background = ContextCompat.getDrawable(this@MainActivity,
                 if (canFix) R.drawable.bg_btn_primary else R.drawable.bg_btn_disabled)
         }
-        val canNet = rootDone && !netFixing && !busy
+        // 网络正常（默认网络存在且外网/DNS 通）时按钮置灰不可点；异常或默认网络缺失才可点
+        val canNet = rootDone && !netFixing && !busy && !netHealthy
         btnFixNetwork.apply {
             isEnabled = canNet
-            text = getString(if (netFixing) R.string.net_fix_running else R.string.btn_fix_network)
+            text = getString(when {
+                netFixing -> R.string.net_fix_running
+                rootDone && netHealthy -> R.string.net_ok_button
+                else -> R.string.btn_fix_network
+            })
             setTextColor(ContextCompat.getColor(this@MainActivity,
                 if (canNet) R.color.primary_text else R.color.btn_disabled_text))
             background = ContextCompat.getDrawable(this@MainActivity,

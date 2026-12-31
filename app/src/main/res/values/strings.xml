@@ -230,6 +230,12 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="feature_net_iface">无线网络</string>
     <string name="feature_net_route">默认路由</string>
     <string name="feature_net_conn">连通性</string>
+    <string name="feature_net_mobile">移动数据</string>
+    <string name="net_mobile_ok">正常（当前默认）</string>
+    <string name="net_mobile_standby">已连接（WiFi 优先）</string>
+    <string name="net_mobile_not_default">异常（未设为默认）</string>
+    <string name="net_mobile_none">未连接</string>
+    <string name="net_ok_button">网络正常</string>
     <string name="net_iface_none">未连接 WiFi</string>
     <string name="net_route_ok">正常</string>
     <string name="net_route_missing">缺失</string>
