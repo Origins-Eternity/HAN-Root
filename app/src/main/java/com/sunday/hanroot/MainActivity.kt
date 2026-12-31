@@ -445,8 +445,10 @@ class MainActivity : AppCompatActivity() {
                         }
                         refreshNetStatus()
                     } else {
-                        val msg = r.exceptionOrNull()?.message ?: ""
-                        appendLog("[NET] 修复失败：${msg.replace('\n', ' ').take(600)}")
+                        val rawMsg = r.exceptionOrNull()?.message ?: ""
+                        val msg = rawMsg.removePrefix("ROOT_CHANNEL_UNAVAILABLE:")
+                            .removePrefix("SHIZUKU_DOWN:")
+                        appendLog("[NET] 修复失败：${rawMsg.replace('\n', ' ').take(600)}")
                         toastAndLog("${getString(R.string.net_fix_fail)}：${msg.lineSequence().firstOrNull().orEmpty().take(80)}", Toast.LENGTH_LONG)
                     }
                 }
@@ -2150,8 +2152,8 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!st.available) {
-                    // 所有通道都读不到网络信息时，仅在接口行提示需要 Root，其余留占位
-                    valNetIface.text = getString(R.string.net_fix_need_root)
+                    // 所有通道都读不到网络信息（14444/Shizuku/本地 su 均不可用）时明确提示通道不可用
+                    valNetIface.text = getString(R.string.net_channel_unavailable)
                     valNetRoute.text = getString(R.string.dash)
                     valNetConn.text = getString(R.string.dash)
                     valNetMobile.text = getString(R.string.dash)

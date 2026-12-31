@@ -242,6 +242,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="net_fix_fail">Network fix failed</string>
     <string name="net_fix_lan_bad">Internet is up, but LAN discovery is still broken. A full reboot may help.</string>
     <string name="net_fix_need_root">Acquire temporary root first</string>
+    <string name="net_channel_unavailable">Root channel unavailable. Re-run one-click root</string>
 
     <string name="toast_log_copied">Log copied</string>
     <string name="log_share_subject">HAN Root log</string>

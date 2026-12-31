@@ -142,6 +142,21 @@ object RootEngine {
      * 需 root（execSu 走 14444 / su）。
      */
     fun fixNetwork(): Result<String> = runCatching {
+        // 【2026-12-31 MAA-AN10 实测】定向 zygote 重启后 14444 守护/Shizuku 可能都掉线：
+        // 先像软重启/修复 LSP 一样探活 su 通道，失败就先重建 14444 再继续；
+        // 仍不可用则明确报 Root 通道错误，避免长脚本白等 45s 后只弹笼统「修复失败」。
+        var probe = runCatching { execSu("id", 8_000) }.getOrNull()
+        var probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        if (probe == null || !probeText.contains("uid=0")) {
+            runCatching { ensureKsuContextDaemon() }
+            probe = runCatching { execSu("id", 8_000) }.getOrNull()
+            probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+        }
+        if (probe == null || !probeText.contains("uid=0")) {
+            throw IllegalStateException(
+                "ROOT_CHANNEL_UNAVAILABLE:Root 通道不可用（14444 守护、Shizuku、本地 su 均不可用），请重新一键 Root"
+            )
+        }
         val cmd = """
 
 
@@ -666,6 +681,51 @@ fi
 # 5) 拉起 zygote（sys.boot_completed 保持 1，不触发 Honor bootfail 硬重启）
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 6) 【2026-12-31 MAA-AN10 实测】定向 zygote 重启会杀掉 App 进程并让 Shizuku 失联，
+# netd 也未随 zygote 重启；ZYGOTE_STARTED 后延时复核并自愈 14444 守护 / netd，
+# 避免重启后「su 掉了、修复网络提示请先获取临时 Root」无人接管。
+# 注意：本脚本自身以 u:r:ksu:s0 root 运行，直接拉起 root_payload 即可（不依赖 su_compat）。
+(
+  sleep 10
+  LOG=/data/local/tmp/han_zn_activate.log
+  if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "POST_ZYGOTE_DAEMON_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    for p in /proc/[0-9]*; do
+      pid=${'$'}{p##*/}
+      IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+      case "${'$'}a0" in
+        */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
+      esac
+    done
+    sleep 0.5
+    setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
+    i=0
+    while [ ${'$'}i -lt 10 ]; do
+      timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && break
+      sleep 0.3
+      i=${'$'}((i+1))
+    done
+    if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+      echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    fi
+  fi
+  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "POST_ZYGOTE_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "POST_ZYGOTE_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  fi
+  N=${'$'}(getprop init.svc.netd 2>/dev/null)
+  if [ "${'$'}N" != "running" ]; then
+    setprop ctl.start netd 2>/dev/null
+    echo "POST_ZYGOTE_NETD_START n=${'$'}N ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "POST_ZYGOTE_NETD_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  fi
+) </dev/null >/dev/null 2>&1 &
 """ + "\n"
 
     /**
