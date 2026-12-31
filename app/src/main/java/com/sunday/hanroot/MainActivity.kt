@@ -169,6 +169,8 @@ class MainActivity : AppCompatActivity() {
     private var logTimeTag = ""
     /** 分享按钮当前对应的日志文件（启动时指向最近一次尝试日志，而不是内部 startup.log） */
     private var shareTargetFile: File? = null
+    /** 重启后功能操作（修复网络/修复 LSP）的会话日志：落到 logs/ 下可分享，不再只写内部 startup.log */
+    private var featureLogFile: File? = null
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private val phases: Array<String> by lazy { resources.getStringArray(R.array.phases) }
@@ -337,6 +339,7 @@ class MainActivity : AppCompatActivity() {
             if (busy) return@setOnClickListener
             if (!rootDone) { toast(getString(R.string.lsposed_need_root)); return@setOnClickListener }
             if (!requireRootManager()) return@setOnClickListener
+            switchToFeatureLog()
             // 【2026-12-28】修复按钮本就是给「未加载」用的，之前 `if (!lsposedActive) return`
             // 把真正需要修复的场景拦掉，点按钮只弹「未加载」而不执行 fixLsposed。
             appendLog("[LSP] 点击修复：当前状态=${if (lsposedActive) "已就绪" else "未加载"}")
@@ -420,6 +423,7 @@ class MainActivity : AppCompatActivity() {
         btnFixNetwork.setOnClickListener {
             if (busy || netFixing) return@setOnClickListener
             if (!rootDone) { toast(getString(R.string.net_fix_need_root)); return@setOnClickListener }
+            switchToFeatureLog()
             netFixing = true
             applyLsposedButtonState()
             btnFixNetwork.apply {
@@ -2569,6 +2573,31 @@ class MainActivity : AppCompatActivity() {
         "${pi.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)})"
     } catch (_: Throwable) {
         "unknown"
+    }
+
+    /**
+     * 切换到功能会话日志：App 被 zygote 重启杀掉后重开时，logFile 默认是内部 startup.log
+     * （历史页/分享按钮都看不到）；点修复网络/修复 LSP 时改写到 logs/ 下独立文件，
+     * 这样失败记录能被历史页列出并分享。
+     */
+    private fun switchToFeatureLog() {
+        val existing = featureLogFile
+        if (existing != null && existing.exists()) {
+            logFile = existing
+            shareTargetFile = existing
+            return
+        }
+        val f = File(logDir(), "${logModel}-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}-功能日志.txt")
+        featureLogFile = f
+        logFile = f
+        shareTargetFile = f
+        // 带上本次启动以来 startup.log 的尾部，保留触发前的上下文
+        runCatching {
+            val cur = File(filesDir, "startup.log")
+            if (cur.exists() && cur.length() > 0) {
+                f.appendText(cur.readText().takeLast(6000))
+            }
+        }
     }
 
     private fun appendLog(msg: String) {
