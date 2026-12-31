@@ -2201,6 +2201,10 @@ done
                     // security_hook_heads / anon_pipe_buf_ops），已单独编译 pwn_stage_510_rep。
                     else if (kernel.contains("g3c84ac3cc469")) "pwn_stage_510_rep"
                     else if (kernel.contains("g3f22bda13048")) "pwn_stage_510_g3f22bd"
+                    // ge639f4185278 = ROD-W09 8.0.0.188 MTK mt6895 5.10.66 厂商内核：
+                    // io_uring 无 io_rsrc_put_work / io_fallback_req_func，sk_buff/task_struct 布局也不同，
+                    // 用 rod188-vmlinux.elf 单独标定的 kernel_params_rod.h 编译 pwn_stage_rod（含 STEP_DIAG）。
+                    else if (kernel.contains("ge639f4185278")) "pwn_stage_rod"
                     else "pwn_stage_510"
                 else -> "pwn_stage"
             }
@@ -2238,7 +2242,14 @@ done
                     // 调 commit_creds+0x2cc 触发 BUG、模块卡 Loading、su 永不就绪。荣耀 taro
                     // 5.10.236-android12-9 全系均为厂商布局（pid=0x5f8/cred=0x7b8/fs=0x7f0），
                     // 按内核串前缀统一选 REA ko，避免后续新构建再回落到 GKI ko。
-                    if (kernel.contains("5.10.236-android12-9-")) "ksu-rea-g3f22bda.ko"
+                    // 【2026-12-31 ROD-W09 5.10.66-android12-9-ge639f4185278】从官方 OTA
+                    // v929989 提取 rod188-vmlinux.elf 反汇编验证：copy_process 写入
+                    // pid=0x5f8 / fs=0x7f0，cred 读取 0x7b8，init_task 中 init_fs=0x7f0、
+                    // init_cred=0x7b0/0x7b8，与荣耀 5.10.236 厂商布局完全一致；
+                    // 而 GKI 332 ko 假定 pid=0x5c8/cred=0x780/fs=0x7b8 会写坏 cred，
+                    // 故 MTK 5.10.66 同样分流到 REA 厂商布局 ko。
+                    if (kernel.contains("5.10.236-android12-9-") ||
+                        kernel.contains("ge639f4185278")) "ksu-rea-g3f22bda.ko"
                     else "ksu-332-android12-510.ko"
                 kernel.contains("gef70c8ac1ab0") -> "ksu-amm-gef70c8a.ko"
                 else -> "ksu-magic5-35257-uapi6.ko"
