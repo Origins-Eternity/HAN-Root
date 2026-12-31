@@ -572,13 +572,12 @@ if [ "${'$'}1" = "--delayed" ]; then
   fi
   exit 0
 fi
-if HEAL_DAEMON; then
-  echo "SERVICE_D_ALIVE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-else
-  echo "SERVICE_D_RETRY_EXHAUSTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-fi
-# 挂延时复核（${'$'}0 指向当前 service.d / post-fs-data.d 副本），覆盖收敛后的卡死窗口
+# 【2026-12-31 根治软重启超时】立即阶段必须毫秒级返回：ksud soft-reboot / service.d
+# 会同步执行本脚本，若在这里同步探活/重建 14444（旧版无 timeout 或最坏 ~30s），
+# 软重启会被拖到超时「没反应」。所有耗时自愈（探活、重建 14444、netd 兜底）
+# 全部交给后台 --delayed 进程，脚本本体立即 exit 0。
 setsid sh "${'$'}0" --delayed </dev/null >/dev/null 2>&1 &
+exit 0
 """
 
     /**
