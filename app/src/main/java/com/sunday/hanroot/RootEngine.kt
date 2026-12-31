@@ -542,7 +542,7 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
             if (!znPending && znText.contains("User requested to exit", ignoreCase = true)) {
                 logSink?.invoke("SOFT_REBOOT_ZN_BLOCKED: User requested to exit ${znText.take(120)}")
                 throw IllegalStateException(
-                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 当前为「用户请求退出」状态，执行软重启会升级为硬重启并丢失临时 Root，已拦截。请完整重启后重新一键 Root 再试"
+                    "SOFT_REBOOT_UNSUPPORTED:Zygisk Next 当前为「用户请求退出」状态，执行软重启会升级为硬重启并丢失临时 Root，已拦截。请在 KernelSU 管理器中卸载并重新安装 Zygisk Next 模块"
                 )
             }
             // 【2026-12-30】Zygisk Next 1.5.4 (versionCode 905) 在 MagicOS 11 /
