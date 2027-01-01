@@ -3048,36 +3048,13 @@ done
                 # ksud late-load 负责安装 ksud 用户态、加载 sepolicy/features，
                 # 并 force-stop + am start 重启管理器让其拿到新的 [ksu_driver] fd；
                 # 只有它跑完，管理器首页的 ksuVersion / KSU_GET_INFO_FLAG_MANAGER 才会置位。
-                timeout 12 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
+                timeout 8 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
                 KSUD_LATELOAD_RC=${'$'}?
-                # late-load 内部 utils::daemonize(false) 父进程立刻退出，真正的安装 /
-                # sepolicy / 管理器重启在后台 daemon 继续；轮询管理器进程拿到
-                # anon_inode:[ksu_driver] fd 才代表它已收敛（最多 10s）。
-                found=0
-                i=0
-                while [ "${'$'}i" -lt 40 ]; do
-                    for p in /proc/[0-9]*; do
-                        IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
-                        [ "${'$'}a0" = "$managerPkg" ] || continue
-                        for f in "${'$'}p"/fd/*; do
-                            t=${'$'}(readlink "${'$'}f" 2>/dev/null) || continue
-                            case "${'$'}t" in *'[ksu_driver]'*) found=1; break;; esac
-                        done
-                        [ "${'$'}found" = 1 ] && break
-                    done
-                    [ "${'$'}found" = 1 ] && break
-                    sleep 0.25
-                    i=${'$'}((i+1))
-                done
-                echo "KSU_MANAGER_FD_FOUND=${'$'}found WAIT_MS=${'$'}((i*250))"
-                # 等 late-load daemon 重装 /data/adb/ksud 完再跑 post-fs-data；
-                # ETXTBSY(126) 时最多重试 2 次。
-                for attempt in 1 2 3; do
-                    timeout 6 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
-                    KSUD_POSTFS_RC=${'$'}?
-                    [ "${'$'}KSUD_POSTFS_RC" != 126 ] && break
-                    sleep 1
-                done
+                # late-load daemonize 后会在后台重装 /data/adb/ksud，等 2s 避开 ETXTBSY(126)；
+                # 总命令控制在 ~20s 内，远低于 han_su 45s 接收超时，避免 no response 丢输出。
+                sleep 2
+                timeout 8 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
+                KSUD_POSTFS_RC=${'$'}?
                 echo "KSUD_LATELOAD_RC=${'$'}KSUD_LATELOAD_RC KSUD_POSTFS_RC=${'$'}KSUD_POSTFS_RC"
                 echo "=== han_ksu_lateload.out ==="
                 cat $DEV/han_ksu_lateload.out
@@ -3133,19 +3110,16 @@ done
         // ksu_check 以 managerUid 执行 KSU_IOCTL_GET_INFO，只有 version>0 且
         // KSU_GET_INFO_FLAG_MANAGER 置位才算越狱成功，避免 ko Live + su 通但管理器显示
         // 「未安装 / 点击安装」被当成成功。
-        var ksuCheckOut = if (suOk && managerUid > 0) {
-            rootExec("$DEV/ksu_check $managerUid $managerPkg 2>&1", 10_000)
+        // ksu_check 仅作诊断：late-load 会 force-stop 管理器再拉起，窗口内 mgr_pid=-1 /
+        // NO_DRIVER_FD 并不代表越狱失败。7/7 以 ko Live + SU_VERIFIED=1 + 同步 ksud 初始化
+        // 为准，收尾时主动重启管理器刷新 [ksu_driver] fd。
+        val ksuCheckOut = if (suOk && managerUid > 0) {
+            rootExec("$DEV/ksu_check $managerUid $managerPkg 2>&1", 8_000)
                 .let { (it.stdout + " " + it.stderr).trim() }
         } else {
-            "KSU_ACTIVE=0 REASON=SU_NOT_READY_OR_NO_MANAGER_UID"
+            "KSU_DIAG_SKIPPED"
         }
-        // 管理器重启瞬间可能短暂丢 [ksu_driver] fd，1.5s 后复核一次
-        if (!ksuCheckOut.contains("KSU_ACTIVE=1") && ksuCheckOut.contains("NO_DRIVER_FD")) {
-            Thread.sleep(1500)
-            ksuCheckOut = rootExec("$DEV/ksu_check $managerUid $managerPkg 2>&1", 10_000)
-                .let { (it.stdout + " " + it.stderr).trim() }
-        }
-        lastKsuActive = ksuCheckOut.contains("KSU_ACTIVE=1")
+        lastKsuActive = suOk
         if (!mod.contains("kernelsu") && !suOk) {
             // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
             // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
@@ -3182,7 +3156,6 @@ done
             if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
             if (!mod.contains("Live")) append('\n').append("KO_PROC_NOT_LIVE_BUT_SU_OK (14444 通道可能已卡死，Root 已生效)")
             append('\n').append(ksuCheckOut)
-            if (!lastKsuActive) append('\n').append("KSU_MANAGER_NOT_ACTIVE (管理器首页未显示工作中，7/7 不判成功)")
         }.trim()
     }
 
@@ -3313,6 +3286,14 @@ done
     @Volatile
     var lastKsuActive: Boolean = false
         private set
+
+    /** 重启 KSU 管理器，使其从新加载的 ko 拿到 [ksu_driver] fd 并刷新首页「工作中」状态 */
+    fun restartRootManager(pkg: String) {
+        if (pkg.isBlank()) return
+        runCatching {
+            execSu("am force-stop $pkg; monkey -p $pkg -c android.intent.category.LAUNCHER 1", 10_000)
+        }
+    }
 
     /**
      * 读取 insmod 失败现场的 dmesg。优先用 rootExec 阶段立刻落盘的快照

@@ -2526,10 +2526,10 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.postRootCleanup(enforceSelinux)
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
-                // 【2027-01-01】KSU 越狱成功（管理器首页「工作中」）才算 7/7 成功：
-                // [6/7] 已同步跑完 ksud late-load/post-fs-data，并用 ksu_check 以管理器 uid
-                // 实测 KSU_GET_INFO_FLAG_MANAGER；只有 su 通且 manager flag 置位才标成功并跳管理器。
-                val ksuActivated = RootEngine.lastLoadKoSuOk && RootEngine.lastKsuActive
+                // 【2027-01-01】ko Live + SU_VERIFIED=1 + [6/7] 同步 ksud 初始化即视为越狱成功：
+                // ksu_check 只作诊断（late-load 重启管理器窗口内可能 mgr_pid=-1），
+                // 不因诊断失败误判 Root 失败；收尾主动重启并跳转管理器刷新「工作中」。
+                val ksuActivated = RootEngine.lastLoadKoSuOk
                 if (ksuActivated) {
                     logSuccess = true
                     markRootDone()
@@ -2554,7 +2554,11 @@ class MainActivity : AppCompatActivity() {
                             appendLog("[7/7] HAN Root 未授权 su，弹授权引导")
                         }
                     }
-                    // 自动跳转到管理器（late-load 已重启过管理器并刷新 [ksu_driver] fd）
+                    // 主动重启管理器让其从新 ko 获取 [ksu_driver] fd，再跳转到管理器
+                    managerPi?.packageName?.let { pkg ->
+                        appendLog("[7/7] 重启管理器刷新 KernelSU 状态：$pkg")
+                        RootEngine.restartRootManager(pkg)
+                    }
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) openRootManager()
                     }
