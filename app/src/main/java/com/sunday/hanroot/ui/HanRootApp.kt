@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.core.view.WindowCompat
 import com.sunday.hanroot.R
+import com.sunday.hanroot.RootEngine
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBar
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBarItem
 import kotlinx.coroutines.launch
@@ -57,6 +59,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Home
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Power
@@ -111,6 +114,8 @@ fun HanRootApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var filterMenuOpen by remember { mutableStateOf(false) }
+    var powerMenuOpen by remember { mutableStateOf(false) }
+    var compatMenuOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(controller, snackbarHostState) {
         controller.onShowMessage = { msg ->
@@ -152,7 +157,7 @@ fun HanRootApp(
                 }
 
                 // 缓存 HyperOS Symbol 矢量图标供 GlassNavigationBar 使用
-                val statusIcon = remember { MiuixIcons.Symbol.Shield.toImageVector(weight = SymbolWeights.Medium) }
+                val statusIcon = remember { MiuixIcons.Symbol.Home.toImageVector(weight = SymbolWeights.Medium) }
                 val logIcon = remember { MiuixIcons.Symbol.Log.toImageVector(weight = SymbolWeights.Medium) }
                 val featureIcon = remember { MiuixIcons.Symbol.GridView.toImageVector(weight = SymbolWeights.Medium) }
                 val settingsIcon = remember { MiuixIcons.Symbol.Settings.toImageVector(weight = SymbolWeights.Medium) }
@@ -171,7 +176,7 @@ fun HanRootApp(
                     else -> stringResource(R.string.settings_title)
                 }
                 val topBarSubtitle = when (state.currentTab) {
-                    0 -> state.appVersionLabel
+                    0 -> stringResource(R.string.exploit_name)
                     1 -> if (state.logSubTab == 0) stringResource(R.string.log_live_tab) else stringResource(R.string.log_history_tab)
                     2 -> stringResource(R.string.feature_lsp_card)
                     else -> state.appVersionLabel
@@ -190,11 +195,29 @@ fun HanRootApp(
                             actions = when (state.currentTab) {
                                 0 -> {
                                     {
-                                        HanTopBarActionButton(
-                                            symbol = MiuixIcons.Symbol.Power,
-                                            backdrop = contentBackdrop,
-                                            onClick = { controller.openPowerSheet() },
-                                        )
+                                        Box {
+                                            HanTopBarActionButton(
+                                                symbol = MiuixIcons.Symbol.Power,
+                                                backdrop = contentBackdrop,
+                                                onClick = { powerMenuOpen = true },
+                                            )
+                                            FloatingOptionMenu(
+                                                expanded = powerMenuOpen,
+                                                onDismiss = { powerMenuOpen = false },
+                                                options = listOf(
+                                                    Triple("soft", stringResource(R.string.soft_restart), semantics.neutral),
+                                                    Triple("restart", stringResource(R.string.restart), semantics.warn),
+                                                    Triple("off", stringResource(R.string.power_off), semantics.fail),
+                                                ),
+                                                onSelect = { key ->
+                                                    when (key) {
+                                                        "soft" -> controller.requestSoftRestart()
+                                                        "restart" -> controller.requestRestart()
+                                                        "off" -> controller.requestPowerOff()
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                                 1 -> {
@@ -374,7 +397,7 @@ fun HanRootApp(
                                 contentPadding = innerPadding,
                                 onStartRoot = { controller.requestStartRoot() },
                                 onShizukuClick = { controller.openOrRequestShizuku() },
-                                onCompatClick = { controller.openCompatSheet() },
+                                onCompatClick = { compatMenuOpen = true },
                             )
                             1 -> LogTab(
                                 state = state,
@@ -413,6 +436,32 @@ fun HanRootApp(
                         }
                     }
 
+                    // 内核兼容悬浮选项（替代原底部面板，无图标）
+                    FloatingOptionMenu(
+                        expanded = compatMenuOpen,
+                        onDismiss = { compatMenuOpen = false },
+                        options = listOf(
+                            Triple("515194", stringResource(R.string.compat_ok), semantics.neutral),
+                            Triple("515180", stringResource(R.string.compat_ok_515180), semantics.neutral),
+                            Triple("510", stringResource(R.string.compat_ok_510), semantics.neutral),
+                        ),
+                        selectedKey = when (state.kernelMode) {
+                            RootEngine.KernelMode.TARGET_515194 -> "515194"
+                            RootEngine.KernelMode.TARGET_515180 -> "515180"
+                            RootEngine.KernelMode.KSU_510 -> "510"
+                            else -> null
+                        },
+                        onSelect = { key ->
+                            val label = when (key) {
+                                "515194" -> stringResource(R.string.compat_ok)
+                                "515180" -> stringResource(R.string.compat_ok_515180)
+                                else -> stringResource(R.string.compat_ok_510)
+                            }
+                            controller.confirmCurrentCompat(label)
+                        },
+                        onlySelectedClickable = true,
+                    )
+
                     // 全套液态玻璃弹层挂在 Scaffold 作用域内以接入 MiuixPopupHost
                     HanRootDialogs(
                         state = state,
@@ -421,6 +470,53 @@ fun HanRootApp(
                         progressiveBlur = blurEnabled,
                         controller = controller,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** 无图标的悬浮选项菜单（与设置页/历史筛选一致的轻量 Popup 风格） */
+@Composable
+private fun FloatingOptionMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    options: List<Triple<String, String, Color>>,
+    selectedKey: String? = null,
+    onlySelectedClickable: Boolean = false,
+    onSelect: (String) -> Unit,
+) {
+    if (!expanded) return
+    val scheme = MiuixTheme.colorScheme
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, 52),
+        onDismissRequest = onDismiss,
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(0.5f),
+            cornerRadius = 16.dp,
+        ) {
+            options.forEachIndexed { idx, (key, label, color) ->
+                val selected = key == selectedKey
+                val enabled = !onlySelectedClickable || selected
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (enabled) Modifier.clickable { onSelect(key); onDismiss() } else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
+                        else androidx.compose.ui.text.font.FontWeight.Normal,
+                        color = if (selected) scheme.primary else color,
+                    )
+                }
+                if (idx != options.lastIndex) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
                 }
             }
         }

@@ -457,7 +457,7 @@ fun StatusTab(
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 TelemetryRow(
-                    icon = MiuixIcons.Symbol.SystemPersonalization,
+                    icon = MiuixIcons.Symbol.Shield,
                     label = stringResource(R.string.label_system),
                     value = state.systemVersion,
                     accent = Color(0xFF0EA5E9),

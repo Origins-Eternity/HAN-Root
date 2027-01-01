@@ -3,7 +3,8 @@
     <string name="app_name">HAN Root</string>
     <string name="subtitle">5.15.194 / 5.15.180 / 5.10 kernels · KernelSU one-tap</string>
 
-    <string name="nav_status">Status</string>
+    <string name="nav_status">Home</string>
+    <string name="exploit_name">UAR · CVE-2026-143204</string>
     <string name="nav_run">Log</string>
     <string name="nav_feature">Features</string>
     <string name="nav_settings">Settings</string>
