@@ -31,16 +31,15 @@
 | 荣耀 90（REA-AN00） | `5.10.236-android12-9-g3f22bda13048` | 已验证 |
 | 荣耀 90 GT（MAG-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 90 Pro（REP-AN00） | `5.10.236-android12-9-g3c84ac3cc469` | 已验证 |
-| 荣耀 100（MAA-AN00） | `5.15.180-android13-8-g8a5665422aad` | 已验证 |
+| 荣耀 100（MAA-AN00） | `5.15.180-android13-8-g8a5665422aad` / `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 100 Pro（MAA-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 200（ELI-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | 已验证 |
 | 荣耀 300（AMM-AN00） | `5.15.194-android13-8-gef70c8ac1ab0` | 已验证 |
-| 荣耀 Magic V2（VER-AN10） | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | 已验证 |
+| 荣耀 Magic V2（VER-AN10） | `5.15.180-android13-8-g1c54d617912d` | 已验证 |
 | 荣耀 Magic4（LGE-AN00） | `5.10.236-android12-9-g49e82b2e0691` | 已验证（感谢 [@fall2wish](https://github.com/fall2wish) 的 [PR #6](https://github.com/Origins-Eternity/HAN-Root/pull/6)） |
 | 荣耀 Magic4 Pro（LGE-AN10） | `5.10.236-android12-9-g773c3853c0d1` | 已验证 |
 | 荣耀 Magic5（PGT-AN00） | `5.15.194-android13-8-gd1cdcc28f0f7` | 已验证 |
 | 荣耀 Magic5 Pro（PGT-AN10） | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-g1c54d617912d` | 已验证（10.0.0.175 走 5.15.180 内核） |
-| 荣耀 Power（DVD-AN80） | `5.15.194-android13-8-gfdd1bccc32be` | 待实机验证（参数表已标定） |
 | 荣耀 X60 GT（AGI-AN00） | `5.10.252-g240cf8782771` / `5.10.236-gfb0096ef85d2` | 已验证（10.0.0.200 / 10.0.0.175；10.0.0.177 的 `gb1d3fc1f325e` 未标定） |
 | 荣耀平板 ROD-W09（k6895v1_64 / MTK mt6895） | `5.10.66-android12-9-ge639f4185278` | 待实机验证（8.1.0.188；参数表已标定，`pwn_stage_rod` 在 1.1.0-dev 已加 prefill/groom 相位轮换） |
 

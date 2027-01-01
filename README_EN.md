@@ -31,16 +31,15 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 | Honor 90 (REA-AN00) | `5.10.236-android12-9-g3f22bda13048` | Verified |
 | Honor 90 GT (MAG-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor 90 Pro (REP-AN00) | `5.10.236-android12-9-g3c84ac3cc469` | Verified |
-| Honor 100 (MAA-AN00) | `5.15.180-android13-8-g8a5665422aad` | Verified |
+| Honor 100 (MAA-AN00) | `5.15.180-android13-8-g8a5665422aad` / `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor 100 Pro (MAA-AN10) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor 200 (ELI-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | Verified |
 | Honor 300 (AMM-AN00) | `5.15.194-android13-8-gef70c8ac1ab0` | Verified |
-| Honor Magic V2 (VER-AN10) | `5.15.180-android13-8-g1c54d617912d` / `5.15.180-android13-8-gb5b2f2620acb` | Verified |
+| Honor Magic V2 (VER-AN10) | `5.15.180-android13-8-g1c54d617912d` | Verified |
 | Honor Magic4 (LGE-AN00) | `5.10.236-android12-9-g49e82b2e0691` | Verified (thanks to [@fall2wish](https://github.com/fall2wish) for [PR #6](https://github.com/Origins-Eternity/HAN-Root/pull/6)) |
 | Honor Magic4 Pro (LGE-AN10) | `5.10.236-android12-9-g773c3853c0d1` | Verified |
 | Honor Magic5 (PGT-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor Magic5 Pro (PGT-AN10) | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-g1c54d617912d` | Verified (10.0.0.175 runs the 5.15.180 kernel) |
-| Honor Power (DVD-AN80) | `5.15.194-android13-8-gfdd1bccc32be` | Pending on-device verification (parameter table calibrated) |
 | Honor X60 GT (AGI-AN00) | `5.10.252-g240cf8782771` / `5.10.236-gfb0096ef85d2` | Verified (10.0.0.200 / 10.0.0.175; `gb1d3fc1f325e` of 10.0.0.177 is not calibrated) |
 | Honor ROD-W09 tablet (k6895v1_64 / MTK mt6895) | `5.10.66-android12-9-ge639f4185278` | Pending on-device verification (8.1.0.188; parameter table calibrated, `pwn_stage_rod` with prefill/groom phase rotation in 1.1.0-dev) |
 
