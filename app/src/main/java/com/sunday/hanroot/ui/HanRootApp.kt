@@ -437,13 +437,16 @@ fun HanRootApp(
                     }
 
                     // 内核兼容悬浮选项（替代原底部面板，无图标）
+                    val compat194 = stringResource(R.string.compat_ok)
+                    val compat180 = stringResource(R.string.compat_ok_515180)
+                    val compat510 = stringResource(R.string.compat_ok_510)
                     FloatingOptionMenu(
                         expanded = compatMenuOpen,
                         onDismiss = { compatMenuOpen = false },
                         options = listOf(
-                            Triple("515194", stringResource(R.string.compat_ok), semantics.neutral),
-                            Triple("515180", stringResource(R.string.compat_ok_515180), semantics.neutral),
-                            Triple("510", stringResource(R.string.compat_ok_510), semantics.neutral),
+                            Triple("515194", compat194, semantics.neutral),
+                            Triple("515180", compat180, semantics.neutral),
+                            Triple("510", compat510, semantics.neutral),
                         ),
                         selectedKey = when (state.kernelMode) {
                             RootEngine.KernelMode.TARGET_515194 -> "515194"
@@ -452,12 +455,13 @@ fun HanRootApp(
                             else -> null
                         },
                         onSelect = { key ->
-                            val label = when (key) {
-                                "515194" -> stringResource(R.string.compat_ok)
-                                "515180" -> stringResource(R.string.compat_ok_515180)
-                                else -> stringResource(R.string.compat_ok_510)
-                            }
-                            controller.confirmCurrentCompat(label)
+                            controller.confirmCurrentCompat(
+                                when (key) {
+                                    "515194" -> compat194
+                                    "515180" -> compat180
+                                    else -> compat510
+                                },
+                            )
                         },
                         onlySelectedClickable = true,
                     )
