@@ -2391,11 +2391,11 @@ done
                 "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
                 "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
                 "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
-        repeat(15) { attempt ->
+        repeat(30) { attempt ->
             exec(targetCmd, timeoutMs = 8_000)
             val alive = execSafe("pgrep -x pwn_stage 2>/dev/null").trim()
             if (alive.isEmpty()) return true
-            if (attempt == 3 || attempt == 8) {
+            if (attempt == 3 || attempt == 8 || attempt == 18) {
                 // 若残留进程已提权为 uid=0，普通 shell 杀不掉，尝试借 su 补发 SIGKILL
                 runCatching {
                     exec("su -c 'pkill -9 -x pwn_stage 2>/dev/null'", timeoutMs = 5_000)
@@ -2409,8 +2409,12 @@ done
                 "echo \"pid=${d}pid(state=${d}{st:-?})\"; done"
         ).trim().replace('\n', ' ')
         if (remain.isNotEmpty()) {
-            logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage 未退出：$remain")
-            return false
+            // D 态（不可中断内核等待）进程 SIGKILL 已送达，等内核调用返回即退出；
+            // 属竞态高频瞬态，绝不据此中止整轮提权（否则必须完整重启，详见 11:35 LGE 日志）。
+            val onlyDState = remain.split(' ').all { it.contains("state=D") }
+            logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage：$remain" +
+                if (onlyDState) "（仅 D 态，SIGKILL 已送达，继续）" else "")
+            return onlyDState
         }
         return true
     }
@@ -2573,9 +2577,9 @@ done
             stageBBudgetMs: Long = 180_000L
         ): Boolean {
             onProgress(label)
-            if (!killPwn()) {
-                throw IllegalStateException("检测到上次残留进程无法退出（可能处于 D 态），请重启设备后再试")
-            }
+            // 【2027-01-01 LGE 11:35 教训】D 态残留是竞态高频瞬态，SIGKILL 已送达即会自然退出；
+            // 绝不因 pgrep 未清零而中止整轮提权（旧版抛异常会逼用户完整重启）。
+            killPwn()
             startStage(env)
             var deadline = System.currentTimeMillis() + timeoutMs
             // 【坑 2026-12-20】旧版用"日志文件字节数是否增长"判断是否有进展。但 payload
@@ -2681,9 +2685,7 @@ done
                         // 重试前把本次 Stage A 采样细节（STEPSCAN/STEPRING/STEPPIPE/STAGEA_INVALID）写进日志，
                         // 否则 STAGEA_INVALID 失败时日志里只有一行结果，看不到 recv/errno/slide 细节。
                         dumpDiagnostics(terminal)
-                        if (!killPwn()) {
-                            throw IllegalStateException("旧 pwn_stage 进程未退出（可能已卡在内核 D 态），中止重试以避免并发冲突，请重启设备后再试")
-                        }
+                        killPwn()
                         // 【2026-12-26 按用户要求】撤掉 App 层「危险描述符已隔离」守卫，
                         // QUARANTINE 后不再因 pgrep 仍存活而收口，按各机型策略继续自动重试。
                         // 多等一点让上一轮 2500+ io_uring 环释放的 slab 页真正归还 buddy
