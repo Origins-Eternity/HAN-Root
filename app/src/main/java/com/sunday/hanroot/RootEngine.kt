@@ -3166,7 +3166,7 @@ done
     )
 
     /**
-     * 直接用 PackageManager 解析已安装管理器 APK 路径（Manifest 已声明 QUERY_ALL_PACKAGES），
+     * 直接用 PackageManager 解析已安装管理器 APK 路径（Manifest <queries> 已声明已知管理器包名），
      * 作为 root shell 里 `pm path` 的兜底：部分机型 ueventd 域下 pm 可能被 SELinux 拒绝/为空。
      */
     private fun resolveManagerApkPath(): Pair<String, String>? {
