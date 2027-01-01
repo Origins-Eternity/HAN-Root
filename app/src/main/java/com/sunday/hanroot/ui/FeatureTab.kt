@@ -39,7 +39,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.MobileNetwork
 import top.yukonga.miuix.kmp.icon.symbol.NetworkDiagnostics
 import top.yukonga.miuix.kmp.icon.symbol.Tune
-import top.yukonga.miuix.kmp.icon.symbol.Wifi73Bars
+import top.yukonga.miuix.kmp.icon.symbol.Wlan
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -243,7 +243,7 @@ fun FeatureTab(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     TelemetryRow(
-                        icon = MiuixIcons.Symbol.Wifi73Bars,
+                        icon = MiuixIcons.Symbol.Wlan,
                         label = stringResource(R.string.feature_net_iface),
                         value = state.netIface,
                         // 网络图标随状态自动红/绿切换

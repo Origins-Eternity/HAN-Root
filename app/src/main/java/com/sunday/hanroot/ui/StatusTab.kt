@@ -43,9 +43,9 @@ import top.yukonga.miuix.kmp.icon.symbol.Clock
 import top.yukonga.miuix.kmp.icon.symbol.ErrorBold
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.LightningPowerSaving
-import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
-import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.icon.symbol.Processor
+import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.SecurityCheckFill
@@ -457,14 +457,14 @@ fun StatusTab(
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 TelemetryRow(
-                    icon = MiuixIcons.Symbol.Phone,
+                    icon = MiuixIcons.Symbol.SystemPersonalization,
                     label = stringResource(R.string.label_system),
                     value = state.systemVersion,
                     accent = Color(0xFF0EA5E9),
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 TelemetryRow(
-                    icon = MiuixIcons.Symbol.MemoryFunction,
+                    icon = MiuixIcons.Symbol.Processor,
                     label = stringResource(R.string.label_kernel),
                     value = state.kernel,
                     accent = Color(0xFF8B5CF6),

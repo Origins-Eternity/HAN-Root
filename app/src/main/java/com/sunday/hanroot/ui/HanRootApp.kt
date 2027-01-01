@@ -56,6 +56,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Power
@@ -153,7 +154,7 @@ fun HanRootApp(
                 // 缓存 HyperOS Symbol 矢量图标供 GlassNavigationBar 使用
                 val statusIcon = remember { MiuixIcons.Symbol.Shield.toImageVector(weight = SymbolWeights.Medium) }
                 val logIcon = remember { MiuixIcons.Symbol.Log.toImageVector(weight = SymbolWeights.Medium) }
-                val featureIcon = remember { MiuixIcons.Symbol.Layers.toImageVector(weight = SymbolWeights.Medium) }
+                val featureIcon = remember { MiuixIcons.Symbol.GridView.toImageVector(weight = SymbolWeights.Medium) }
                 val settingsIcon = remember { MiuixIcons.Symbol.Settings.toImageVector(weight = SymbolWeights.Medium) }
 
                 val navItems = listOf(
