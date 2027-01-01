@@ -1,7 +1,5 @@
 package com.sunday.hanroot.ui
 
-import android.graphics.Path as AndroidPath
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +31,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -43,52 +43,35 @@ import top.yukonga.miuix.kmp.icon.symbol.Wifi73Bars
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 模块图标：拼图块（Material Design Extension 路径） */
-@Composable
-private fun ModulePuzzleIcon(tint: Color) {
-    val path = rememberPuzzlePath()
-    Canvas(modifier = Modifier.size(20.dp)) {
-        val s = size.width / 24f
-        scale(s, s) {
-            drawPath(path, color = tint)
-        }
-    }
+/** 模块图标：拼图块（Material Design Extension 标准矢量路径） */
+private val ModulePuzzleVector by lazy {
+    ImageVector.Builder(
+        name = "ModulePuzzle",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser.parsePathString(
+            "M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1" +
+                "S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5" +
+                "c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20" +
+                "c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7" +
+                " 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5" +
+                "c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z",
+        ),
+        fill = SolidColor(Color.Black),
+    ).build()
 }
 
 @Composable
-private fun rememberPuzzlePath() = androidx.compose.runtime.remember {
-    AndroidPath().apply {
-        moveTo(20.5f, 11f)
-        lineTo(19f, 11f)
-        lineTo(19f, 7f)
-        cubicTo(19f, 5.9f, 18.1f, 5f, 17f, 5f)
-        lineTo(13f, 5f)
-        lineTo(13f, 3.5f)
-        cubicTo(13f, 2.12f, 11.88f, 1f, 10.5f, 1f)
-        cubicTo(9.12f, 1f, 8f, 2.12f, 8f, 3.5f)
-        lineTo(8f, 5f)
-        lineTo(4f, 5f)
-        cubicTo(2.9f, 5f, 2f, 5.9f, 2f, 7f)
-        lineTo(2f, 10.8f)
-        lineTo(3.5f, 10.8f)
-        cubicTo(4.99f, 10.8f, 6.2f, 12.01f, 6.2f, 13.5f)
-        cubicTo(6.2f, 14.99f, 4.99f, 16.2f, 3.5f, 16.2f)
-        lineTo(2f, 16.2f)
-        lineTo(2f, 20f)
-        cubicTo(2f, 21.1f, 2.9f, 22f, 4f, 22f)
-        lineTo(7.8f, 22f)
-        lineTo(7.8f, 20.5f)
-        cubicTo(7.8f, 19.01f, 9.01f, 17.8f, 10.5f, 17.8f)
-        cubicTo(11.99f, 17.8f, 13.2f, 19.01f, 13.2f, 20.5f)
-        lineTo(13.2f, 22f)
-        lineTo(17f, 22f)
-        cubicTo(18.1f, 22f, 19f, 21.1f, 19f, 20f)
-        lineTo(19f, 16f)
-        lineTo(20.5f, 16f)
-        cubicTo(21.88f, 16f, 23f, 14.88f, 23f, 13.5f)
-        cubicTo(23f, 12.12f, 21.88f, 11f, 20.5f, 11f)
-        close()
-    }.asComposePath()
+private fun ModulePuzzleIcon(tint: Color) {
+    Icon(
+        imageVector = ModulePuzzleVector,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(20.dp),
+    )
 }
 
 /**
