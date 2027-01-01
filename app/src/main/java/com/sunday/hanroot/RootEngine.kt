@@ -2880,10 +2880,14 @@ done
                     agi240StageARebootFallback() else null
                 val env0 = agi240ScanEnv(0)
                 val (env, label) = if (fb != null) {
-                    val (last, next) = fb
-                    logSink?.invoke("AGI240_STAGEA_REBOOT_FALLBACK: 上次 behind=$last 时 Stage A 命中后异常中断，本轮换 behind=$next")
-                    env0.replace("KP_BEHIND_SIZE=512", "KP_BEHIND_SIZE=$next") to
-                        "启动 pwn_stage（X60 GT 10.0.0.200 异常中断兜底：behind $last→$next）…"
+                    val (last, next, cycle) = fb
+                    logSink?.invoke(
+                        "AGI240_STAGEA_REBOOT_FALLBACK: cycle=$cycle 上次 behind=$last 时 " +
+                            "Stage A 命中后异常中断，本轮 behind=$next + 相位轮换 ${agi240CycleKnobs(cycle).trim()}"
+                    )
+                    (env0.replace("KP_BEHIND_SIZE=512", "KP_BEHIND_SIZE=$next") +
+                        agi240CycleKnobs(cycle)) to
+                        "启动 pwn_stage（Stage A 后崩溃兜底：第 $cycle 轮 behind $last→$next + 相位轮换）…"
                 } else {
                     env0 to "启动 pwn_stage（X60 GT 全量扫描 + Stage B 表头重扫/独立 4 分钟预算）…"
                 }
@@ -2900,32 +2904,66 @@ done
     }
 
     /**
-     * X60 GT 10.0.0.200 (g240cf8782771) 保守兜底：
+     * AGI-AN00 / X60 GT 10.0.0.200 (g240cf8782771) Stage A 命中后崩溃兜底：
      * 仅当上一次 pwn_prev.log 出现 "STEP_ROOT ... stage=1"（Stage A 已真命中）且无
      * PWN_SUCCESS / PWN_FAILED / STEP_ALL_FAILED / QUARANTINE / STAGEA_INVALID 终态
-     * （即 Stage A 命中后在构造/读回阶段触发内核 panic 硬重启），才返回
-     * (lastBehind, nextBehind)，供首轮仅替换 KP_BEHIND_SIZE 一档；
-     * 12-26 成功版本的默认 512/2560/40 首轮相位与二进制均不改动。
+     * （即 Stage A 命中后在 L 消耗→占位 ring→MSG_PEEK 读回窗口触发内核 panic 硬重启），
+     * 才返回 (lastBehind, nextBehind, cycle)。
+     * 【2027-01-01 AGI-AN00 Android16】behind 轮换全部轮过仍崩（每组 behind 都能命中 Stage A、
+     * 崩点相同），改为按连续崩溃轮次（持久化 /data/local/tmp/han_agi240_sr_cnt，跨硬重启保留）
+     * 轮换 STAGEA_KNOBS 相位参数（prefill/attach 数量/SQPOLL，见 agi240CycleKnobs）；
+     * 上一次运行以任一终态收尾（含成功）则清零计数。cycle 上限 8，超过抛错熔断，
+     * 不再自动重启第 9 轮（避免无限重启循环）。
      */
-    fun agi240StageARebootFallback(): Pair<Int, Int>? {
+    fun agi240StageARebootFallback(): Triple<Int, Int, Int>? {
         val txt = runCatching {
             execSafe(
-                "grep -aE 'STAGEA_BEHIND|STEP_ROOT|PWN_SUCCESS|PWN_FAILED|" +
+                "grep -aE 'STAGEA_BEHIND|STAGEA_KNOBS|STEP_ROOT|PWN_SUCCESS|PWN_FAILED|" +
                     "STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
             ).trim()
         }.getOrDefault("")
-        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1")) return null
-        if (txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
+        val terminal = txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
             txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
             txt.contains("STAGEA_INVALID")
-        ) return null
+        val cntPath = "$DEV/han_agi240_sr_cnt"
+        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1") || terminal) {
+            // 上次运行正常收尾（或没有 Stage A 命中记录）→ 清零连续崩溃计数
+            if (terminal) runCatching { execSafe("rm -f $cntPath 2>/dev/null") }
+            return null
+        }
         val last = txt.lineSequence().mapNotNull {
             Regex("STAGEA_BEHIND size=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()
         }.lastOrNull() ?: return null
         val seq = intArrayOf(512, 1024, 256, 1536, 64, 2048)
         val idx = seq.indexOf(last)
         val next = if (idx >= 0) seq[(idx + 1) % seq.size] else 1024
-        return last to next
+        // 连续崩溃轮次 +1（上一轮 Stage A 命中后异常中断才会走到这里）
+        val cycle = runCatching {
+            execSafe(
+                "C=\$(cat $cntPath 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
+                    "C=\$((C+1)); echo \"\$C\" > $cntPath 2>/dev/null; echo \"\$C\""
+            ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
+        }.getOrNull() ?: 1
+        if (cycle > 8) {
+            throw IllegalStateException(
+                "AGI240_REBOOT_CYCLES_EXHAUSTED:连续 $cycle 次 Stage A 命中后内核崩溃（behind 与相位参数已全部轮换），" +
+                    "已熔断停止自动重试以避免无限重启。请完整重启后反馈 pwn_auto.log / han_zn_activate 日志，" +
+                    "或删除 /data/local/tmp/han_agi240_sr_cnt 后重试"
+            )
+        }
+        return Triple(last, next, cycle)
+    }
+
+    /** AGI-AN00 Android16 相位轮换表：cycle 1 保持默认（仅 behind 轮换），2~5 逐轮换
+     *  prefill/attach/SQPOLL（payload 运行时旋钮 STAGEA_KNOBS），6 起循环并叠加 behind 轮换。 */
+    fun agi240CycleKnobs(cycle: Int): String = when {
+        cycle <= 1 -> ""
+        cycle == 2 -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=24 KP_ATTACH_SQPOLL=1"
+        cycle == 3 -> " KP_PREFILL_PLAIN=1536 KP_POST_ATTACH=12 KP_ATTACH_SQPOLL=0"
+        cycle == 4 -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=16 KP_ATTACH_SQPOLL=0"
+        cycle == 5 -> " KP_PREFILL_PLAIN=3072 KP_POST_ATTACH=32 KP_ATTACH_SQPOLL=1"
+        cycle == 6 -> " KP_PREFILL_PLAIN=1024 KP_POST_ATTACH=24 KP_ATTACH_SQPOLL=0"
+        else -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=12 KP_ATTACH_SQPOLL=1"
     }
 
     /**
