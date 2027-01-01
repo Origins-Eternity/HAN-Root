@@ -31,7 +31,7 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 | Honor 90 (REA-AN00) | `5.10.236-android12-9-g3f22bda13048` | Verified |
 | Honor 90 GT (MAG-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor 90 Pro (REP-AN00) | `5.10.236-android12-9-g3c84ac3cc469` | Verified |
-| Honor 100 (MAA-AN00) | `5.15.180-android13-8-g8a5665422aad` / `5.15.194-android13-8-gd1cdcc28f0f7` | Verified (10.0.0.175 / 11.0.0.125) |
+| Honor 100 (MAA-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-g8a5665422aad` | Verified (11.0.0.125 / 10.0.0.175) |
 | Honor 100 Pro (MAA-AN10) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor 200 (ELI-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-ge5d92b9375d9` | Verified (11.0.0.125 / 10.0.0.175) |
 | Honor 300 (AMM-AN00) | `5.15.194-android13-8-gef70c8ac1ab0` | Verified |
