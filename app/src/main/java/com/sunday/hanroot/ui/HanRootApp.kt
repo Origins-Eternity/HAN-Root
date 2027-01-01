@@ -2,6 +2,12 @@ package com.sunday.hanroot.ui
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -27,15 +33,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.toRect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.core.view.WindowCompat
@@ -116,6 +127,8 @@ fun HanRootApp(
     var filterMenuOpen by remember { mutableStateOf(false) }
     var powerMenuOpen by remember { mutableStateOf(false) }
     var compatMenuOpen by remember { mutableStateOf(false) }
+    var powerAnchor by remember { mutableStateOf(Rect.Zero) }
+    var filterAnchor by remember { mutableStateOf(Rect.Zero) }
 
     DisposableEffect(controller, snackbarHostState) {
         controller.onShowMessage = { msg ->
@@ -195,7 +208,9 @@ fun HanRootApp(
                             actions = when (state.currentTab) {
                                 0 -> {
                                     {
-                                        Box {
+                                        Box(modifier = Modifier.onGloballyPositioned {
+                                            powerAnchor = it.boundsInWindow().toRect()
+                                        }) {
                                             HanTopBarActionButton(
                                                 symbol = MiuixIcons.Symbol.Power,
                                                 backdrop = contentBackdrop,
@@ -203,6 +218,7 @@ fun HanRootApp(
                                             )
                                             FloatingOptionMenu(
                                                 expanded = powerMenuOpen,
+                                                anchor = powerAnchor,
                                                 onDismiss = { powerMenuOpen = false },
                                                 options = listOf(
                                                     Triple("soft", stringResource(R.string.soft_restart), semantics.neutral),
@@ -224,7 +240,9 @@ fun HanRootApp(
                                     {
                                         if (state.logSubTab == 1) {
                                             // 历史档案：右上角筛选按钮（全部日志 / 成功 / 失败）
-                                            Box {
+                                            Box(modifier = Modifier.onGloballyPositioned {
+                                                filterAnchor = it.boundsInWindow().toRect()
+                                            }) {
                                                 HanTopBarActionButton(
                                                     symbol = MiuixIcons.Symbol.Filter,
                                                     backdrop = contentBackdrop,
@@ -232,54 +250,18 @@ fun HanRootApp(
                                                     iconSize = 21.dp,
                                                     onClick = { filterMenuOpen = true },
                                                 )
-                                                if (filterMenuOpen) {
-                                                    Popup(
-                                                        alignment = Alignment.TopEnd,
-                                                        offset = IntOffset(0, 52),
-                                                        onDismissRequest = { filterMenuOpen = false },
-                                                    ) {
-                                                        val opts = listOf(
-                                                            "all" to R.string.history_filter_all,
-                                                            "success" to R.string.history_filter_success,
-                                                            "failed" to R.string.history_filter_failed,
-                                                        )
-                                                        Card(
-                                                            modifier = Modifier.fillMaxWidth(0.45f),
-                                                            cornerRadius = 16.dp,
-                                                        ) {
-                                                            opts.forEachIndexed { idx, (key, labelRes) ->
-                                                                Row(
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .clickable {
-                                                                            controller.setHistoryFilter(key)
-                                                                            filterMenuOpen = false
-                                                                        }
-                                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    Text(
-                                                                        text = stringResource(labelRes),
-                                                                        fontSize = 14.sp,
-                                                                        fontWeight = if (state.historyFilter == key) {
-                                                                            androidx.compose.ui.text.font.FontWeight.SemiBold
-                                                                        } else {
-                                                                            androidx.compose.ui.text.font.FontWeight.Normal
-                                                                        },
-                                                                        color = if (state.historyFilter == key) {
-                                                                            MiuixTheme.colorScheme.primary
-                                                                        } else {
-                                                                            MiuixTheme.colorScheme.onSurface
-                                                                        },
-                                                                    )
-                                                                }
-                                                                if (idx != opts.lastIndex) {
-                                                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                                FloatingOptionMenu(
+                                                    expanded = filterMenuOpen,
+                                                    anchor = filterAnchor,
+                                                    onDismiss = { filterMenuOpen = false },
+                                                    options = listOf(
+                                                        Triple("all", stringResource(R.string.history_filter_all), MiuixTheme.colorScheme.onSurface),
+                                                        Triple("success", stringResource(R.string.history_filter_success), MiuixTheme.colorScheme.onSurface),
+                                                        Triple("failed", stringResource(R.string.history_filter_failed), MiuixTheme.colorScheme.onSurface),
+                                                    ),
+                                                    selectedKey = state.historyFilter,
+                                                    onSelect = { controller.setHistoryFilter(it) },
+                                                )
                                             }
                                         } else {
                                             HanTopBarActionButton(
@@ -442,6 +424,7 @@ fun HanRootApp(
                     val compat510 = stringResource(R.string.compat_ok_510)
                     FloatingOptionMenu(
                         expanded = compatMenuOpen,
+                        anchor = powerAnchor,
                         onDismiss = { compatMenuOpen = false },
                         options = listOf(
                             Triple("515194", compat194, semantics.neutral),
@@ -480,47 +463,69 @@ fun HanRootApp(
     }
 }
 
-/** 无图标的悬浮选项菜单（与设置页/历史筛选一致的轻量 Popup 风格） */
+/** 无图标的悬浮选项菜单：与 Miuix 下拉一致的缩放淡入动画 + 锚定触发控件下方 */
 @Composable
 private fun FloatingOptionMenu(
     expanded: Boolean,
+    anchor: Rect,
     onDismiss: () -> Unit,
     options: List<Triple<String, String, Color>>,
     selectedKey: String? = null,
     onlySelectedClickable: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
-    if (!expanded) return
     val scheme = MiuixTheme.colorScheme
+    val density = LocalDensity.current
+    val menuWidth = 190.dp
+    val offsetX = if (anchor == Rect.Zero) 0 else (anchor.right - with(density) { menuWidth.toPx() }).toInt().coerceAtLeast(8)
+    val offsetY = if (anchor == Rect.Zero) 52 else anchor.bottom.toInt() + 6
     Popup(
-        alignment = Alignment.TopEnd,
-        offset = IntOffset(0, 52),
+        visible = expanded,
+        alignment = Alignment.TopStart,
+        offset = IntOffset(offsetX, offsetY),
         onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(0.5f),
-            cornerRadius = 16.dp,
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(animationSpec = tween(150)) +
+                scaleIn(
+                    initialScale = 0.9f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
+                    animationSpec = tween(180),
+                ),
+            exit = fadeOut(animationSpec = tween(120)) +
+                scaleOut(
+                    targetScale = 0.95f,
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
+                    animationSpec = tween(120),
+                ),
         ) {
-            options.forEachIndexed { idx, (key, label, color) ->
-                val selected = key == selectedKey
-                val enabled = !onlySelectedClickable || selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (enabled) Modifier.clickable { onSelect(key); onDismiss() } else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                        else androidx.compose.ui.text.font.FontWeight.Normal,
-                        color = if (selected) scheme.primary else color,
-                    )
-                }
-                if (idx != options.lastIndex) {
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
+            Card(
+                modifier = Modifier.width(menuWidth),
+                cornerRadius = 16.dp,
+            ) {
+                options.forEachIndexed { idx, (key, label, color) ->
+                    val selected = key == selectedKey
+                    val enabled = !onlySelectedClickable || selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (enabled) Modifier.clickable { onSelect(key); onDismiss() } else Modifier)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
+                            else androidx.compose.ui.text.font.FontWeight.Normal,
+                            color = if (selected) scheme.primary else color,
+                        )
+                    }
+                    if (idx != options.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                    }
                 }
             }
         }
