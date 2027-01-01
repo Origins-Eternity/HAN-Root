@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +48,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private fun ModulePuzzleIcon(tint: Color) {
     val path = rememberPuzzlePath()
     Canvas(modifier = Modifier.size(20.dp)) {
-        drawPath(path, color = tint)
+        val s = size.width / 24f
+        scale(s, s) {
+            drawPath(path, color = tint)
+        }
     }
 }
 
