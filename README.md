@@ -141,5 +141,5 @@ Apache License 2.0，见 [LICENSE](LICENSE)。
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — 决定性：提供 ko、BTF 对齐与踩坑文档
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko 源码基线
 - [KernelSU](https://github.com/tiann/KernelSU)（GPL-3.0）— root 方案源头
-- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Ultra/SukiSU-Ultra) — 最终管理器（uapi6）
+- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — 最终管理器（uapi6）
 - [HOneClick](https://github.com/search?q=HOneClick) — 符号重定位算法参考
