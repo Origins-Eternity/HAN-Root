@@ -8,6 +8,8 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -128,10 +133,14 @@ private fun AboutScreen(
             "UAR / CVE-2026-143204" to "https://github.com/search?q=CVE-2026-143204",
             "GhostLock" to "https://github.com/search?q=GhostLock+Android+root",
             "Sakuramoe233/magic5-one-click-root" to "https://github.com/Sakuramoe233/magic5-one-click-root",
-            "BakaSU / ReSukiSU" to "https://github.com/Baka-SU/BakaSU",
-            "KernelSU" to "https://github.com/tiann/KernelSU",
-            "SukiSU Nova" to "https://github.com/SukiSU-Ultra/SukiSU-Ultra",
             "HOneClick" to "https://github.com/search?q=HOneClick",
+        )
+    }
+    val uiLinks = remember {
+        listOf(
+            "Miuix" to "https://github.com/YuKongA/Miuix",
+            "AndroidLiquidGlass" to "https://github.com/Kyant0/AndroidLiquidGlass",
+            "Jetpack Compose" to "https://developer.android.com/jetpack/compose",
         )
     }
 
@@ -212,11 +221,13 @@ private fun AboutScreen(
                                             .squircleBackground(scheme.primary.copy(alpha = 0.14f), 18.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        SymbolGlyph(
-                                            symbol = MiuixIcons.Symbol.SecurityBolt,
-                                            tint = scheme.primary,
-                                            size = 30.dp,
-                                            weight = SymbolWeights.Demibold,
+                                        Image(
+                                            painter = painterResource(R.mipmap.ic_launcher),
+                                            contentDescription = stringResource(R.string.app_name),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(12.dp)),
                                         )
                                     }
                                     Spacer(Modifier.width(16.dp))
@@ -277,7 +288,7 @@ private fun AboutScreen(
                                     text = stringResource(R.string.free_notice_content),
                                     fontSize = 14.sp,
                                     lineHeight = 21.sp,
-                                    color = semantics.warn,
+                                    color = scheme.onSurface,
                                     modifier = Modifier.padding(18.dp),
                                 )
                             }
@@ -299,7 +310,7 @@ private fun AboutScreen(
                                     text = stringResource(R.string.license_content),
                                     fontSize = 14.sp,
                                     lineHeight = 21.sp,
-                                    color = scheme.onSurfaceVariantSummary,
+                                    color = scheme.onSurface,
                                     modifier = Modifier.padding(18.dp),
                                 )
                             }
@@ -339,6 +350,46 @@ private fun AboutScreen(
                                         onClick = { onOpenUrl(url) },
                                     )
                                     if (idx != creditLinks.lastIndex) {
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        // 用到的开源 UI
+                        item {
+                            SmallTitle(
+                                text = stringResource(R.string.about_section_ui),
+                                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
+                            )
+                        }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 22.dp,
+                            ) {
+                                uiLinks.forEachIndexed { idx, (name, url) ->
+                                    ArrowPreference(
+                                        title = name,
+                                        summary = url,
+                                        startAction = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(end = 12.dp)
+                                                    .size(32.dp)
+                                                    .squircleBackground(scheme.primary.copy(alpha = 0.12f), 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                SymbolGlyph(
+                                                    symbol = MiuixIcons.Symbol.Link,
+                                                    tint = scheme.primary,
+                                                    size = 16.dp,
+                                                )
+                                            }
+                                        },
+                                        onClick = { onOpenUrl(url) },
+                                    )
+                                    if (idx != uiLinks.lastIndex) {
                                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                     }
                                 }

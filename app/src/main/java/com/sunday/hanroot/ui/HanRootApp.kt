@@ -162,7 +162,7 @@ fun HanRootApp(
                     else -> stringResource(R.string.settings_title)
                 }
                 val topBarSubtitle = when (state.currentTab) {
-                    0 -> "${state.model} · ${state.kernelShort}"
+                    0 -> state.appVersionLabel
                     1 -> if (state.logSubTab == 0) stringResource(R.string.log_live_tab) else stringResource(R.string.log_history_tab)
                     2 -> stringResource(R.string.feature_lsp_card)
                     else -> state.appVersionLabel

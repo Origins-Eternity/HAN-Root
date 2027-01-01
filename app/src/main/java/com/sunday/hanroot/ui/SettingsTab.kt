@@ -144,11 +144,43 @@ fun SettingsTab(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 1. 外观与液态玻璃
+        // 1. Root（最上面）
+        item(key = "sec_engine") {
+            SmallTitle(
+                text = stringResource(R.string.settings_engine),
+                insideMargin = PaddingValues(start = 8.dp, top = 2.dp, bottom = 0.dp),
+            )
+        }
+        item(key = "card_engine") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+            ) {
+                GlassDropdownPreference(
+                    onSelectedIndexChange = { idx -> onSelectManager(managerPkgs[idx]) },
+                    items = managerLabels,
+                    selectedIndex = managerSelected,
+                    title = stringResource(R.string.settings_manual_manager),
+                    backdrop = backdrop,
+                    enabled = !state.busy,
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                GlassDropdownPreference(
+                    onSelectedIndexChange = { idx -> onSelectSelinux(selinuxValues[idx]) },
+                    items = selinuxLabels,
+                    selectedIndex = selinuxSelected,
+                    title = stringResource(R.string.row_selinux),
+                    backdrop = backdrop,
+                    enabled = !state.busy,
+                )
+            }
+        }
+
+        // 2. 外观（中间）
         item(key = "sec_appearance") {
             SmallTitle(
                 text = stringResource(R.string.settings_appearance),
-                insideMargin = PaddingValues(start = 8.dp, top = 2.dp, bottom = 0.dp),
+                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
             )
         }
         item(key = "card_appearance") {
@@ -168,7 +200,6 @@ fun SettingsTab(
                     selectedIndex = baseThemeIdx,
                     title = stringResource(R.string.settings_color_mode),
                     backdrop = backdrop,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.LightDarkMode, scheme.primary) },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SwitchPreference(
@@ -176,7 +207,15 @@ fun SettingsTab(
                     onCheckedChange = { onUiConfigChange(uiConfig.copy(pureBlackDark = it)) },
                     title = stringResource(R.string.settings_pure_black),
                     summary = stringResource(R.string.settings_pure_black_summary),
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.PowerSavingBattery, Color(0xFF6366F1)) },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                GlassDropdownPreference(
+                    onSelectedIndexChange = { idx -> onSelectLanguage(langTags[idx]) },
+                    items = langLabels,
+                    selectedIndex = langSelected,
+                    title = stringResource(R.string.settings_language),
+                    backdrop = backdrop,
+                    enabled = !state.busy,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SwitchPreference(
@@ -184,7 +223,6 @@ fun SettingsTab(
                     onCheckedChange = { onUiConfigChange(uiConfig.copy(enableProgressiveBlur = it)) },
                     title = stringResource(R.string.settings_progressive_blur),
                     summary = stringResource(R.string.settings_progressive_blur_summary),
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.ColorFilter, Color(0xFF06B6D4)) },
                 )
                 // 开启液态玻璃模糊后联动展开底栏风格选项（默认 / iOS）
                 AnimatedVisibility(
@@ -202,7 +240,6 @@ fun SettingsTab(
                             selectedIndex = if (uiConfig.iosBottomBar) 1 else 0,
                             title = stringResource(R.string.settings_bottom_bar_style),
                             backdrop = backdrop,
-                            startAction = { PrefIconBadge(MiuixIcons.Symbol.Layers, Color(0xFF0EA5E9)) },
                         )
                     }
                 }
@@ -218,7 +255,6 @@ fun SettingsTab(
                     },
                     title = stringResource(R.string.settings_dynamic_color),
                     summary = stringResource(R.string.settings_dynamic_color_summary),
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.ColorPicker, Color(0xFFEC4899)) },
                 )
 
                 // 启用莫奈后展开：跟随壁纸 + 6 个精选预设 + 自定义色盘入口
@@ -241,50 +277,6 @@ fun SettingsTab(
             }
         }
 
-        // 2. Root 引擎与系统
-        item(key = "sec_engine") {
-            SmallTitle(
-                text = stringResource(R.string.settings_engine),
-                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
-            )
-        }
-        item(key = "card_engine") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-            ) {
-                GlassDropdownPreference(
-                    onSelectedIndexChange = { idx -> onSelectManager(managerPkgs[idx]) },
-                    items = managerLabels,
-                    selectedIndex = managerSelected,
-                    title = stringResource(R.string.settings_manual_manager),
-                    backdrop = backdrop,
-                    enabled = !state.busy,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.Shield, Color(0xFF10B981)) },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                GlassDropdownPreference(
-                    onSelectedIndexChange = { idx -> onSelectSelinux(selinuxValues[idx]) },
-                    items = selinuxLabels,
-                    selectedIndex = selinuxSelected,
-                    title = stringResource(R.string.row_selinux),
-                    backdrop = backdrop,
-                    enabled = !state.busy,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.Lock, Color(0xFFF59E0B)) },
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                GlassDropdownPreference(
-                    onSelectedIndexChange = { idx -> onSelectLanguage(langTags[idx]) },
-                    items = langLabels,
-                    selectedIndex = langSelected,
-                    title = stringResource(R.string.settings_language),
-                    backdrop = backdrop,
-                    enabled = !state.busy,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.Translate, Color(0xFF3B82F6)) },
-                )
-            }
-        }
-
         // 3. 更新与关于
         item(key = "sec_about") {
             SmallTitle(
@@ -302,27 +294,23 @@ fun SettingsTab(
                     onCheckedChange = onToggleAutoUpdate,
                     title = stringResource(R.string.row_auto_update),
                     summary = state.appVersionLabel,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.AppUpdate, Color(0xFF0EA5E9)) },
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = stringResource(R.string.row_check_update),
                     summary = state.appVersionLabel,
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.AppUpdate, scheme.primary) },
                     onClick = onCheckUpdate,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = stringResource(R.string.about_title),
                     summary = stringResource(R.string.row_thanks_summary),
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.Info, Color(0xFF6366F1)) },
                     onClick = onOpenAbout,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(
                     title = stringResource(R.string.row_github),
                     summary = stringResource(R.string.row_github_summary),
-                    startAction = { PrefIconBadge(MiuixIcons.Symbol.Link, Color(0xFF64748B)) },
                     onClick = onOpenGithub,
                 )
             }
