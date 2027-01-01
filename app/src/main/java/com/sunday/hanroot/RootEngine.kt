@@ -2931,7 +2931,7 @@ done
      * 便于定位是 ksud 路径还是内核态残留问题。非 Live 不抛异常（提权已成功，避免误锁
      * flow_failed），但日志会明确标出 KO_NOT_LIVE 与诊断内容。
      */
-    fun loadKo(managerUid: Int = 0): Result<String> = runCatching {
+    fun loadKo(managerUid: Int = 0, managerPkg: String = "me.weishu.kernelsu"): Result<String> = runCatching {
         lastKsuActive = false
         val cmd = """
             echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null
@@ -2983,10 +2983,36 @@ done
                 # ksud late-load 负责安装 ksud 用户态、加载 sepolicy/features，
                 # 并 force-stop + am start 重启管理器让其拿到新的 [ksu_driver] fd；
                 # 只有它跑完，管理器首页的 ksuVersion / KSU_GET_INFO_FLAG_MANAGER 才会置位。
-                timeout 16 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
+                timeout 12 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
                 KSUD_LATELOAD_RC=${'$'}?
-                timeout 8 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
-                KSUD_POSTFS_RC=${'$'}?
+                # late-load 内部 utils::daemonize(false) 父进程立刻退出，真正的安装 /
+                # sepolicy / 管理器重启在后台 daemon 继续；轮询管理器进程拿到
+                # anon_inode:[ksu_driver] fd 才代表它已收敛（最多 10s）。
+                found=0
+                i=0
+                while [ "${'$'}i" -lt 40 ]; do
+                    for p in /proc/[0-9]*; do
+                        IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+                        [ "${'$'}a0" = "$managerPkg" ] || continue
+                        for f in "${'$'}p"/fd/*; do
+                            t=${'$'}(readlink "${'$'}f" 2>/dev/null) || continue
+                            case "${'$'}t" in *'[ksu_driver]'*) found=1; break;; esac
+                        done
+                        [ "${'$'}found" = 1 ] && break
+                    done
+                    [ "${'$'}found" = 1 ] && break
+                    sleep 0.25
+                    i=${'$'}((i+1))
+                done
+                echo "KSU_MANAGER_FD_FOUND=${'$'}found WAIT_MS=${'$'}((i*250))"
+                # 等 late-load daemon 重装 /data/adb/ksud 完再跑 post-fs-data；
+                # ETXTBSY(126) 时最多重试 2 次。
+                for attempt in 1 2 3; do
+                    timeout 6 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
+                    KSUD_POSTFS_RC=${'$'}?
+                    [ "${'$'}KSUD_POSTFS_RC" != 126 ] && break
+                    sleep 1
+                done
                 echo "KSUD_LATELOAD_RC=${'$'}KSUD_LATELOAD_RC KSUD_POSTFS_RC=${'$'}KSUD_POSTFS_RC"
                 echo "=== han_ksu_lateload.out ==="
                 cat $DEV/han_ksu_lateload.out
@@ -2994,7 +3020,7 @@ done
                 cat $DEV/han_ksu_postfs.out
             fi
         """.trimIndent()
-        val r = rootExecLong(cmd, 35_000)
+        val r = rootExecLong(cmd, 45_000)
         // 【2026-12-26 根因】su_compat 只放行 .allowlist 中 allow_su=1 的 UID：
         // com.sunday.hanroot (uid 10332) 已授权，而 Shizuku 的 uid 2000 (com.android.shell)
         // allow_su=0，因此 execSafe("su -c id") 永远报 inaccessible，不能用来判断 su 就绪。
@@ -3042,11 +3068,17 @@ done
         // ksu_check 以 managerUid 执行 KSU_IOCTL_GET_INFO，只有 version>0 且
         // KSU_GET_INFO_FLAG_MANAGER 置位才算越狱成功，避免 ko Live + su 通但管理器显示
         // 「未安装 / 点击安装」被当成成功。
-        val ksuCheckOut = if (suOk && managerUid > 0) {
-            rootExec("$DEV/ksu_check $managerUid 2>&1", 10_000)
+        var ksuCheckOut = if (suOk && managerUid > 0) {
+            rootExec("$DEV/ksu_check $managerUid $managerPkg 2>&1", 10_000)
                 .let { (it.stdout + " " + it.stderr).trim() }
         } else {
             "KSU_ACTIVE=0 REASON=SU_NOT_READY_OR_NO_MANAGER_UID"
+        }
+        // 管理器重启瞬间可能短暂丢 [ksu_driver] fd，1.5s 后复核一次
+        if (!ksuCheckOut.contains("KSU_ACTIVE=1") && ksuCheckOut.contains("NO_DRIVER_FD")) {
+            Thread.sleep(1500)
+            ksuCheckOut = rootExec("$DEV/ksu_check $managerUid $managerPkg 2>&1", 10_000)
+                .let { (it.stdout + " " + it.stderr).trim() }
         }
         lastKsuActive = ksuCheckOut.contains("KSU_ACTIVE=1")
         if (!mod.contains("kernelsu") && !suOk) {

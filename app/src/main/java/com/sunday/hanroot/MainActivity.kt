@@ -2465,7 +2465,10 @@ class MainActivity : AppCompatActivity() {
                 step = 6
                 setPhase(5)
                 appendLog("[6/7] 加载 KernelSU 模块（同步等待 ksud 初始化与管理器激活）")
-                val loaded = RootEngine.loadKo(managerUid).getOrThrow().trim()
+                val loaded = RootEngine.loadKo(
+                    managerUid,
+                    managerPi?.packageName ?: "me.weishu.kernelsu"
+                ).getOrThrow().trim()
                 loaded.lineSequence().filter { it.isNotBlank() }.forEach { appendLog("[6/7] $it") }
 
                 step = 7
