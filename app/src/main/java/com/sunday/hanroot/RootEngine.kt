@@ -2950,178 +2950,52 @@ done
                     agi240StageARebootFallback() else null
                 val env0 = agi240ScanEnv(0)
                 val (env, label) = if (fb != null) {
-                    val (last, next, cycle) = fb
-                    logSink?.invoke(
-                        "AGI240_STAGEA_REBOOT_FALLBACK: cycle=$cycle 上次 behind=$last 时 " +
-                            "Stage A 命中后异常中断，本轮 behind=$next + 相位轮换 ${agi240CycleKnobs(cycle).trim()}"
-                    )
-                    (env0.replace("KP_BEHIND_SIZE=512", "KP_BEHIND_SIZE=$next") +
-                        agi240CycleKnobs(cycle)) to
-                        "启动 pwn_stage（Stage A 后崩溃兜底：第 $cycle 轮 behind $last→$next + 相位轮换）…"
+                    val (last, next) = fb
+                    logSink?.invoke("AGI240_STAGEA_REBOOT_FALLBACK: 上次 behind=$last 时 Stage A 命中后异常中断，本轮换 behind=$next")
+                    env0.replace("KP_BEHIND_SIZE=512", "KP_BEHIND_SIZE=$next") to
+                        "启动 pwn_stage（X60 GT 10.0.0.200 异常中断兜底：behind $last→$next）…"
                 } else {
                     env0 to "启动 pwn_stage（X60 GT 全量扫描 + Stage B 表头重扫/独立 4 分钟预算）…"
                 }
                 runStage(env, label, exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L)
             }
-            else -> {
-                // 【2027-01-01 MAG/ELI】上次运行异常中断（命中后崩溃）或纯超时时，
-                // 轮换 REBIRTH_DELAYS 相位重试；上次终态正常则保持默认全量扫描。
-                val fb = if (deviceInfo().kernel.startsWith("5.15")) mag515PrevAbnormalFallback() else null
-                if (fb != null) {
-                    val (cycle, isCrash) = fb
-                    val cpus = if (isCrash) mag515CycleCpus(cycle) else ""
-                    val label = if (isCrash)
-                        "Stage 命中后崩溃兜底：第 $cycle 轮 delay 相位轮换${cpus.ifEmpty { "" }}"
-                    else
-                        "纯超时重试：第 $cycle 轮 delay 相位轮换"
-                    logSink?.invoke(
-                        "MAG515_FALLBACK: $label ${phase515Env(cycle % 3).trim()}$cpus"
-                    )
-                    runStage(
-                        phase515Env(cycle % 3) + cpus,
-                        "启动 pwn_stage（$label）…",
-                        exploitTimeoutMs, 30_000L, fatalOnMiss = true
-                    )
-                } else {
-                    runStage(
-                        "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                        "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
-                        // 【2026-12-26 ELI-AN00 22:50】开机负载 30.59 时单条 attempt 偶发卡 21s，
-                        // 旧 20s 停滞阈值在跑满全量扫描前就误杀；放宽到 30s，仍受总超时兜底。
-                        exploitTimeoutMs, 30_000L, fatalOnMiss = true
-                    )
-                }
-            }
+            else -> runStage(
+                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
+                "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
+                // 【2026-12-26 ELI-AN00 22:50】开机负载 30.59 时单条 attempt 偶发卡 21s，
+                // 旧 20s 停滞阈值在跑满全量扫描前就误杀；放宽到 30s，仍受总超时兜底。
+                exploitTimeoutMs, 30_000L, fatalOnMiss = true
+            )
         }
     }
 
     /**
-     * AGI-AN00 / X60 GT 10.0.0.200 (g240cf8782771) Stage A 命中后崩溃兜底：
+     * X60 GT 10.0.0.200 (g240cf8782771) 保守兜底：
      * 仅当上一次 pwn_prev.log 出现 "STEP_ROOT ... stage=1"（Stage A 已真命中）且无
      * PWN_SUCCESS / PWN_FAILED / STEP_ALL_FAILED / QUARANTINE / STAGEA_INVALID 终态
-     * （即 Stage A 命中后在 L 消耗→占位 ring→MSG_PEEK 读回窗口触发内核 panic 硬重启），
-     * 才返回 (lastBehind, nextBehind, cycle)。
-     * 【2027-01-01 AGI-AN00 Android16】behind 轮换全部轮过仍崩（每组 behind 都能命中 Stage A、
-     * 崩点相同），改为按连续崩溃轮次（持久化 /data/local/tmp/han_agi240_sr_cnt，跨硬重启保留）
-     * 轮换 STAGEA_KNOBS 相位参数（prefill/attach 数量/SQPOLL，见 agi240CycleKnobs）；
-     * 上一次运行以任一终态收尾（含成功）则清零计数。cycle 上限 8，超过抛错熔断，
-     * 不再自动重启第 9 轮（避免无限重启循环）。
+     * （即 Stage A 命中后在构造/读回阶段触发内核 panic 硬重启），才返回
+     * (lastBehind, nextBehind)，供首轮仅替换 KP_BEHIND_SIZE 一档；
+     * 12-26 成功版本的默认 512/2560/40 首轮相位与二进制均不改动。
      */
-    fun agi240StageARebootFallback(): Triple<Int, Int, Int>? {
+    fun agi240StageARebootFallback(): Pair<Int, Int>? {
         val txt = runCatching {
             execSafe(
-                "grep -aE 'STAGEA_BEHIND|STAGEA_KNOBS|STEP_ROOT|PWN_SUCCESS|PWN_FAILED|" +
+                "grep -aE 'STAGEA_BEHIND|STEP_ROOT|PWN_SUCCESS|PWN_FAILED|" +
                     "STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
             ).trim()
         }.getOrDefault("")
-        val success = txt.contains("PWN_SUCCESS")
-        val cntPath = "$DEV/han_agi240_sr_cnt"
-        // 【2027-01-01】与 MAG 5.15 兜底对齐：只在 PWN_SUCCESS 时清零轮次计数，
-        // STEP_ALL_FAILED / QUARANTINE 等其它终态保持轮换（per-boot slab 崩溃风险不变）。
-        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1") || success) {
-            if (success) runCatching { execSafe("rm -f $cntPath 2>/dev/null") }
-            return null
-        }
+        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1")) return null
+        if (txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
+            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
+            txt.contains("STAGEA_INVALID")
+        ) return null
         val last = txt.lineSequence().mapNotNull {
             Regex("STAGEA_BEHIND size=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()
         }.lastOrNull() ?: return null
         val seq = intArrayOf(512, 1024, 256, 1536, 64, 2048)
         val idx = seq.indexOf(last)
         val next = if (idx >= 0) seq[(idx + 1) % seq.size] else 1024
-        // 连续崩溃轮次 +1（上一轮 Stage A 命中后异常中断才会走到这里）
-        val cycle = runCatching {
-            execSafe(
-                "C=\$(cat $cntPath 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
-                    "C=\$((C+1)); echo \"\$C\" > $cntPath 2>/dev/null; echo \"\$C\""
-            ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
-        }.getOrNull() ?: 1
-        if (cycle > 8) {
-            throw IllegalStateException(
-                "AGI240_REBOOT_CYCLES_EXHAUSTED:连续 $cycle 次 Stage A 命中后内核崩溃（behind 与相位参数已全部轮换），" +
-                    "已熔断停止自动重试以避免无限重启。请完整重启后反馈 pwn_auto.log / han_zn_activate 日志，" +
-                    "或删除 /data/local/tmp/han_agi240_sr_cnt 后重试"
-            )
-        }
-        return Triple(last, next, cycle)
-    }
-
-    /** AGI-AN00 Android16 相位轮换表：cycle 1 保持默认（仅 behind 轮换），2~5 逐轮换
-     *  prefill/attach/SQPOLL（payload 运行时旋钮 STAGEA_KNOBS），6 起循环并叠加 behind 轮换。 */
-    fun agi240CycleKnobs(cycle: Int): String = when {
-        cycle <= 1 -> ""
-        cycle == 2 -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=24 KP_ATTACH_SQPOLL=1"
-        cycle == 3 -> " KP_PREFILL_PLAIN=1536 KP_POST_ATTACH=12 KP_ATTACH_SQPOLL=0"
-        cycle == 4 -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=16 KP_ATTACH_SQPOLL=0"
-        cycle == 5 -> " KP_PREFILL_PLAIN=3072 KP_POST_ATTACH=32 KP_ATTACH_SQPOLL=1"
-        cycle == 6 -> " KP_PREFILL_PLAIN=1024 KP_POST_ATTACH=24 KP_ATTACH_SQPOLL=0"
-        else -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=12 KP_ATTACH_SQPOLL=1"
-    }
-
-    /** 5.15 默认 payload（MAG/ELI gd1cdcc28f0f7 等）上次运行未终态时的兜底：
-     *  ①prev 有 STEP_ROOT（stage=1/2）且无终态 = 命中后内核 panic 异常中断
-     *    （【2027-01-01 MAG-AN00 Android17】16:22/16:26 两轮实证：Stage B 真命中
-     *    rmem=0 root=1 后 <1s 硬重启；12-24/12-25 也有同日「成功+异常中断」先例，
-     *    payload 自 749cee8（12-24 21:30）未变，属竞态固有间歇性而非版本回归）→
-     *    按连续崩溃轮次（持久化 han_515_sb_cnt）轮换 REBIRTH_DELAYS 相位，
-     *    cycle>8 熔断防止无限重启；
-     *  ②prev 无 STEP_ROOT 且无终态 = 纯超时 0 真命中（rmem=1344 假阳性刷屏，
-     *    12-25 统计的已知 5.15 slab 相位不匹配模式）→ 轮换 delay 相位重试
-     *    （独立计数 han_515_to_cnt，超时无重启代价不熔断）。
-     *  返回 (cycle, isCrash)；仅 PWN_SUCCESS 时清零计数并返回 null。 */
-    fun mag515PrevAbnormalFallback(): Pair<Int, Boolean>? {
-        val txt = runCatching {
-            execSafe(
-                "grep -aE 'STEP_ROOT|PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
-            ).trim()
-        }.getOrDefault("")
-        val success = txt.contains("PWN_SUCCESS")
-        val crashCnt = "$DEV/han_515_sb_cnt"
-        val toCnt = "$DEV/han_515_to_cnt"
-        // 【2027-01-01 18:05 MAG 教训】崩溃轮次计数只在 PWN_SUCCESS 时清零：
-        // STEP_ALL_FAILED（含命中后安全未交付）不影响 per-boot 的 slab 崩溃风险，
-        // 清零会让下一轮回到默认全量扫描、确定性再命中同一崩点（16:26 与 18:05
-        // 两轮都是 attempt=111 delay=80 0174 组合命中后崩）。其它终态保持轮换。
-        if (success) {
-            runCatching { execSafe("rm -f $crashCnt $toCnt 2>/dev/null") }
-            return null
-        }
-        return if (txt.contains("STEP_ROOT")) {
-            val cycle = runCatching {
-                execSafe(
-                    "C=\$(cat $crashCnt 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
-                        "C=\$((C+1)); echo \"\$C\" > $crashCnt 2>/dev/null; echo \"\$C\""
-                ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
-            }.getOrNull() ?: 1
-            if (cycle > 8) {
-                throw IllegalStateException(
-                    "MAG515_STAGEB_REBOOT_CYCLES_EXHAUSTED:连续 $cycle 次竞态命中后内核崩溃" +
-                        "（REBIRTH_DELAYS 相位已全部轮换），已熔断停止自动重试以避免无限重启。" +
-                        "请完整重启后反馈 pwn_auto.log，或删除 /data/local/tmp/han_515_sb_cnt 后重试"
-                )
-            }
-            cycle to true
-        } else {
-            val cycle = runCatching {
-                execSafe(
-                    "C=\$(cat $toCnt 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
-                        "C=\$((C+1)); echo \"\$C\" > $toCnt 2>/dev/null; echo \"\$C\""
-                ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
-            }.getOrNull() ?: 1
-            cycle to false
-        }
-    }
-
-    /** MAG 崩溃轮次的 CPU 组合轮换：崩点与 combo 无关（17:23=2364、16:26=0174），
-     *  但命中点邻位对象由首个命中组合决定；按轮次强制 REBIRTH_CPUS 首扫组合
-     *  （payload 仍继续全量扫描，只改首个尝试的组合），与 delay 相位双维度轮换。 */
-    fun mag515CycleCpus(cycle: Int): String = when (cycle) {
-        2 -> " REBIRTH_CPUS=0,1,4,7"
-        3 -> " REBIRTH_CPUS=0,7,5,4"
-        4 -> " REBIRTH_CPUS=0,1,7,4"
-        5 -> " REBIRTH_CPUS=0,2,5,4"
-        6 -> " REBIRTH_CPUS=1,2,4,6"
-        7 -> " REBIRTH_CPUS=2,3,6,4"
-        else -> ""
+        return last to next
     }
 
     /**
