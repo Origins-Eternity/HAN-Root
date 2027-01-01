@@ -3014,13 +3014,12 @@ done
                     "STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
             ).trim()
         }.getOrDefault("")
-        val terminal = txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
-            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
-            txt.contains("STAGEA_INVALID")
+        val success = txt.contains("PWN_SUCCESS")
         val cntPath = "$DEV/han_agi240_sr_cnt"
-        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1") || terminal) {
-            // 上次运行正常收尾（或没有 Stage A 命中记录）→ 清零连续崩溃计数
-            if (terminal) runCatching { execSafe("rm -f $cntPath 2>/dev/null") }
+        // 【2027-01-01】与 MAG 5.15 兜底对齐：只在 PWN_SUCCESS 时清零轮次计数，
+        // STEP_ALL_FAILED / QUARANTINE 等其它终态保持轮换（per-boot slab 崩溃风险不变）。
+        if (!txt.contains("STEP_ROOT") || !txt.contains("stage=1") || success) {
+            if (success) runCatching { execSafe("rm -f $cntPath 2>/dev/null") }
             return null
         }
         val last = txt.lineSequence().mapNotNull {
@@ -3068,19 +3067,21 @@ done
      *  ②prev 无 STEP_ROOT 且无终态 = 纯超时 0 真命中（rmem=1344 假阳性刷屏，
      *    12-25 统计的已知 5.15 slab 相位不匹配模式）→ 轮换 delay 相位重试
      *    （独立计数 han_515_to_cnt，超时无重启代价不熔断）。
-     *  返回 (cycle, isCrash)；上次终态正常时清零计数并返回 null。 */
+     *  返回 (cycle, isCrash)；仅 PWN_SUCCESS 时清零计数并返回 null。 */
     fun mag515PrevAbnormalFallback(): Pair<Int, Boolean>? {
         val txt = runCatching {
             execSafe(
                 "grep -aE 'STEP_ROOT|PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
             ).trim()
         }.getOrDefault("")
-        val terminal = txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
-            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
-            txt.contains("STAGEA_INVALID")
+        val success = txt.contains("PWN_SUCCESS")
         val crashCnt = "$DEV/han_515_sb_cnt"
         val toCnt = "$DEV/han_515_to_cnt"
-        if (terminal) {
+        // 【2027-01-01 18:05 MAG 教训】崩溃轮次计数只在 PWN_SUCCESS 时清零：
+        // STEP_ALL_FAILED（含命中后安全未交付）不影响 per-boot 的 slab 崩溃风险，
+        // 清零会让下一轮回到默认全量扫描、确定性再命中同一崩点（16:26 与 18:05
+        // 两轮都是 attempt=111 delay=80 0174 组合命中后崩）。其它终态保持轮换。
+        if (success) {
             runCatching { execSafe("rm -f $crashCnt $toCnt 2>/dev/null") }
             return null
         }
