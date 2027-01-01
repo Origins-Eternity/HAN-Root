@@ -2395,10 +2395,8 @@ done
                 KernelMode.TARGET_515194 ->
                     // 同为 5.15.194 但不同 GKI 构建的符号地址与 BTF 结构布局不同，必须按完整构建串分流，
                     // 否则 stage A 用错 slide 基准会算出非 2MB 对齐的 slide → QUARANTINE（防 panic）。
-                    // gd1cdcc28f0f7 = 90GT/荣耀200/MAA；gef70c8ac1ab0 = 荣耀300；
-                    // gfdd1bccc32be = 荣耀 Power DVD-AN80（io_ring_ctx 1728，work 偏移 1272/1472）。
-                    if (kernel.contains("gfdd1bccc32be")) "pwn_stage_gfdd"
-                    else if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm"
+                    // gd1cdcc28f0f7 = 90GT/荣耀200/MAA；gef70c8ac1ab0 = 荣耀300。
+                    if (kernel.contains("gef70c8ac1ab0")) "pwn_stage_amm"
                     else "pwn_stage"
                 KernelMode.KSU_510 ->
                     // 5.10 GKI 构建的 143204 参数不同（fair_sched_class / security_hook_heads / 5 个 cfi_jt），
@@ -2751,11 +2749,10 @@ done
         // 240cf 相位与 Stage B 4 分钟预算（对应 payload 均基于 pwn_stage_240cf.c 编译）。
         val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771") ||
             deviceInfo().kernel.contains("gfb0096ef85d2")
-        // 【2026-12-26 AMM-AN00 荣耀300 / DVD-AN80 / LGE-AN00】三簇 1+3+4 平台
+        // 【2026-12-26 AMM-AN00 荣耀300 / LGE-AN00】三簇 1+3+4 平台
         // Stage A cross-cache 窗口偏窄，QUARANTINE 重试时轮换 prefill/groom 相位，
         // 并把重试上限从 2 提到 6、Stage B 预算放到 240s（12-21 AMM 成功案例 Stage B 182s）。
-        val slowSoc = deviceInfo().kernel.contains("gfdd1bccc32be") ||
-            deviceInfo().kernel.contains("gef70c8ac1ab0") ||
+        val slowSoc = deviceInfo().kernel.contains("gef70c8ac1ab0") ||
             lgeKernel
         fun slowScanEnv(phase: Int): String {
             val prefills = intArrayOf(2560, 2304, 2816, 2176, 2944, 2432, 2688)
