@@ -1,6 +1,6 @@
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -11,7 +11,9 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'com.sunday.hanroot'
-    compileSdk 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId "com.sunday.hanroot"
@@ -36,16 +38,22 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+    buildFeatures {
+        compose = true
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = '17'
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
     }
     // 解压 native 库到 nativeLibraryDir：App 在 Enforcing 下只能执行 apk_data_file 域的原生库，
     // 无法执行 /data/local/tmp 下的 han_su（shell_data_file 被 SELinux 拒绝 execute）。
@@ -53,10 +61,28 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        dex {
+            useLegacyPackaging = true
+        }
     }
 }
 
 dependencies {
+    // Jetpack Compose BOM
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+
+    // Miuix 0.9.5-rc08：核心组件 + 设置项 + 液态玻璃 + 模糊背景 + HyperOS Symbol 图标 + 超椭圆
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc08'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc08'
+    implementation 'top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc08'
+    implementation 'top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc08'
+    implementation 'top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc08'
+    implementation 'top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc08'
+
     implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.google.android.material:material:1.12.0'

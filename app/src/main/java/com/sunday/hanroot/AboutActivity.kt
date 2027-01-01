@@ -1,90 +1,352 @@
 package com.sunday.hanroot
 
-import android.graphics.Color
-import android.graphics.Typeface
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.method.LinkMovementMethod
-import android.text.style.ForegroundColorSpan
-import android.text.style.LeadingMarginSpan
-import android.text.style.StyleSpan
-import android.text.style.URLSpan
-import android.view.View
-import android.widget.TextView
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import com.sunday.hanroot.ui.AmbientAtmosphereBackdrop
+import com.sunday.hanroot.ui.HanGlassTopBar
+import com.sunday.hanroot.ui.HanTopBarActionButton
+import com.sunday.hanroot.ui.SymbolGlyph
+import com.sunday.hanroot.ui.isDarkActive
+import com.sunday.hanroot.ui.loadMiuixUiConfig
+import com.sunday.hanroot.ui.rememberHanSemanticColors
+import com.sunday.hanroot.ui.toPureBlackDarkColors
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
 
+/**
+ * 关于页：复用主应用 Miuix 液态玻璃主题与超椭圆配置。
+ */
 class AboutActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_about)
+        enableEdgeToEdge()
 
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             ""
         }
-        findViewById<TextView>(R.id.aboutVersion).text =
-            getString(R.string.about_version_format, version.ifEmpty { "-" })
 
-        // about_content 末尾原本带了一段“免责声明：”，这里拆成独立卡片，不重复显示
-        val intro = getString(R.string.about_content)
-            .substringBefore("免责声明：")
-            .substringBefore("Disclaimer:")
-            .trim()
-        setIndented(findViewById(R.id.aboutIntro), intro)
-        setIndented(findViewById(R.id.aboutCredits), getString(R.string.thanks_content), linkify = true)
-        setIndented(findViewById(R.id.aboutLicense), getString(R.string.license_content))
-        setIndented(findViewById(R.id.aboutFreeNotice), getString(R.string.free_notice_content))
-
-        findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
-    }
-
-    /** 每个段落首行缩进两个字符，段内换行不重复缩进；致谢段落附带可点击链接 */
-    private fun setIndented(tv: TextView, text: String, linkify: Boolean = false) {
-        val indent = (12 * resources.displayMetrics.density).toInt()
-        val sb = SpannableStringBuilder()
-        text.split(Regex("\\n\\s*\\n")).forEachIndexed { index, paragraph ->
-            if (index > 0) sb.append("\n\n")
-            val start = sb.length
-            sb.append(paragraph.trim())
-            sb.setSpan(
-                LeadingMarginSpan.Standard(indent * 2, 0),
-                start, sb.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        setContent {
+            AboutScreen(
+                version = version.ifEmpty { "-" },
+                onBack = { finish() },
+                onOpenUrl = { url ->
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
             )
         }
-        if (linkify) applyCreditLinks(sb)
-        tv.text = sb
-        if (linkify) {
-            tv.movementMethod = LinkMovementMethod.getInstance()
-            tv.highlightColor = Color.TRANSPARENT
-        }
+    }
+}
+
+@Composable
+private fun AboutScreen(
+    version: String,
+    onBack: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val uiConfig = remember { loadMiuixUiConfig(context) }
+    val themeController = remember(uiConfig.colorSchemeMode, uiConfig.monetKeyColorArgb) {
+        ThemeController(
+            colorSchemeMode = uiConfig.colorSchemeMode,
+            keyColor = uiConfig.resolvedKeyColor,
+        )
+    }
+    val isDark = uiConfig.colorSchemeMode.isDarkActive()
+    val pureBlackActive = isDark && uiConfig.pureBlackDark
+    val semantics = rememberHanSemanticColors(isDark = isDark, pureBlack = pureBlackActive)
+
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val insets = WindowCompat.getInsetsController(window, view)
+        insets.isAppearanceLightStatusBars = !isDark
+        insets.isAppearanceLightNavigationBars = !isDark
     }
 
-    /** 致谢里的项目名 → 对应开源仓库/搜索页 */
-    private fun applyCreditLinks(sb: SpannableStringBuilder) {
-        val linkColor = ContextCompat.getColor(this, R.color.primary)
-        val links = arrayOf(
+    val intro = stringResource(R.string.about_content)
+        .substringBefore("免责声明：")
+        .substringBefore("Disclaimer:")
+        .trim()
+
+    val creditLinks = remember {
+        listOf(
             "UAR / CVE-2026-143204" to "https://github.com/search?q=CVE-2026-143204",
-            "UAR / CVE-2026-143204 upstream researchers" to "https://github.com/search?q=CVE-2026-143204",
-            "UAR / CVE-2026-143204 上游研究者" to "https://github.com/search?q=CVE-2026-143204",
             "GhostLock" to "https://github.com/search?q=GhostLock+Android+root",
             "Sakuramoe233/magic5-one-click-root" to "https://github.com/Sakuramoe233/magic5-one-click-root",
             "BakaSU / ReSukiSU" to "https://github.com/Baka-SU/BakaSU",
             "KernelSU" to "https://github.com/tiann/KernelSU",
             "SukiSU Nova" to "https://github.com/SukiSU-Ultra/SukiSU-Ultra",
-            "HOneClick" to "https://github.com/search?q=HOneClick"
+            "HOneClick" to "https://github.com/search?q=HOneClick",
         )
-        for ((label, url) in links) {
-            val start = sb.indexOf(label)
-            if (start >= 0) {
-                val end = start + label.length
-                sb.setSpan(URLSpan(url), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(linkColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    CompositionLocalProvider(LocalSquircleEnabled provides true) {
+        MiuixTheme(controller = themeController) {
+            val baseColors = MiuixTheme.colorScheme
+            val resolvedColors = if (pureBlackActive) baseColors.toPureBlackDarkColors() else baseColors
+            MiuixTheme(colors = resolvedColors) {
+                val scheme = MiuixTheme.colorScheme
+                val glassSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                val blurEnabled = uiConfig.enableProgressiveBlur && glassSupported
+                val backdrop = if (blurEnabled) rememberLayerBackdrop() else null
+                val listState = rememberLazyListState()
+                val isScrolled by remember(listState) {
+                    derivedStateOf { listState.canScrollBackward }
+                }
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    topBar = {
+                        HanGlassTopBar(
+                            title = stringResource(R.string.about_title),
+                            subtitle = stringResource(R.string.about_version_format, version),
+                            isContentScrolled = isScrolled,
+                            backdrop = backdrop,
+                            blurEnabled = blurEnabled,
+                            navigationIcon = {
+                                HanTopBarActionButton(
+                                    symbol = MiuixIcons.Symbol.ChevronBackward,
+                                    backdrop = backdrop,
+                                    buttonSize = 44.dp,
+                                    iconSize = 21.dp,
+                                    onClick = onBack,
+                                )
+                            },
+                        )
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                    ) {
+                        AmbientAtmosphereBackdrop(
+                            rootDone = false,
+                            busy = false,
+                            flowFailed = false,
+                            isDark = isDark,
+                            pureBlack = pureBlackActive,
+                        )
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = innerPadding.calculateTopPadding() + 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 28.dp,
+                            start = 16.dp,
+                            end = 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // 顶部品牌卡片
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 24.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .squircleBackground(scheme.primary.copy(alpha = 0.14f), 18.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SymbolGlyph(
+                                            symbol = MiuixIcons.Symbol.SecurityBolt,
+                                            tint = scheme.primary,
+                                            size = 30.dp,
+                                            weight = SymbolWeights.Demibold,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(16.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.app_name),
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = scheme.onSurface,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.about_version_format, version),
+                                            fontSize = 13.sp,
+                                            color = scheme.primary,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 软件简介
+                        item {
+                            SmallTitle(
+                                text = stringResource(R.string.about_section_intro),
+                                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
+                            )
+                        }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 22.dp,
+                            ) {
+                                Text(
+                                    text = intro,
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    color = scheme.onSurface,
+                                    modifier = Modifier.padding(18.dp),
+                                )
+                            }
+                        }
+
+                        // 谨防倒卖声明
+                        item {
+                            SmallTitle(
+                                text = stringResource(R.string.about_section_free),
+                                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
+                            )
+                        }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 22.dp,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.free_notice_content),
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    color = semantics.warn,
+                                    modifier = Modifier.padding(18.dp),
+                                )
+                            }
+                        }
+
+                        // 开源协议
+                        item {
+                            SmallTitle(
+                                text = stringResource(R.string.about_section_license),
+                                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
+                            )
+                        }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 22.dp,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.license_content),
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    color = scheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(18.dp),
+                                )
+                            }
+                        }
+
+                        // 致谢与参考开源项目
+                        item {
+                            SmallTitle(
+                                text = stringResource(R.string.about_section_credits),
+                                insideMargin = PaddingValues(start = 8.dp, top = 4.dp, bottom = 0.dp),
+                            )
+                        }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                cornerRadius = 22.dp,
+                            ) {
+                                creditLinks.forEachIndexed { idx, (name, url) ->
+                                    ArrowPreference(
+                                        title = name,
+                                        summary = url,
+                                        startAction = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(end = 12.dp)
+                                                    .size(32.dp)
+                                                    .squircleBackground(scheme.primary.copy(alpha = 0.12f), 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                SymbolGlyph(
+                                                    symbol = MiuixIcons.Symbol.Link,
+                                                    tint = scheme.primary,
+                                                    size = 16.dp,
+                                                )
+                                            }
+                                        },
+                                        onClick = { onOpenUrl(url) },
+                                    )
+                                    if (idx != creditLinks.lastIndex) {
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }
