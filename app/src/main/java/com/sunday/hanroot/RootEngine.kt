@@ -3044,22 +3044,17 @@ done
             KSUD_LATELOAD_RC=99
             KSUD_POSTFS_RC=99
             if [ "${'$'}INSMOD_FAILED" = "0" ] && [ -x /data/adb/ksud ]; then
-                # 【2027-01-01】同步执行并核验，不再 setsid 后台「假成功」：
-                # ksud late-load 负责安装 ksud 用户态、加载 sepolicy/features，
-                # 并 force-stop + am start 重启管理器让其拿到新的 [ksu_driver] fd；
-                # 只有它跑完，管理器首页的 ksuVersion / KSU_GET_INFO_FLAG_MANAGER 才会置位。
-                timeout 8 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
-                KSUD_LATELOAD_RC=${'$'}?
-                # late-load daemonize 后会在后台重装 /data/adb/ksud，等 2s 避开 ETXTBSY(126)；
-                # 总命令控制在 ~20s 内，远低于 han_su 45s 接收超时，避免 no response 丢输出。
+                # 【2027-01-01 回归回退】恢复 12-31 已长期稳定的异步后台写法：
+                # 同步跑 ksud late-load/post-fs-data 会让 ZN daemon 在 u:r:ueventd:s0
+                # 的 14444 root shell 上下文里启动，实测 zn-daemon64 进入
+                # "accept failed with 13 (EACCES)" 死循环占满 CPU、logd 刷屏，
+                # 进而 artd 服务起不来 → PackageManager 阻塞 609s → system_server
+                # watchdog 重启（表现为 Root 成功后几分钟自动关机）。
+                # 管理器刷新改由 7/7 的 restartRootManager + openRootManager 保证。
+                (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
                 sleep 2
-                timeout 8 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
-                KSUD_POSTFS_RC=${'$'}?
-                echo "KSUD_LATELOAD_RC=${'$'}KSUD_LATELOAD_RC KSUD_POSTFS_RC=${'$'}KSUD_POSTFS_RC"
-                echo "=== han_ksu_lateload.out ==="
-                cat $DEV/han_ksu_lateload.out
-                echo "=== han_ksu_postfs.out ==="
-                cat $DEV/han_ksu_postfs.out
+                (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+                echo "KSUD_LATELOAD=async KSUD_POSTFS=async"
             fi
         """.trimIndent()
         val r = rootExecLong(cmd, 45_000)
