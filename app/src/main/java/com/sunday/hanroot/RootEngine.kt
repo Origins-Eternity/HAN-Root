@@ -735,11 +735,100 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
 #!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
-# 【2027-01-01 LGE-AN00 v2】旧版固定 sleep 10 就自愈：HONOR zygote 重启要 30~60s 收敛，
-# 期间 netd/connectivity 未就绪 → 网络判定全错；su 兼容坏了只报不修（实测 13:36
-# "sh: su: inaccessible or not found"）；WiFi 默认路由丢了从不补回（step 0 只是缓存网关）。
-# 三个缺口在这里修：①等 system_server+netd 收敛再动手 ②su 缺失从管理器 APK 重装 ksud
-# ③【2027-01-01 用户约定】网络修复一律手动执行（功能页修复网络按钮），自愈只做只读状态记录
+# v3（2027-01-01 LGE-AN00 丢 root 盲修）：v2 之后 LGE 仍丢 root，加固三点：
+# ①守护重建前先轮询 14444 端口释放、TERM 不退且非 D 态再 SIGKILL（v2 只 sleep 0.5 就重启，
+#   端口被旧守护占住时新进程 bind 失败直接退出，3 轮全 UNHEALED）；
+# ②su 链路坏了先从管理器 APK 重装 ksud，仍不行异步补跑一次 ksud late-load；
+# ③收尾后 3 轮 × 20s 复核（system 收敛期自愈可能被冲掉），任何一轮 14444 死了就再修。
+REBUILD_DAEMON() {
+  for p in /proc/[0-9]*; do
+    pid=${'$'}{p##*/}
+    IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+    case "${'$'}a0" in
+      */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
+    esac
+  done
+  pk=0
+  while [ ${'$'}pk -lt 15 ]; do
+    grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
+    sleep 0.2
+    pk=${'$'}((pk+1))
+  done
+  if grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null; then
+    for p in /proc/[0-9]*; do
+      pid=${'$'}{p##*/}
+      IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
+      case "${'$'}a0" in
+        */root_payload|root_payload)
+          ST=${'$'}(awk '/^State:/{print ${'$'}2}' "/proc/${'$'}pid/status" 2>/dev/null)
+          [ "${'$'}ST" != "D" ] && kill -9 "${'$'}pid" 2>/dev/null ;;
+      esac
+    done
+    sleep 0.5
+  fi
+  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
+  i=0
+  while [ ${'$'}i -lt 10 ]; do
+    timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && return 0
+    sleep 0.3
+    i=${'$'}((i+1))
+  done
+  return 1
+}
+PROBE_DAEMON() {
+  timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
+}
+FIX_SU() {
+  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "HEAL3_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    return 0
+  fi
+  echo "HEAL3_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  if ! grep -qi kernelsu /proc/modules 2>/dev/null; then
+    echo "HEAL3_KO_GONE（内核模块不在，su 无法本地修复，需重新一键 Root）" >> "${'$'}LOG"
+    return 1
+  fi
+  MGR=""
+  for pkg in com.sukisu.nova com.sukisu.nova.pr com.sukisu.ultra com.sukisu.ultra.pr com.sukisu.bakasu com.bakasu.manager com.resukisu.manager me.weishu.kernelsu me.weishu.kernelsu.nova me.weishu.kernelsu.next com.rifsxd.ksunext; do
+    p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
+    [ -n "${'$'}p" ] && MGR="${'$'}p" && break
+  done
+  SO=""
+  if [ -n "${'$'}MGR" ]; then
+    for abi in arm64-v8a arm64; do
+      for name in libksud.so libapd.so; do
+        if unzip -l "${'$'}MGR" 2>/dev/null | grep -q "lib/${'$'}abi/${'$'}name"; then SO="lib/${'$'}abi/${'$'}name"; break 2; fi
+      done
+    done
+  fi
+  if [ -n "${'$'}MGR" ] && [ -n "${'$'}SO" ]; then
+    unzip -p "${'$'}MGR" "${'$'}SO" > /data/adb/ksud.hannew 2>/dev/null
+    if [ -s /data/adb/ksud.hannew ]; then
+      chmod 755 /data/adb/ksud.hannew
+      chown 0:0 /data/adb/ksud.hannew 2>/dev/null
+      restorecon /data/adb/ksud.hannew 2>/dev/null
+      mv -f /data/adb/ksud.hannew /data/adb/ksud
+      echo "HEAL3_KSUD_REINSTALL size=${'$'}(stat -c %s /data/adb/ksud 2>/dev/null)" >> "${'$'}LOG"
+    else
+      rm -f /data/adb/ksud.hannew
+      echo "HEAL3_KSUD_EXTRACT_FAIL" >> "${'$'}LOG"
+    fi
+  else
+    echo "HEAL3_KSUD_MGR_NOT_FOUND mgr=${'$'}{MGR:-none}" >> "${'$'}LOG"
+  fi
+  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
+    echo "HEAL3_SU_REPAIRED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    return 0
+  fi
+  # 重装仍不行：异步补跑一次 ksud late-load（重装 ksud + 用户态初始化），su 再坏就是 ko 层问题
+  if [ -x /data/adb/ksud ]; then
+    (setsid /data/adb/ksud late-load >/data/local/tmp/han_heal3_lateload.out 2>&1 </dev/null &)
+    echo "HEAL3_LATELOAD_RETRIGGER ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  fi
+  return 1
+}
+
+echo "HEAL3_START ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 # 1) 等 system 收敛（最多 120s）：system_server 起来且 netd running 再 +5s 稳定期
 t=0
 SS=""
@@ -752,91 +841,50 @@ while [ ${'$'}t -lt 120 ]; do
   t=${'$'}((t+1))
 done
 sleep 5
-echo "HEAL2_CONVERGED t=${'$'}t ss=${'$'}{SS:-none} netd=${'$'}{N:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 2) 14444 守护自愈（3 轮，每轮间隔 8s）：旧版只试 1 次，zygote 重启初期系统在抖动容易全落空
+echo "HEAL3_CONVERGED t=${'$'}t ss=${'$'}{SS:-none} netd=${'$'}{N:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 2) 14444 守护自愈（3 轮 × 8s，含端口释放轮询与 SIGKILL 升级）
 r=0
 REBUILT=0
 while [ ${'$'}r -lt 3 ]; do
-  if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+  if PROBE_DAEMON; then
     REBUILT=1
-    echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    echo "HEAL3_DAEMON_OK round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
     break
   fi
-  echo "POST_ZYGOTE_DAEMON_MISSING round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  for p in /proc/[0-9]*; do
-    pid=${'$'}{p##*/}
-    IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
-    case "${'$'}a0" in
-      */root_payload|root_payload) kill -TERM "${'$'}pid" 2>/dev/null ;;
-    esac
-  done
-  sleep 0.5
-  setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
-  i=0
-  while [ ${'$'}i -lt 10 ]; do
-    timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && break
-    sleep 0.3
-    i=${'$'}((i+1))
-  done
-  timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && { REBUILT=1; break; }
+  echo "HEAL3_DAEMON_MISSING round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  if REBUILD_DAEMON; then
+    REBUILT=1
+    echo "HEAL3_DAEMON_REBUILT round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    break
+  fi
   r=${'$'}((r+1))
   [ ${'$'}r -lt 3 ] && sleep 8
 done
-if [ "${'$'}REBUILT" = "1" ]; then
-  echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-else
-  echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-fi
-# 3) su 兼容自愈：/system/bin/su 不可用时检查 ko 与 /data/adb/ksud，
-#    ksud 缺失/不可执行就从管理器 APK 重装（对齐 App 内 repairSuCompat 的原子重装）
-if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
-  echo "POST_ZYGOTE_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-else
-  echo "POST_ZYGOTE_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  if ! grep -qi kernelsu /proc/modules 2>/dev/null; then
-    echo "POST_ZYGOTE_KO_GONE（内核模块已不在，su 无法本地修复，需重新一键 Root）" >> "${'$'}LOG"
-  else
-    MGR=""
-    for pkg in com.sukisu.nova com.sukisu.nova.pr com.sukisu.ultra com.sukisu.ultra.pr com.sukisu.bakasu com.bakasu.manager com.resukisu.manager me.weishu.kernelsu me.weishu.kernelsu.nova me.weishu.kernelsu.next com.rifsxd.ksunext; do
-      p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
-      [ -n "${'$'}p" ] && MGR="${'$'}p" && break
-    done
-    SO=""
-    if [ -n "${'$'}MGR" ]; then
-      for abi in arm64-v8a arm64; do
-        for name in libksud.so libapd.so; do
-          if unzip -l "${'$'}MGR" 2>/dev/null | grep -q "lib/${'$'}abi/${'$'}name"; then SO="lib/${'$'}abi/${'$'}name"; break 2; fi
-        done
-      done
-    fi
-    if [ -n "${'$'}MGR" ] && [ -n "${'$'}SO" ]; then
-      unzip -p "${'$'}MGR" "${'$'}SO" > /data/adb/ksud.hannew 2>/dev/null
-      if [ -s /data/adb/ksud.hannew ]; then
-        chmod 755 /data/adb/ksud.hannew
-        chown 0:0 /data/adb/ksud.hannew 2>/dev/null
-        restorecon /data/adb/ksud.hannew 2>/dev/null
-        mv -f /data/adb/ksud.hannew /data/adb/ksud
-        echo "POST_ZYGOTE_KSUD_REINSTALL size=${'$'}(stat -c %s /data/adb/ksud 2>/dev/null)" >> "${'$'}LOG"
-      else
-        rm -f /data/adb/ksud.hannew
-        echo "POST_ZYGOTE_KSUD_EXTRACT_FAIL" >> "${'$'}LOG"
-      fi
-    else
-      echo "POST_ZYGOTE_KSUD_MGR_NOT_FOUND mgr=${'$'}{MGR:-none}" >> "${'$'}LOG"
-    fi
-    if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
-      echo "POST_ZYGOTE_SU_REPAIRED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    else
-      echo "POST_ZYGOTE_SU_STILL_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    fi
-  fi
-fi
-# 4) 【2027-01-01 用户约定】网络修复一律手动执行（功能页「修复网络」按钮），
-#    自愈不做任何自动网络动作（不补路由、不重启 netd、不动 WiFi），只读记录状态供排查。
+[ "${'$'}REBUILT" = "0" ] && echo "HEAL3_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 3) su 链路检查/修复（重装 ksud -> 补跑 late-load -> 明确 KO_GONE）
+FIX_SU
+# 4) 网络只读状态记录（【2027-01-01 用户约定】网络修复一律手动执行）
 N=${'$'}(getprop init.svc.netd 2>/dev/null)
 DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
-echo "HEAL2_NET_STATUS netd=${'$'}N defnet=${'$'}{DEFNET_ID:-none}（网络修复由用户手动执行） ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-echo "HEAL2_DONE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+echo "HEAL3_NET_STATUS netd=${'$'}N defnet=${'$'}{DEFNET_ID:-none}（网络修复由用户手动执行） ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 5) 复核 3 轮 × 20s：system 收敛期自愈可能被冲掉，任何一轮 14444 死了就再修 + su 再查
+v=0
+while [ ${'$'}v -lt 3 ]; do
+  sleep 20
+  if PROBE_DAEMON; then
+    echo "HEAL3_RECHECK_OK round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "HEAL3_RECHECK_FAIL round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    if REBUILD_DAEMON; then
+      echo "HEAL3_RECHECK_REBUILT round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "HEAL3_RECHECK_UNHEALED round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    fi
+    FIX_SU
+  fi
+  v=${'$'}((v+1))
+done
+echo "HEAL3_DONE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 HEAL_EOF
 chmod 755 /data/local/tmp/han_post_zygote_heal.sh
 setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
@@ -2432,7 +2480,29 @@ done
             if (System.currentTimeMillis() >= deadline) break
             Thread.sleep(3000)
         }
-        return isKsuRootReady()
+        val ok = isKsuRootReady()
+        if (!ok) dumpHealTrace()
+        return ok
+    }
+
+    /**
+     * 恢复失败时把自愈轨迹导出到 App 日志（远程定位「定向 zygote 重启后丢 root」用）：
+     * ①ko 是否还在（/proc/modules 全局可读，区分「硬重启 ko 丢失」与「ko 在但 su/守护坏」）；
+     * ②han_zn_activate.log 尾部（HEAL3_* 全程：收敛等待、守护重建、su 修复、复核）；
+     * ③han_post_sr_watchdog.log 尾部。文件由 root 创建但 644，Shizuku shell 可读。
+     */
+    private fun dumpHealTrace() {
+        runCatching {
+            val t = execSafe(
+                "echo '--- ko ---'; grep -i kernelsu /proc/modules 2>/dev/null || echo KO_NOT_LOADED; " +
+                    "echo '--- zn_activate ---'; tail -n 80 $DEV/han_zn_activate.log 2>/dev/null; " +
+                    "echo '--- post_sr_watchdog ---'; tail -n 20 $DEV/han_post_sr_watchdog.log 2>/dev/null"
+            )
+            val text = (t ?: "").trim()
+            if (text.isNotEmpty()) {
+                logSink?.invoke("[heal-trace] " + text.take(4000))
+            }
+        }
     }
 
     /**
