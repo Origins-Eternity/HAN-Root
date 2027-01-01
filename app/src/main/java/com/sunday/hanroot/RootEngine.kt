@@ -2963,13 +2963,34 @@ done
                 }
                 runStage(env, label, exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L)
             }
-            else -> runStage(
-                "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
-                "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
-                // 【2026-12-26 ELI-AN00 22:50】开机负载 30.59 时单条 attempt 偶发卡 21s，
-                // 旧 20s 停滞阈值在跑满全量扫描前就误杀；放宽到 30s，仍受总超时兜底。
-                exploitTimeoutMs, 30_000L, fatalOnMiss = true
-            )
+            else -> {
+                // 【2027-01-01 MAG/ELI】上次运行异常中断（命中后崩溃）或纯超时时，
+                // 轮换 REBIRTH_DELAYS 相位重试；上次终态正常则保持默认全量扫描。
+                val fb = if (deviceInfo().kernel.startsWith("5.15")) mag515PrevAbnormalFallback() else null
+                if (fb != null) {
+                    val (cycle, isCrash) = fb
+                    val label = if (isCrash)
+                        "Stage 命中后崩溃兜底：第 $cycle 轮 delay 相位轮换"
+                    else
+                        "纯超时重试：第 $cycle 轮 delay 相位轮换"
+                    logSink?.invoke(
+                        "MAG515_FALLBACK: $label ${phase515Env(cycle % 3).trim()}"
+                    )
+                    runStage(
+                        phase515Env(cycle % 3),
+                        "启动 pwn_stage（$label）…",
+                        exploitTimeoutMs, 30_000L, fatalOnMiss = true
+                    )
+                } else {
+                    runStage(
+                        "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
+                        "启动 pwn_stage（自动适配 CPU 组合，成功组合已前置）…",
+                        // 【2026-12-26 ELI-AN00 22:50】开机负载 30.59 时单条 attempt 偶发卡 21s，
+                        // 旧 20s 停滞阈值在跑满全量扫描前就误杀；放宽到 30s，仍受总超时兜底。
+                        exploitTimeoutMs, 30_000L, fatalOnMiss = true
+                    )
+                }
+            }
         }
     }
 
@@ -3034,6 +3055,58 @@ done
         cycle == 5 -> " KP_PREFILL_PLAIN=3072 KP_POST_ATTACH=32 KP_ATTACH_SQPOLL=1"
         cycle == 6 -> " KP_PREFILL_PLAIN=1024 KP_POST_ATTACH=24 KP_ATTACH_SQPOLL=0"
         else -> " KP_PREFILL_PLAIN=2560 KP_POST_ATTACH=12 KP_ATTACH_SQPOLL=1"
+    }
+
+    /** 5.15 默认 payload（MAG/ELI gd1cdcc28f0f7 等）上次运行未终态时的兜底：
+     *  ①prev 有 STEP_ROOT（stage=1/2）且无终态 = 命中后内核 panic 异常中断
+     *    （【2027-01-01 MAG-AN00 Android17】16:22/16:26 两轮实证：Stage B 真命中
+     *    rmem=0 root=1 后 <1s 硬重启；12-24/12-25 也有同日「成功+异常中断」先例，
+     *    payload 自 749cee8（12-24 21:30）未变，属竞态固有间歇性而非版本回归）→
+     *    按连续崩溃轮次（持久化 han_515_sb_cnt）轮换 REBIRTH_DELAYS 相位，
+     *    cycle>8 熔断防止无限重启；
+     *  ②prev 无 STEP_ROOT 且无终态 = 纯超时 0 真命中（rmem=1344 假阳性刷屏，
+     *    12-25 统计的已知 5.15 slab 相位不匹配模式）→ 轮换 delay 相位重试
+     *    （独立计数 han_515_to_cnt，超时无重启代价不熔断）。
+     *  返回 (cycle, isCrash)；上次终态正常时清零计数并返回 null。 */
+    fun mag515PrevAbnormalFallback(): Pair<Int, Boolean>? {
+        val txt = runCatching {
+            execSafe(
+                "grep -aE 'STEP_ROOT|PWN_SUCCESS|PWN_FAILED|STEP_ALL_FAILED|QUARANTINE|STAGEA_INVALID' $DEV/pwn_prev.log 2>/dev/null"
+            ).trim()
+        }.getOrDefault("")
+        val terminal = txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
+            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
+            txt.contains("STAGEA_INVALID")
+        val crashCnt = "$DEV/han_515_sb_cnt"
+        val toCnt = "$DEV/han_515_to_cnt"
+        if (terminal) {
+            runCatching { execSafe("rm -f $crashCnt $toCnt 2>/dev/null") }
+            return null
+        }
+        return if (txt.contains("STEP_ROOT")) {
+            val cycle = runCatching {
+                execSafe(
+                    "C=\$(cat $crashCnt 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
+                        "C=\$((C+1)); echo \"\$C\" > $crashCnt 2>/dev/null; echo \"\$C\""
+                ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
+            }.getOrNull() ?: 1
+            if (cycle > 8) {
+                throw IllegalStateException(
+                    "MAG515_STAGEB_REBOOT_CYCLES_EXHAUSTED:连续 $cycle 次竞态命中后内核崩溃" +
+                        "（REBIRTH_DELAYS 相位已全部轮换），已熔断停止自动重试以避免无限重启。" +
+                        "请完整重启后反馈 pwn_auto.log，或删除 /data/local/tmp/han_515_sb_cnt 后重试"
+                )
+            }
+            cycle to true
+        } else {
+            val cycle = runCatching {
+                execSafe(
+                    "C=\$(cat $toCnt 2>/dev/null); [ -z \"\$C\" ] && C=0; " +
+                        "C=\$((C+1)); echo \"\$C\" > $toCnt 2>/dev/null; echo \"\$C\""
+                ).trim().lineSequence().lastOrNull { it.isNotBlank() }?.toIntOrNull()
+            }.getOrNull() ?: 1
+            cycle to false
+        }
     }
 
     /**
