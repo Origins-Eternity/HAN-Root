@@ -191,6 +191,7 @@ fun HanRootApp(
                     else -> state.appVersionLabel
                 }
 
+                Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     snackbarHost = { SnackbarHost(state = snackbarHostState) },
@@ -212,24 +213,6 @@ fun HanRootApp(
                                                 backdrop = contentBackdrop,
                                                 onClick = { powerMenuOpen = true },
                                             )
-                                            GlassOptionMenu(
-                                                show = powerMenuOpen,
-                                                anchorBounds = powerAnchor,
-                                                backdrop = contentBackdrop,
-                                                onDismiss = { powerMenuOpen = false },
-                                                options = listOf(
-                                                    Triple("soft", stringResource(R.string.soft_restart), true),
-                                                    Triple("restart", stringResource(R.string.restart), true),
-                                                    Triple("off", stringResource(R.string.power_off), true),
-                                                ),
-                                                onSelect = { key ->
-                                                    when (key) {
-                                                        "soft" -> controller.requestSoftRestart()
-                                                        "restart" -> controller.requestRestart()
-                                                        "off" -> controller.requestPowerOff()
-                                                    }
-                                                },
-                                            )
                                         }
                                     }
                                 }
@@ -246,19 +229,6 @@ fun HanRootApp(
                                                     buttonSize = 44.dp,
                                                     iconSize = 21.dp,
                                                     onClick = { filterMenuOpen = true },
-                                                )
-                                                GlassOptionMenu(
-                                                    show = filterMenuOpen,
-                                                    anchorBounds = filterAnchor,
-                                                    backdrop = contentBackdrop,
-                                                    onDismiss = { filterMenuOpen = false },
-                                                    options = listOf(
-                                                        Triple("all", stringResource(R.string.history_filter_all), true),
-                                                        Triple("success", stringResource(R.string.history_filter_success), true),
-                                                        Triple("failed", stringResource(R.string.history_filter_failed), true),
-                                                    ),
-                                                    selectedKey = state.historyFilter,
-                                                    onSelect = { controller.setHistoryFilter(it) },
                                                 )
                                             }
                                         } else {
@@ -416,21 +386,60 @@ fun HanRootApp(
                         }
                     }
 
-                    // 内核兼容悬浮选项（替代原底部面板，无图标）
+                    // 全套液态玻璃弹层挂在 Scaffold 作用域内以接入 MiuixPopupHost
+                    HanRootDialogs(
+                        state = state,
+                        semantics = semantics,
+                        backdrop = contentBackdrop,
+                        progressiveBlur = blurEnabled,
+                        controller = controller,
+                    )
+                    }
+                    // 三处悬浮下拉统一作为全屏覆盖层（不参与 Scaffold 布局，不挤压页面）
+                    GlassOptionMenu(
+                        show = powerMenuOpen,
+                        anchorBounds = powerAnchor,
+                        backdrop = contentBackdrop,
+                        onDismiss = { powerMenuOpen = false },
+                        options = listOf(
+                            Triple("soft", stringResource(R.string.soft_restart), true),
+                            Triple("restart", stringResource(R.string.restart), true),
+                            Triple("off", stringResource(R.string.power_off), true),
+                        ),
+                        onSelect = { key ->
+                            when (key) {
+                                "soft" -> controller.requestSoftRestart()
+                                "restart" -> controller.requestRestart()
+                                "off" -> controller.requestPowerOff()
+                            }
+                        },
+                    )
+                    GlassOptionMenu(
+                        show = filterMenuOpen,
+                        anchorBounds = filterAnchor,
+                        backdrop = contentBackdrop,
+                        onDismiss = { filterMenuOpen = false },
+                        options = listOf(
+                            Triple("all", stringResource(R.string.history_filter_all), true),
+                            Triple("success", stringResource(R.string.history_filter_success), true),
+                            Triple("failed", stringResource(R.string.history_filter_failed), true),
+                        ),
+                        selectedKey = state.historyFilter,
+                        onSelect = { controller.setHistoryFilter(it) },
+                    )
                     val compat194 = stringResource(R.string.compat_ok)
                     val compat180 = stringResource(R.string.compat_ok_515180)
                     val compat510 = stringResource(R.string.compat_ok_510)
-                    Box {
-                        GlassOptionMenu(
-                            show = compatMenuOpen,
-                            anchorBounds = powerAnchor,
-                            backdrop = contentBackdrop,
-                            onDismiss = { compatMenuOpen = false },
-                            options = listOf(
-                                Triple("515194", compat194, state.kernelMode == RootEngine.KernelMode.TARGET_515194),
-                                Triple("515180", compat180, state.kernelMode == RootEngine.KernelMode.TARGET_515180),
-                                Triple("510", compat510, state.kernelMode == RootEngine.KernelMode.KSU_510),
-                            ),
+                    GlassOptionMenu(
+                        show = compatMenuOpen,
+                        anchorBounds = powerAnchor,
+                        backdrop = contentBackdrop,
+                        onDismiss = { compatMenuOpen = false },
+                        options = listOf(
+                            Triple("515194", compat194, state.kernelMode == RootEngine.KernelMode.TARGET_515194),
+                            Triple("515180", compat180, state.kernelMode == RootEngine.KernelMode.TARGET_515180),
+                            Triple("510", compat510, state.kernelMode == RootEngine.KernelMode.KSU_510),
+                        ),
                         selectedKey = when (state.kernelMode) {
                             RootEngine.KernelMode.TARGET_515194 -> "515194"
                             RootEngine.KernelMode.TARGET_515180 -> "515180"
@@ -446,16 +455,6 @@ fun HanRootApp(
                                 },
                             )
                         },
-                        )
-                    }
-
-                    // 全套液态玻璃弹层挂在 Scaffold 作用域内以接入 MiuixPopupHost
-                    HanRootDialogs(
-                        state = state,
-                        semantics = semantics,
-                        backdrop = contentBackdrop,
-                        progressiveBlur = blurEnabled,
-                        controller = controller,
                     )
                 }
             }
