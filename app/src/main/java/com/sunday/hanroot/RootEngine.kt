@@ -2495,7 +2495,10 @@ done
                 "$DEV/pwn_opts $DEV/pwn_crash_combo $DEV/han_lsp_prestart.sh $DEV/han_lsp_prestart.out " +
                 "$DEV/pwn_stage_510_ali $DEV/pwn_stage_510_alt $DEV/ksu-332-android13-510.ko; sleep 0.2"
         )
-        val list = context.assets.list("bin") ?: emptyArray()
+        // 固实压缩的 10 份 pwn payload 先还原到 extDir（逐字节 + SHA-256 校验），
+        // 下方循环再随其它二进制一起拷到 /data/local/tmp。
+        extractPwnPack(context, extDir)
+        val list = (context.assets.list("bin") ?: emptyArray()).filter { it != "pwn_pack.bin" }
         for (name in list) {
             val publicFile = java.io.File(extDir, name)
             context.assets.open("bin/$name").use { input ->
@@ -2512,6 +2515,83 @@ done
         val selectedSrc = java.io.File(extDir, selected).absolutePath
         val selectRes = exec("cp '$selectedSrc' $PWN && chmod 755 $PWN", timeoutMs = 30_000)
         if (selectRes.exitCode != 0) throw IllegalStateException("select $selected failed: ${selectRes.stderr}")
+    }
+
+    /**
+     * 固实压缩 payload 包解包（assets/bin/pwn_pack.bin）。
+     *
+     * 10 份静态链接的 pwn_stage* 共享同一套 NDK libc 与绝大部分 exploit 代码，
+     * 单独 deflate 后合计 9.43 MB；按 CHUNK=2048 字节交错后合并为单个 zlib 流，
+     * 让 32KB LZ77 窗口跨文件命中相同代码段，压到 1.85 MB（-7.6 MB）。
+     * 解包后逐字节还原原版二进制并校验 SHA-256，确保与未打包版本行为完全一致，
+     * 不改动任何 exploit C 代码；任何损坏都会直接抛错，绝不执行坏二进制。
+     */
+    private fun extractPwnPack(context: Context, extDir: File) {
+        data class Entry(val name: String, val length: Int, val sha256: String)
+        val entries = mutableListOf<Entry>()
+        var chunk = 2048
+        val tmp = java.io.File(extDir, "pwn_pack.tmp")
+        context.assets.open("bin/pwn_pack.bin").use { raw ->
+            val header = StringBuilder()
+            while (true) {
+                val b = raw.read()
+                if (b < 0) throw IllegalStateException("pwn_pack header truncated")
+                header.append(b.toChar())
+                if (header.length >= 5 && header.substring(header.length - 5) == "\n---\n") break
+            }
+            for (line in header.toString().trim().split('\n')) {
+                val p = line.split(' ')
+                when (p[0]) {
+                    "HAN_PWN_PACK" -> require(p[1] == "1") { "unsupported pwn_pack version ${p[1]}" }
+                    "CHUNK" -> chunk = p[1].toInt()
+                    "FILE" -> entries.add(Entry(p[1], p[2].toInt(), p[3]))
+                }
+            }
+            require(entries.isNotEmpty() && chunk > 0) { "invalid pwn_pack header" }
+            val outputs = mutableListOf<java.io.OutputStream>()
+            try {
+                // BufferedReader 会预读底层流，这里按字节读完头部后直接把 raw 交给 InflaterInputStream
+                java.util.zip.InflaterInputStream(raw).use { inf ->
+                    tmp.outputStream().use { out -> inf.copyTo(out, 64 * 1024) }
+                }
+                for (e in entries) {
+                    outputs.add(java.io.File(extDir, e.name).apply { delete() }.outputStream())
+                }
+                val buf = ByteArray(chunk)
+                java.io.FileInputStream(tmp).use { fin ->
+                    val maxLen = entries.maxOf { it.length }
+                    var off = 0
+                    while (off < maxLen) {
+                        for (i in entries.indices) {
+                            val want = minOf(chunk, entries[i].length - off)
+                            if (want <= 0) continue
+                            var got = 0
+                            while (got < want) {
+                                val n = fin.read(buf, got, want - got)
+                                if (n < 0) throw IllegalStateException("pwn_pack stream truncated")
+                                got += n
+                            }
+                            outputs[i].write(buf, 0, want)
+                        }
+                        off += chunk
+                    }
+                    if (fin.read() >= 0) throw IllegalStateException("pwn_pack trailing bytes")
+                }
+                outputs.forEach { it.flush(); it.close() }
+                outputs.clear()
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                for (e in entries) {
+                    val digest = md.digest(java.io.File(extDir, e.name).readBytes())
+                    val actual = digest.joinToString("") { "%02x".format(it) }
+                    if (!actual.equals(e.sha256, ignoreCase = true)) {
+                        throw IllegalStateException("pwn_pack SHA-256 mismatch: ${e.name} $actual != ${e.sha256}")
+                    }
+                }
+            } finally {
+                outputs.forEach { runCatching { it.close() } }
+                tmp.delete()
+            }
+        }
     }
 
     /**
