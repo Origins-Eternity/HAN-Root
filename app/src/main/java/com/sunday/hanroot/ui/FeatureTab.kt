@@ -1,5 +1,7 @@
 package com.sunday.hanroot.ui
 
+import android.graphics.Path as AndroidPath
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,13 +35,56 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.MobileNetwork
 import top.yukonga.miuix.kmp.icon.symbol.NetworkDiagnostics
-import top.yukonga.miuix.kmp.icon.symbol.SecurityCheck
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Wifi73Bars
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 模块图标：拼图块（Material Design Extension 路径） */
+@Composable
+private fun ModulePuzzleIcon(tint: Color) {
+    val path = rememberPuzzlePath()
+    Canvas(modifier = Modifier.size(20.dp)) {
+        drawPath(path, color = tint)
+    }
+}
+
+private fun rememberPuzzlePath() = androidx.compose.runtime.remember {
+    AndroidPath().apply {
+        moveTo(20.5f, 11f)
+        lineTo(19f, 11f)
+        lineTo(19f, 7f)
+        cubicTo(19f, 5.9f, 18.1f, 5f, 17f, 5f)
+        lineTo(13f, 5f)
+        lineTo(13f, 3.5f)
+        cubicTo(13f, 2.12f, 11.88f, 1f, 10.5f, 1f)
+        cubicTo(9.12f, 1f, 8f, 2.12f, 8f, 3.5f)
+        lineTo(8f, 5f)
+        lineTo(4f, 5f)
+        cubicTo(2.9f, 5f, 2f, 5.9f, 2f, 7f)
+        lineTo(2f, 10.8f)
+        lineTo(3.5f, 10.8f)
+        cubicTo(4.99f, 10.8f, 6.2f, 12.01f, 6.2f, 13.5f)
+        cubicTo(6.2f, 14.99f, 4.99f, 16.2f, 3.5f, 16.2f)
+        lineTo(2f, 16.2f)
+        lineTo(2f, 20f)
+        cubicTo(2f, 21.1f, 2.9f, 22f, 4f, 22f)
+        lineTo(7.8f, 22f)
+        lineTo(7.8f, 20.5f)
+        cubicTo(7.8f, 19.01f, 9.01f, 17.8f, 10.5f, 17.8f)
+        cubicTo(11.99f, 17.8f, 13.2f, 19.01f, 13.2f, 20.5f)
+        lineTo(13.2f, 22f)
+        lineTo(17f, 22f)
+        cubicTo(18.1f, 22f, 19f, 21.1f, 19f, 20f)
+        lineTo(19f, 16f)
+        lineTo(20.5f, 16f)
+        cubicTo(21.88f, 16f, 23f, 14.88f, 23f, 13.5f)
+        cubicTo(23f, 12.12f, 21.88f, 11f, 20.5f, 11f)
+        close()
+    }.asComposePath()
+}
 
 /**
  * 工具箱页（Feature Tab）：
@@ -129,7 +175,7 @@ fun FeatureTab(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     FeatureStatusRow(
-                        icon = MiuixIcons.Symbol.Layers,
+                        icon = { ModulePuzzleIcon(tint = it) },
                         title = stringResource(R.string.feature_lsp_status),
                         subtitle = lspStatusText,
                         badge = lspBadge,
@@ -138,7 +184,7 @@ fun FeatureTab(
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     FeatureStatusRow(
-                        icon = MiuixIcons.Symbol.SecurityCheck,
+                        icon = { ModulePuzzleIcon(tint = it) },
                         title = stringResource(R.string.feature_zygisk_status),
                         subtitle = zygiskStatusText,
                         badge = zygBadge,
@@ -215,19 +261,19 @@ fun FeatureTab(
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     TelemetryRow(
-                        icon = MiuixIcons.Symbol.NetworkDiagnostics,
+                        icon = MiuixIcons.Symbol.MobileNetwork,
                         label = stringResource(R.string.feature_net_mobile),
                         value = state.netMobile.ifEmpty { stringResource(R.string.dash) },
                         accent = if (state.netHealthy) semantics.ok else semantics.neutral,
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    FeatureStatusRow(
+                    // 连通性与上方遥测行保持一致的字体样式
+                    TelemetryRow(
                         icon = MiuixIcons.Symbol.NetworkDiagnostics,
-                        title = stringResource(R.string.feature_net_conn),
-                        subtitle = state.netConn,
-                        badge = state.netConn,
+                        label = stringResource(R.string.feature_net_conn),
+                        value = state.netConn,
                         accent = netAccent,
-                        container = netBg,
+                        valueColor = netAccent,
                     )
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)) {
                         Button(
@@ -266,7 +312,7 @@ fun FeatureTab(
 
 @Composable
 private fun FeatureStatusRow(
-    icon: top.yukonga.miuix.kmp.symbol.VariableSymbol,
+    icon: @Composable (Color) -> Unit,
     title: String,
     subtitle: String,
     badge: String,
@@ -286,11 +332,7 @@ private fun FeatureStatusRow(
                 .squircleBackground(container, 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            SymbolGlyph(
-                symbol = icon,
-                tint = accent,
-                size = 20.dp,
-            )
+            icon(accent)
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

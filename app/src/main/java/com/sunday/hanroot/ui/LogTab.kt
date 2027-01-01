@@ -205,38 +205,35 @@ fun LogTab(
                 }
             }
         } else {
-            // 列表上方：按时间排序 + 上下箭头切换（筛选已移至右上角按钮）
+            // 列表上方：按时间排序 + 箭头合为一个可点击整体（筛选已移至右上角按钮）
             item(key = "history_controls") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Card(
+                    cornerRadius = 20.dp,
+                    pressFeedbackType = PressFeedbackType.Sink,
+                    onClick = onToggleSort,
                 ) {
-                    Text(
-                        text = stringResource(R.string.history_sort_by_time),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurface,
-                    )
-                    Card(
-                        cornerRadius = 20.dp,
-                        pressFeedbackType = PressFeedbackType.Sink,
-                        onClick = onToggleSort,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SymbolGlyph(
-                                symbol = if (state.historyNewestFirst) {
-                                    MiuixIcons.Symbol.ArrowDown
-                                } else {
-                                    MiuixIcons.Symbol.ArrowUp
-                                },
-                                tint = scheme.primary,
-                                size = 18.dp,
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.history_sort_by_time),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
+                        )
+                        SymbolGlyph(
+                            symbol = if (state.historyNewestFirst) {
+                                MiuixIcons.Symbol.ArrowDown
+                            } else {
+                                MiuixIcons.Symbol.ArrowUp
+                            },
+                            tint = scheme.primary,
+                            size = 18.dp,
+                        )
                     }
                 }
             }
@@ -362,37 +359,18 @@ private fun HistoryLogRow(
                     text = file.name,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = scheme.onSurface,
+                    // 仅用红/绿区分成功与失败，不显示额外状态徽标
+                    color = if (isSuccess || isFailed) accent else scheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "${dateFmt.format(Date(file.lastModified()))} · ${(file.length() / 1024).coerceAtLeast(1)} KB",
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
-                    )
-                    if (isSuccess || isFailed) {
-                        Text(
-                            text = if (isSuccess) {
-                                stringResource(R.string.ready)
-                            } else {
-                                stringResource(R.string.progress_failed)
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent,
-                            modifier = Modifier
-                                .squircleBackground(container, 7.dp)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = "${dateFmt.format(Date(file.lastModified()))} · ${(file.length() / 1024).coerceAtLeast(1)} KB",
+                    fontSize = 12.sp,
+                    color = scheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
+                )
             }
             Spacer(Modifier.width(6.dp))
             IconButton(onClick = onShare) {
