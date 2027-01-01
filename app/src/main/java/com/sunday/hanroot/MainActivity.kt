@@ -151,6 +151,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sortArrowDown: TextView
 
     private var busy = false
+    // 防止成功收尾/双击/状态恢复期间再次启动一键 Root；仅在进程内有效，
+    // 完整重启后自动重置，不引入跨进程持久状态。
+    @Volatile
+    private var flowToken = 0L
+    private val flowStartLock = Any()
     // 运行时保持屏幕常亮，避免长流程（等待空闲 + 竞态提权）中熄屏打断 Shizuku/进程
     private var wakeLock: PowerManager.WakeLock? = null
     private val logBuf = StringBuilder()
@@ -331,7 +336,12 @@ class MainActivity : AppCompatActivity() {
 
         // 主操作
         btnStart.setOnClickListener {
-            if (busy) return@setOnClickListener
+            if (busy || flowToken != 0L) return@setOnClickListener
+            if (rootDone) {
+                appendLog("IGNORED one-click: root already marked ready in this boot")
+                toast(getString(R.string.phase_rooted))
+                return@setOnClickListener
+            }
             // 点击即弹风险提示，3 秒倒计时后手动确认才继续
             showRiskDialog { checkAndStartFlow() }
         }
@@ -1604,11 +1614,17 @@ class MainActivity : AppCompatActivity() {
             // boot_id 一致才说明仍是同一次开机；完整重启后必然为 false
             val sameBoot = bootId != null && flagged && bootId == storedBoot
 
-            // sameBoot 只覆盖软重启瞬间 root shell 尚未恢复的窗口；
-            // 实际检测必须走 KernelSU su（本地 /system/bin/su + Shizuku su），
-            // 绝不能用 RootEngine.isRooted()：它会命中 [3/7] 残留的 14444 ueventd 域守护，
-            // 在 ko/su_compat 从未就绪时把失败流程误翻成「已 Root」。
-            val rooted = sameBoot || RootEngine.isKsuRootReady()
+            // 实际检测必须走 KernelSU su/内置守护，绝不能用 isRooted() 命中残留的 ueventd 域守护。
+            // 软重启后同一 boot_id 下若 Root 通道暂未恢复，先等待/尝试重建 90s；
+            // 恢复失败就如实显示未 Root，不再仅凭 sameBoot 把界面误标成已 Root。
+            var rooted = RootEngine.isKsuRootReady() || RootEngine.isHanSuAlive()
+            if (!rooted && sameBoot) {
+                appendLog("[SU] 检测到同一次开机但 Root 通道未恢复，等待并尝试重建 14444 守护…")
+                rooted = RootEngine.recoverAfterSoftReboot(90_000L)
+                if (!rooted) {
+                    appendLog("[SU] 软重启后 Root 通道恢复失败（kernelLoaded=${RootEngine.isKernelRootLoaded()}），判定 Root 已丢失")
+                }
+            }
             rootDone = rooted
             // 软重启会杀掉 14444 root_payload 守护进程；只要本开机周期已 Root 且内置 su 已掉，
             // 就借 Shizuku/本地 su 自动把 u:r:ksu:s0 域守护重建回来（有 5s 节流，正常在线时直接跳过）。
@@ -2308,6 +2324,10 @@ class MainActivity : AppCompatActivity() {
      * 不通过则静默 return（不弹提示、不写日志），攻击者改 smali 分支无效。
      */
     private fun checkAndStartFlow() {
+        if (busy || flowToken != 0L) {
+            appendLog("IGNORED risk-confirm restart: flow already active")
+            return
+        }
         // 管理器列表为空时直接阻止执行，弹窗提示先安装 KernelSU / SukiSU 管理器
         if (!requireRootManager()) {
             appendLog("BLOCKED 未检测到 KSU/SukiSU 管理器，请先安装管理器")
@@ -2346,12 +2366,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startFlow() {
+        val myToken = synchronized(flowStartLock) {
+            if (busy || flowToken != 0L || rootDone) {
+                appendLog("IGNORED duplicate startFlow: busy=$busy tokenActive=${flowToken != 0L} rootDone=$rootDone")
+                return
+            }
+            busy = true
+            val token = flowToken + 1L
+            flowToken = token
+            token
+        }
         val info = RootEngine.deviceInfo()
         if (!info.supportedKernel) {
+            synchronized(flowStartLock) {
+                busy = false
+                if (flowToken == myToken) flowToken = 0L
+            }
             appendLog("BLOCKED kernel mismatch, offsets would be invalid")
             return
         }
-        busy = true
         acquireWakeLock()
         flowFailed = false
         // 真正开始新一轮执行，清掉上一次的失败锁（正常路径下按钮已锁死无法进入此处；
@@ -2498,8 +2531,12 @@ class MainActivity : AppCompatActivity() {
                         Thread.sleep(1500)
                         // pwn_stage 拉起的 root_payload 是 u:r:ueventd:s0，Enforcing 下 shell 会卡死；
                         // 立即借已验证的 su -c 换成 u:r:ksu:s0 域守护，保证内置 han_su 真正可用。
-                        appendLog("[7/7] 重建 14444 守护为 ksu 域…")
-                        runCatching { RootEngine.ensureKsuContextDaemon() }
+                        if (!RootEngine.isHanSuAlive()) {
+                            appendLog("[7/7] 重建 14444 守护为 ksu 域…")
+                            runCatching { RootEngine.ensureKsuContextDaemon() }
+                        } else {
+                            appendLog("[7/7] 14444 守护已就绪，跳过重复重建")
+                        }
                         val shellRootReady = runCatching { RootEngine.isRootedViaSu() }.getOrDefault(false)
                         if (shellRootReady) {
                             appendLog("[7/7] Root su 已就绪")
@@ -2554,7 +2591,10 @@ class MainActivity : AppCompatActivity() {
                 // 所有 appendLog 已结束，此时按最终结果给本次尝试的日志改名。
                 // 成功判定用 logSuccess（仅 DONE 分支置 true），不再用 !flowFailed。
                 finalizeLogName(logSuccess, failReason, step, raceStage)
-                busy = false
+                synchronized(flowStartLock) {
+                    busy = false
+                    if (flowToken == myToken) flowToken = 0L
+                }
                 releaseWakeLock()
                 runOnUiThread {
                     if (flowFailed) setFlowFailed()

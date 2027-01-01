@@ -646,7 +646,9 @@ exit 0
         val scripts = listOf(
             "/data/local/tmp/han_post_sr_watchdog.sh" to POST_SOFT_REBOOT_WATCHDOG,
             "/data/adb/service.d/han_root_payload.sh" to SERVICE_D_SCRIPT,
-            "/data/adb/post-fs-data.d/han_root_payload.sh" to SERVICE_D_SCRIPT
+            "/data/adb/post-fs-data.d/han_root_payload.sh" to SERVICE_D_SCRIPT,
+            "/data/adb/ksu/service.d/han_root_payload.sh" to SERVICE_D_SCRIPT,
+            "/data/adb/ksu/post-fs-data.d/han_root_payload.sh" to SERVICE_D_SCRIPT
         )
         var ok = true
         for ((path, body) in scripts) {
@@ -2272,9 +2274,10 @@ done
         // 并 setenv(...,1) 覆盖外部传入的 env；旧实验包写入的 pwn_opts / pwn_crash_combo /
         // han_lsp_prestart* 与旧机型专用 payload 若不清理，会静默影响新版本的竞态参数。
         // 每次一键 Root 的 [1/7] 统一清掉，再释放当前包自带的全部二进制。
+        // 释放前先用 SIGKILL 清理残留进程并确认退出，避免 cp 时报 Text file busy 或新旧进程叠跑
+        killPwn(killPayload = true)
         exec(
-            "pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null; " +
-                // 【2026-12-29】删除前先备份上一次的 pwn_auto.log：若上次在 3/7 阶段被内核
+            // 【2026-12-29】删除前先备份上一次的 pwn_auto.log：若上次在 3/7 阶段被内核
                 // panic 重启打断，这份日志仍保留着重启前最后的 STEP/STEPB* 行，是唯一定位现场。
                 "if [ -s $DEV/pwn_auto.log ]; then cp -f $DEV/pwn_auto.log $DEV/pwn_prev.log; fi; " +
                 "rm -f $DEV/SLIDE_FLAG $DEV/ROOTED_FLAG $DEV/pwn_auto.log " +
@@ -2351,13 +2354,76 @@ done
         )
     }
 
+    /**
+     * 软重启（userspace reboot）后同一 boot_id 内恢复 Root 通道：
+     * 持续等待 su 就绪，并反复尝试把 14444 守护拉回 u:r:ksu:s0 域。
+     * 最多等待 timeoutMs；调用方据此决定界面显示“已 Root”还是“Root 已丢失”。
+     */
+    fun recoverAfterSoftReboot(timeoutMs: Long = 90_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var round = 0
+        while (System.currentTimeMillis() < deadline) {
+            if (isHanSuAlive() || isKsuRootReady()) return true
+            runCatching { ensureKsuContextDaemon() }
+            if (round == 0) runCatching { installSuReviveScripts() }
+            round++
+            if (System.currentTimeMillis() >= deadline) break
+            Thread.sleep(3000)
+        }
+        return isHanSuAlive() || isKsuRootReady()
+    }
+
+    /**
+     * 强制终止残留进程并确认全部退出：
+     * 旧版 `pkill -x pwn_stage` 默认发 SIGTERM，容易被进程自定义信号处理拦截导致残留。
+     * 统一改用 SIGKILL (-9) + /proc 下进程命令行兜底，并轮询确认 pgrep 清零。
+     * 返回 true 表示已彻底清零；返回 false 表示存在不可中断(D 态)等无法清理的残留进程。
+     */
+    private fun killPwn(killPayload: Boolean = true): Boolean {
+        val d = '$'.toString()
+        val targetCmd = if (killPayload) {
+            "pkill -9 -x pwn_stage 2>/dev/null; pkill -9 -x root_payload 2>/dev/null; " +
+                "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
+                "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
+                "case \"${d}a0\" in */pwn_stage|pwn_stage|*/root_payload|root_payload) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
+        } else {
+            "pkill -9 -x pwn_stage 2>/dev/null; " +
+                "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
+                "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
+                "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
+        }
+        repeat(15) { attempt ->
+            exec(targetCmd, timeoutMs = 8_000)
+            val alive = execSafe("pgrep -x pwn_stage 2>/dev/null").trim()
+            if (alive.isEmpty()) return true
+            if (attempt == 3 || attempt == 8) {
+                // 若残留进程已提权为 uid=0，普通 shell 杀不掉，尝试借 su 补发 SIGKILL
+                runCatching {
+                    if (killPayload) {
+                        exec("su -c 'pkill -9 -x pwn_stage 2>/dev/null; pkill -9 -x root_payload 2>/dev/null'", timeoutMs = 5_000)
+                    } else {
+                        exec("su -c 'pkill -9 -x pwn_stage 2>/dev/null'", timeoutMs = 5_000)
+                    }
+                }
+            }
+            Thread.sleep(200)
+        }
+        val remain = execSafe(
+            "for pid in ${d}(pgrep -x pwn_stage 2>/dev/null); do " +
+                "st=${d}(grep '^State:' /proc/${d}pid/status 2>/dev/null | awk '{print ${d}2}'); " +
+                "echo \"pid=${d}pid(state=${d}{st:-?})\"; done"
+        ).trim().replace('\n', ' ')
+        if (remain.isNotEmpty()) {
+            logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage 未退出：$remain")
+            return false
+        }
+        return true
+    }
+
     /** 执行提权：后台 setsid 启动 pwn_stage，轮询结果。
      *  统一走全量扫描；payload 内部已把实机验证成功的 CPU/delay 组合前置，
      *  既保留完整组合覆盖，又优先复现已知命中点。 */
     fun runExploit(onProgress: (String) -> Unit): Result<Unit> = runCatching {
-        fun killPwn() {
-            exec("pkill -x pwn_stage 2>/dev/null; pkill -x root_payload 2>/dev/null")
-        }
         // 【2026-12-24 20:23 旧方案教训，2026-12-25 纠正】
         // 旧 lgeTargeted 只看 19:15 一次成功 + 20:03 两次命中就锁死 {2,3,6,4} 非扫描模式
         // （并把 delay 缩到 40~80us、删掉 84~208us）。但 20:03 那两次其实全是 'B' 哨兵
@@ -2512,7 +2578,9 @@ done
             stageBBudgetMs: Long = 180_000L
         ): Boolean {
             onProgress(label)
-            killPwn()
+            if (!killPwn()) {
+                throw IllegalStateException("检测到上次残留进程无法退出（可能处于 D 态），请重启设备后再试")
+            }
             startStage(env)
             var deadline = System.currentTimeMillis() + timeoutMs
             // 【坑 2026-12-20】旧版用"日志文件字节数是否增长"判断是否有进展。但 payload
@@ -2618,7 +2686,9 @@ done
                         // 重试前把本次 Stage A 采样细节（STEPSCAN/STEPRING/STEPPIPE/STAGEA_INVALID）写进日志，
                         // 否则 STAGEA_INVALID 失败时日志里只有一行结果，看不到 recv/errno/slide 细节。
                         dumpDiagnostics(terminal)
-                        killPwn()
+                        if (!killPwn()) {
+                            throw IllegalStateException("旧 pwn_stage 进程未退出（可能已卡在内核 D 态），中止重试以避免并发冲突，请重启设备后再试")
+                        }
                         // 【2026-12-26 按用户要求】撤掉 App 层「危险描述符已隔离」守卫，
                         // QUARANTINE 后不再因 pgrep 仍存活而收口，按各机型策略继续自动重试。
                         // 多等一点让上一轮 2500+ io_uring 环释放的 slab 页真正归还 buddy
