@@ -51,6 +51,7 @@ private fun ModulePuzzleIcon(tint: Color) {
     }
 }
 
+@Composable
 private fun rememberPuzzlePath() = androidx.compose.runtime.remember {
     AndroidPath().apply {
         moveTo(20.5f, 11f)
