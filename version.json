@@ -1,7 +1,7 @@
 {
-  "tag": "v1.0.8",
-  "name": "HAN Root v1.0.8",
-  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.8",
-  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.8/HAN-Root-v1.0.8.apk",
-  "notes": "新增荣耀 90 Pro（REP-AN00）、X60 GT 10.0.0.175 适配与 Magic4 / Magic4 Pro（PR #6）；内置 han_su 与 14444 守护自愈、功能页网络状态卡片与手动修复网络、5.15.180 / 10.0.0.200 竞态相位兜底。"
+  "tag": "v1.0.9",
+  "name": "HAN Root v1.0.9",
+  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.9",
+  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.9/HAN-Root-v1.0.9.apk",
+  "notes": "合并 PR #9（单流程防重入与软重启真实通道恢复）；[6/7] 同步 ksud 初始化、7/7 主动重启并跳转 KernelSU 管理器；根治 14444 fd 泄漏与 han_su 45s 长命令超时；修复网络卡片/流量恢复与可分享功能日志；新增 ROD-W09 5.10.66、REA-AN00 5.10.236 新构建适配。"
 }

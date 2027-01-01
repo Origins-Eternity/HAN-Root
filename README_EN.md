@@ -84,7 +84,7 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 Requires Android SDK 35 and JDK 17; on Windows set `sdk.dir` in `local.properties` (this file is gitignored).
 
 The project uses Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5.
-`applicationId` is `com.sunday.hanroot`, `versionName` is `1.0.8`.
+`applicationId` is `com.sunday.hanroot`, `versionName` is `1.0.9`.
 
 ## Release signing
 
