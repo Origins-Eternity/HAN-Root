@@ -87,7 +87,7 @@ private fun ModulePuzzleIcon(tint: Color) {
         imageVector = ModulePuzzleVector,
         contentDescription = null,
         tint = tint,
-        modifier = Modifier.size(20.dp),
+        modifier = Modifier.size(18.dp),
     )
 }
 
@@ -246,7 +246,11 @@ fun FeatureTab(
                         icon = MiuixIcons.Symbol.Wifi73Bars,
                         label = stringResource(R.string.feature_net_iface),
                         value = state.netIface,
-                        accent = scheme.primary,
+                        // 网络图标随状态自动红/绿切换
+                        accent = if (!state.rootDone) semantics.neutral
+                        else if (state.netHealthy) semantics.ok else semantics.fail,
+                        valueColor = if (!state.rootDone) scheme.onSurface
+                        else if (state.netHealthy) semantics.ok else semantics.fail,
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     TelemetryRow(
@@ -328,13 +332,13 @@ private fun FeatureStatusRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .squircleBackground(container, 12.dp),
+                .size(34.dp)
+                .squircleBackground(container, 11.dp),
             contentAlignment = Alignment.Center,
         ) {
             icon(accent)
@@ -343,17 +347,19 @@ private fun FeatureStatusRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
+                fontSize = 12.sp,
+                color = scheme.onSurfaceVariantSummary,
+                maxLines = 1,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.5.sp,
-                color = scheme.onSurfaceVariantSummary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
             )
         }
         Spacer(Modifier.width(8.dp))

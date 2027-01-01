@@ -213,9 +213,7 @@ fun LogTab(
                     onClick = onToggleSort,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -359,8 +357,7 @@ private fun HistoryLogRow(
                     text = file.name,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
-                    // 仅用红/绿区分成功与失败，不显示额外状态徽标
-                    color = if (isSuccess || isFailed) accent else scheme.onSurface,
+                    color = scheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
