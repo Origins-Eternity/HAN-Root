@@ -738,8 +738,8 @@ LOG=/data/local/tmp/han_zn_activate.log
 # 【2027-01-01 LGE-AN00 v2】旧版固定 sleep 10 就自愈：HONOR zygote 重启要 30~60s 收敛，
 # 期间 netd/connectivity 未就绪 → 网络判定全错；su 兼容坏了只报不修（实测 13:36
 # "sh: su: inaccessible or not found"）；WiFi 默认路由丢了从不补回（step 0 只是缓存网关）。
-# 三个缺口都在这里修：①等 system_server+netd 收敛再动手 ②su 缺失从管理器 APK 重装 ksud
-# ③无默认路由时用缓存网关补回，仍不通才 ctl.restart netd。
+# 三个缺口在这里修：①等 system_server+netd 收敛再动手 ②su 缺失从管理器 APK 重装 ksud
+# ③【2027-01-01 用户约定】网络修复一律手动执行（功能页修复网络按钮），自愈只做只读状态记录
 # 1) 等 system 收敛（最多 120s）：system_server 起来且 netd running 再 +5s 稳定期
 t=0
 SS=""
@@ -831,56 +831,12 @@ else
     fi
   fi
 fi
-# 4) 网络自愈：netd 存活 → WiFi 接口无默认路由时用 step 0 缓存的网关补回 →
-#    ping 不通才 ctl.restart netd 兜底并重补路由（不动 WiFi 驱动、不重连）
+# 4) 【2027-01-01 用户约定】网络修复一律手动执行（功能页「修复网络」按钮），
+#    自愈不做任何自动网络动作（不补路由、不重启 netd、不动 WiFi），只读记录状态供排查。
 N=${'$'}(getprop init.svc.netd 2>/dev/null)
-if [ "${'$'}N" != "running" ]; then
-  setprop ctl.start netd 2>/dev/null
-  echo "POST_ZYGOTE_NETD_START n=${'$'}N ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  sleep 3
-fi
-IFACE=""
-for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
-  [ -d "${'$'}d" ] || continue
-  n=${'$'}{d##*/}
-  if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
-  [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
-done
-echo "HEAL2_IFACE=${'$'}{IFACE:-none}" >> "${'$'}LOG"
-if [ -n "${'$'}IFACE" ]; then
-  HAS_ROUTE=${'$'}(ip -4 route show table all 2>/dev/null | grep -c "default .* dev ${'$'}IFACE")
-  if [ "${'$'}HAS_ROUTE" = "0" ]; then
-    GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
-    if [ -z "${'$'}GW" ]; then
-      GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "dev ${'$'}IFACE" | sed -n 's/.*via \([0-9.]*\).*/\1/p')
-    fi
-    if [ -n "${'$'}GW" ]; then
-      ip route replace default via "${'$'}GW" dev "${'$'}IFACE" 2>/dev/null
-      echo "HEAL2_ROUTE_ADDED gw=${'$'}GW ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    else
-      echo "HEAL2_NO_GATEWAY" >> "${'$'}LOG"
-    fi
-  fi
-  if ping -I "${'$'}IFACE" -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; then
-    echo "HEAL2_NET_OK iface=${'$'}IFACE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  else
-    echo "HEAL2_NET_FAIL -> restart netd + 重补路由 ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    setprop ctl.restart netd 2>/dev/null
-    sleep 6
-    HAS_ROUTE=${'$'}(ip -4 route show table all 2>/dev/null | grep -c "default .* dev ${'$'}IFACE")
-    if [ "${'$'}HAS_ROUTE" = "0" ]; then
-      GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
-      [ -n "${'$'}GW" ] && ip route replace default via "${'$'}GW" dev "${'$'}IFACE" 2>/dev/null
-    fi
-    if ping -I "${'$'}IFACE" -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; then
-      echo "HEAL2_NET_RECOVERED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    else
-      echo "HEAL2_NET_STILL_FAIL（请到功能页手动修复网络）" >> "${'$'}LOG"
-    fi
-  fi
-fi
 DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
-echo "HEAL2_DONE defnet=${'$'}{DEFNET_ID:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+echo "HEAL2_NET_STATUS netd=${'$'}N defnet=${'$'}{DEFNET_ID:-none}（网络修复由用户手动执行） ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+echo "HEAL2_DONE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 HEAL_EOF
 chmod 755 /data/local/tmp/han_post_zygote_heal.sh
 setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
