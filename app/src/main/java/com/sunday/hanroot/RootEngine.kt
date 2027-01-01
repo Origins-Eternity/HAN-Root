@@ -735,11 +735,34 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
 #!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
-sleep 10
-if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-  echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-else
-  echo "POST_ZYGOTE_DAEMON_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 【2027-01-01 LGE-AN00 v2】旧版固定 sleep 10 就自愈：HONOR zygote 重启要 30~60s 收敛，
+# 期间 netd/connectivity 未就绪 → 网络判定全错；su 兼容坏了只报不修（实测 13:36
+# "sh: su: inaccessible or not found"）；WiFi 默认路由丢了从不补回（step 0 只是缓存网关）。
+# 三个缺口都在这里修：①等 system_server+netd 收敛再动手 ②su 缺失从管理器 APK 重装 ksud
+# ③无默认路由时用缓存网关补回，仍不通才 ctl.restart netd。
+# 1) 等 system 收敛（最多 120s）：system_server 起来且 netd running 再 +5s 稳定期
+t=0
+SS=""
+N=""
+while [ ${'$'}t -lt 120 ]; do
+  SS=${'$'}(pidof system_server 2>/dev/null)
+  N=${'$'}(getprop init.svc.netd 2>/dev/null)
+  [ -n "${'$'}SS" ] && [ "${'$'}N" = "running" ] && break
+  sleep 1
+  t=${'$'}((t+1))
+done
+sleep 5
+echo "HEAL2_CONVERGED t=${'$'}t ss=${'$'}{SS:-none} netd=${'$'}{N:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 2) 14444 守护自愈（3 轮，每轮间隔 8s）：旧版只试 1 次，zygote 重启初期系统在抖动容易全落空
+r=0
+REBUILT=0
+while [ ${'$'}r -lt 3 ]; do
+  if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
+    REBUILT=1
+    echo "POST_ZYGOTE_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    break
+  fi
+  echo "POST_ZYGOTE_DAEMON_MISSING round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   for p in /proc/[0-9]*; do
     pid=${'$'}{p##*/}
     IFS= read -r -d '' a0 < "${'$'}p/cmdline" 2>/dev/null || continue
@@ -755,28 +778,109 @@ else
     sleep 0.3
     i=${'$'}((i+1))
   done
-  if timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  else
-    echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  fi
+  timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && { REBUILT=1; break; }
+  r=${'$'}((r+1))
+  [ ${'$'}r -lt 3 ] && sleep 8
+done
+if [ "${'$'}REBUILT" = "1" ]; then
+  echo "POST_ZYGOTE_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "POST_ZYGOTE_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 fi
+# 3) su 兼容自愈：/system/bin/su 不可用时检查 ko 与 /data/adb/ksud，
+#    ksud 缺失/不可执行就从管理器 APK 重装（对齐 App 内 repairSuCompat 的原子重装）
 if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
   echo "POST_ZYGOTE_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 else
   echo "POST_ZYGOTE_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  if ! grep -qi kernelsu /proc/modules 2>/dev/null; then
+    echo "POST_ZYGOTE_KO_GONE（内核模块已不在，su 无法本地修复，需重新一键 Root）" >> "${'$'}LOG"
+  else
+    MGR=""
+    for pkg in com.sukisu.nova com.sukisu.nova.pr com.sukisu.ultra com.sukisu.ultra.pr com.sukisu.bakasu com.bakasu.manager com.resukisu.manager me.weishu.kernelsu me.weishu.kernelsu.nova me.weishu.kernelsu.next com.rifsxd.ksunext; do
+      p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
+      [ -n "${'$'}p" ] && MGR="${'$'}p" && break
+    done
+    SO=""
+    if [ -n "${'$'}MGR" ]; then
+      for abi in arm64-v8a arm64; do
+        for name in libksud.so libapd.so; do
+          if unzip -l "${'$'}MGR" 2>/dev/null | grep -q "lib/${'$'}abi/${'$'}name"; then SO="lib/${'$'}abi/${'$'}name"; break 2; fi
+        done
+      done
+    fi
+    if [ -n "${'$'}MGR" ] && [ -n "${'$'}SO" ]; then
+      unzip -p "${'$'}MGR" "${'$'}SO" > /data/adb/ksud.hannew 2>/dev/null
+      if [ -s /data/adb/ksud.hannew ]; then
+        chmod 755 /data/adb/ksud.hannew
+        chown 0:0 /data/adb/ksud.hannew 2>/dev/null
+        restorecon /data/adb/ksud.hannew 2>/dev/null
+        mv -f /data/adb/ksud.hannew /data/adb/ksud
+        echo "POST_ZYGOTE_KSUD_REINSTALL size=${'$'}(stat -c %s /data/adb/ksud 2>/dev/null)" >> "${'$'}LOG"
+      else
+        rm -f /data/adb/ksud.hannew
+        echo "POST_ZYGOTE_KSUD_EXTRACT_FAIL" >> "${'$'}LOG"
+      fi
+    else
+      echo "POST_ZYGOTE_KSUD_MGR_NOT_FOUND mgr=${'$'}{MGR:-none}" >> "${'$'}LOG"
+    fi
+    if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
+      echo "POST_ZYGOTE_SU_REPAIRED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "POST_ZYGOTE_SU_STILL_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    fi
+  fi
 fi
+# 4) 网络自愈：netd 存活 → WiFi 接口无默认路由时用 step 0 缓存的网关补回 →
+#    ping 不通才 ctl.restart netd 兜底并重补路由（不动 WiFi 驱动、不重连）
 N=${'$'}(getprop init.svc.netd 2>/dev/null)
 if [ "${'$'}N" != "running" ]; then
   setprop ctl.start netd 2>/dev/null
   echo "POST_ZYGOTE_NETD_START n=${'$'}N ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-else
-  echo "POST_ZYGOTE_NETD_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  sleep 3
+fi
+IFACE=""
+for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
+  [ -d "${'$'}d" ] || continue
+  n=${'$'}{d##*/}
+  if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then IFACE="${'$'}n"; break; fi
+  [ -z "${'$'}IFACE" ] && IFACE="${'$'}n"
+done
+echo "HEAL2_IFACE=${'$'}{IFACE:-none}" >> "${'$'}LOG"
+if [ -n "${'$'}IFACE" ]; then
+  HAS_ROUTE=${'$'}(ip -4 route show table all 2>/dev/null | grep -c "default .* dev ${'$'}IFACE")
+  if [ "${'$'}HAS_ROUTE" = "0" ]; then
+    GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+    if [ -z "${'$'}GW" ]; then
+      GW=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "dev ${'$'}IFACE" | sed -n 's/.*via \([0-9.]*\).*/\1/p')
+    fi
+    if [ -n "${'$'}GW" ]; then
+      ip route replace default via "${'$'}GW" dev "${'$'}IFACE" 2>/dev/null
+      echo "HEAL2_ROUTE_ADDED gw=${'$'}GW ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "HEAL2_NO_GATEWAY" >> "${'$'}LOG"
+    fi
+  fi
+  if ping -I "${'$'}IFACE" -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; then
+    echo "HEAL2_NET_OK iface=${'$'}IFACE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "HEAL2_NET_FAIL -> restart netd + 重补路由 ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    setprop ctl.restart netd 2>/dev/null
+    sleep 6
+    HAS_ROUTE=${'$'}(ip -4 route show table all 2>/dev/null | grep -c "default .* dev ${'$'}IFACE")
+    if [ "${'$'}HAS_ROUTE" = "0" ]; then
+      GW=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+      [ -n "${'$'}GW" ] && ip route replace default via "${'$'}GW" dev "${'$'}IFACE" 2>/dev/null
+    fi
+    if ping -I "${'$'}IFACE" -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; then
+      echo "HEAL2_NET_RECOVERED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "HEAL2_NET_STILL_FAIL（请到功能页手动修复网络）" >> "${'$'}LOG"
+    fi
+  fi
 fi
 DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
-WLAN_IP=${'$'}(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
-RMNET_IP=${'$'}(ip -4 addr show 2>/dev/null | grep -oE 'inet [0-9.]+ [^ ]*rmnet[^ ]*' | head -1)
-echo "POST_ZYGOTE_NET defnet=${'$'}{DEFNET_ID:-none} wlan=${'$'}{WLAN_IP:-none} rmnet=${'$'}{RMNET_IP:-none} netd=${'$'}N" >> "${'$'}LOG"
+echo "HEAL2_DONE defnet=${'$'}{DEFNET_ID:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 HEAL_EOF
 chmod 755 /data/local/tmp/han_post_zygote_heal.sh
 setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
