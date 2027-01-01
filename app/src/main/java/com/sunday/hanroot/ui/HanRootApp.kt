@@ -2,12 +2,6 @@ package com.sunday.hanroot.ui
 
 import android.app.Activity
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -15,10 +9,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -41,17 +35,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.toRect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
 import androidx.core.view.WindowCompat
 import com.sunday.hanroot.R
 import com.sunday.hanroot.RootEngine
@@ -59,14 +49,17 @@ import com.sunday.hanroot.ui.liquid.IosFloatingBottomBar
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBarItem
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -219,14 +212,15 @@ fun HanRootApp(
                                                 backdrop = contentBackdrop,
                                                 onClick = { powerMenuOpen = true },
                                             )
-                                            FloatingOptionMenu(
-                                                expanded = powerMenuOpen,
-                                                anchor = powerAnchor,
+                                            GlassOptionMenu(
+                                                show = powerMenuOpen,
+                                                anchorBounds = powerAnchor,
+                                                backdrop = contentBackdrop,
                                                 onDismiss = { powerMenuOpen = false },
                                                 options = listOf(
-                                                    Triple("soft", stringResource(R.string.soft_restart), semantics.neutral),
-                                                    Triple("restart", stringResource(R.string.restart), semantics.warn),
-                                                    Triple("off", stringResource(R.string.power_off), semantics.fail),
+                                                    Triple("soft", stringResource(R.string.soft_restart), true),
+                                                    Triple("restart", stringResource(R.string.restart), true),
+                                                    Triple("off", stringResource(R.string.power_off), true),
                                                 ),
                                                 onSelect = { key ->
                                                     when (key) {
@@ -253,14 +247,15 @@ fun HanRootApp(
                                                     iconSize = 21.dp,
                                                     onClick = { filterMenuOpen = true },
                                                 )
-                                                FloatingOptionMenu(
-                                                    expanded = filterMenuOpen,
-                                                    anchor = filterAnchor,
+                                                GlassOptionMenu(
+                                                    show = filterMenuOpen,
+                                                    anchorBounds = filterAnchor,
+                                                    backdrop = contentBackdrop,
                                                     onDismiss = { filterMenuOpen = false },
                                                     options = listOf(
-                                                        Triple("all", stringResource(R.string.history_filter_all), MiuixTheme.colorScheme.onSurface),
-                                                        Triple("success", stringResource(R.string.history_filter_success), MiuixTheme.colorScheme.onSurface),
-                                                        Triple("failed", stringResource(R.string.history_filter_failed), MiuixTheme.colorScheme.onSurface),
+                                                        Triple("all", stringResource(R.string.history_filter_all), true),
+                                                        Triple("success", stringResource(R.string.history_filter_success), true),
+                                                        Triple("failed", stringResource(R.string.history_filter_failed), true),
                                                     ),
                                                     selectedKey = state.historyFilter,
                                                     onSelect = { controller.setHistoryFilter(it) },
@@ -425,15 +420,17 @@ fun HanRootApp(
                     val compat194 = stringResource(R.string.compat_ok)
                     val compat180 = stringResource(R.string.compat_ok_515180)
                     val compat510 = stringResource(R.string.compat_ok_510)
-                    FloatingOptionMenu(
-                        expanded = compatMenuOpen,
-                        anchor = powerAnchor,
-                        onDismiss = { compatMenuOpen = false },
-                        options = listOf(
-                            Triple("515194", compat194, semantics.neutral),
-                            Triple("515180", compat180, semantics.neutral),
-                            Triple("510", compat510, semantics.neutral),
-                        ),
+                    Box {
+                        GlassOptionMenu(
+                            show = compatMenuOpen,
+                            anchorBounds = powerAnchor,
+                            backdrop = contentBackdrop,
+                            onDismiss = { compatMenuOpen = false },
+                            options = listOf(
+                                Triple("515194", compat194, state.kernelMode == RootEngine.KernelMode.TARGET_515194),
+                                Triple("515180", compat180, state.kernelMode == RootEngine.KernelMode.TARGET_515180),
+                                Triple("510", compat510, state.kernelMode == RootEngine.KernelMode.KSU_510),
+                            ),
                         selectedKey = when (state.kernelMode) {
                             RootEngine.KernelMode.TARGET_515194 -> "515194"
                             RootEngine.KernelMode.TARGET_515180 -> "515180"
@@ -449,8 +446,8 @@ fun HanRootApp(
                                 },
                             )
                         },
-                        onlySelectedClickable = true,
-                    )
+                        )
+                    }
 
                     // 全套液态玻璃弹层挂在 Scaffold 作用域内以接入 MiuixPopupHost
                     HanRootDialogs(
@@ -466,71 +463,34 @@ fun HanRootApp(
     }
 }
 
-/** 无图标的悬浮选项菜单：与 Miuix 下拉一致的缩放淡入动画 + 锚定触发控件下方 */
+/** 与设置页「外观模式」完全一致的 Miuix 玻璃下拉选项（无图标、原生剪裁揭示动画与定位） */
 @Composable
-private fun FloatingOptionMenu(
-    expanded: Boolean,
-    anchor: Rect,
+private fun BoxScope.GlassOptionMenu(
+    show: Boolean,
+    anchorBounds: Rect,
+    backdrop: Backdrop?,
     onDismiss: () -> Unit,
-    options: List<Triple<String, String, Color>>,
+    options: List<Triple<String, String, Boolean>>,
     selectedKey: String? = null,
-    onlySelectedClickable: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
-    val scheme = MiuixTheme.colorScheme
-    val density = LocalDensity.current
-    val menuWidth = 190.dp
-    val offsetX = if (anchor == Rect.Zero) 0 else (anchor.right - with(density) { menuWidth.toPx() }).toInt().coerceAtLeast(8)
-    val offsetY = if (anchor == Rect.Zero) 52 else anchor.bottom.toInt() + 6
-    if (!expanded) return
-    Popup(
-        alignment = Alignment.TopStart,
-        offset = IntOffset(offsetX, offsetY),
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
-    ) {
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(animationSpec = tween(150)) +
-                scaleIn(
-                    initialScale = 0.9f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
-                    animationSpec = tween(180),
-                ),
-            exit = fadeOut(animationSpec = tween(120)) +
-                scaleOut(
-                    targetScale = 0.95f,
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f),
-                    animationSpec = tween(120),
-                ),
-        ) {
-            Card(
-                modifier = Modifier.width(menuWidth),
-                cornerRadius = 16.dp,
-            ) {
-                options.forEachIndexed { idx, (key, label, color) ->
-                    val selected = key == selectedKey
-                    val enabled = !onlySelectedClickable || selected
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (enabled) Modifier.clickable { onSelect(key); onDismiss() } else Modifier)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 14.sp,
-                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                            else androidx.compose.ui.text.font.FontWeight.Normal,
-                            color = if (selected) scheme.primary else color,
-                        )
-                    }
-                    if (idx != options.lastIndex) {
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
-                    }
-                }
-            }
-        }
+    val items = options.map { (key, label, enabled) ->
+        DropdownItem(
+            text = label,
+            enabled = enabled,
+            selected = key == selectedKey,
+            onClick = {
+                onSelect(key)
+                onDismiss()
+            },
+        )
     }
+    GlassDropdownPopup(
+        entry = DropdownEntry(items = items),
+        show = show,
+        onDismissRequest = onDismiss,
+        anchorBounds = anchorBounds,
+        backdrop = backdrop,
+        collapseOnSelection = true,
+    )
 }
