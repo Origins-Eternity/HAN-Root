@@ -3287,11 +3287,15 @@ done
     var lastKsuActive: Boolean = false
         private set
 
-    /** 重启 KSU 管理器，使其从新加载的 ko 拿到 [ksu_driver] fd 并刷新首页「工作中」状态 */
+    /**
+     * 重启 KSU 管理器，使其从新加载的 ko 拿到 [ksu_driver] fd 并刷新首页「工作中」状态。
+     * 只做 force-stop，启动交由 App 侧 openRootManager() 的 LaunchIntent 完成；
+     * 不用 monkey（荣耀 Android 15 上输出 bash arg: 且启动行为不可控，实测跳转黑屏）。
+     */
     fun restartRootManager(pkg: String) {
         if (pkg.isBlank()) return
         runCatching {
-            execSu("am force-stop $pkg; monkey -p $pkg -c android.intent.category.LAUNCHER 1", 10_000)
+            execSu("am force-stop $pkg", 10_000)
         }
     }
 
