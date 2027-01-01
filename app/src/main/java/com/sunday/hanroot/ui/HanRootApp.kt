@@ -212,7 +212,7 @@ fun HanRootApp(
                                 0 -> {
                                     {
                                         Box(modifier = Modifier.onGloballyPositioned {
-                                            powerAnchor = it.boundsInWindow().toRect()
+                                            powerAnchor = it.boundsInWindow()
                                         }) {
                                             HanTopBarActionButton(
                                                 symbol = MiuixIcons.Symbol.Power,
@@ -244,7 +244,7 @@ fun HanRootApp(
                                         if (state.logSubTab == 1) {
                                             // 历史档案：右上角筛选按钮（全部日志 / 成功 / 失败）
                                             Box(modifier = Modifier.onGloballyPositioned {
-                                                filterAnchor = it.boundsInWindow().toRect()
+                                                filterAnchor = it.boundsInWindow()
                                             }) {
                                                 HanTopBarActionButton(
                                                     symbol = MiuixIcons.Symbol.Filter,
