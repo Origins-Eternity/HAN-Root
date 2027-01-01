@@ -141,5 +141,5 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — decisive: provided the ko, BTF alignment and troubleshooting notes
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko source baseline
 - [KernelSU](https://github.com/tiann/KernelSU) (GPL-3.0) — origin of the root solution
-- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Ultra/SukiSU-Ultra) — final manager (uapi6)
+- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — final manager (uapi6)
 - [HOneClick](https://github.com/search?q=HOneClick) — symbol relocation algorithm reference
