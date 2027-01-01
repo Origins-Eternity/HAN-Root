@@ -735,6 +735,8 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
 #!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
+# v4（2027-01-01）：在 v3 基础上按用户要求把网络恢复（补默认路由/MULTICAST/移动数据开关）
+# 写入 LSP 修复后软重启自动执行；重启 netd 兜底仍保留手动（功能页「修复网络」）。
 # v3（2027-01-01 LGE-AN00 丢 root 盲修）：v2 之后 LGE 仍丢 root，加固三点：
 # ①守护重建前先轮询 14444 端口释放、TERM 不退且非 D 态再 SIGKILL（v2 只 sleep 0.5 就重启，
 #   端口被旧守护占住时新进程 bind 失败直接退出，3 轮全 UNHEALED）；
@@ -863,10 +865,111 @@ done
 [ "${'$'}REBUILT" = "0" ] && echo "HEAL3_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 # 3) su 链路检查/修复（重装 ksud -> 补跑 late-load -> 明确 KO_GONE）
 FIX_SU
-# 4) 网络只读状态记录（【2027-01-01 用户约定】网络修复一律手动执行）
-N=${'$'}(getprop init.svc.netd 2>/dev/null)
-DEFNET_ID=${'$'}(dumpsys connectivity 2>/dev/null | sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' | head -1)
-echo "HEAL3_NET_STATUS netd=${'$'}N defnet=${'$'}{DEFNET_ID:-none}（网络修复由用户手动执行） ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 4) 网络恢复自动执行（2027-01-01 用户要求：对齐功能页 fixNetwork 的轻量流程自动跑——
+#    补默认路由/MULTICAST/移动数据开关；但【重启 netd 兜底保留手动】，绝不自动 ctl.restart netd）
+NET_IFACE=""
+for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
+  [ -d "${'$'}d" ] || continue
+  n=${'$'}{d##*/}
+  if ip -4 addr show "${'$'}n" 2>/dev/null | grep -q 'inet '; then NET_IFACE="${'$'}n"; break; fi
+  [ -z "${'$'}NET_IFACE" ] && NET_IFACE="${'$'}n"
+done
+get_defnet() {
+  dumpsys connectivity > /data/local/tmp/han_dc_heal.txt 2>/dev/null
+  DEFNET_ID=${'$'}(sed -n 's/.*Active default network: \([0-9]*\).*/\1/p' /data/local/tmp/han_dc_heal.txt | head -1)
+  DEFNET=none
+  if [ -n "${'$'}DEFNET_ID" ]; then
+    case "${'$'}(grep -m1 "NetworkAgentInfo{network{${'$'}DEFNET_ID}" /data/local/tmp/han_dc_heal.txt)" in
+      *WIFI*) DEFNET=wifi ;;
+      *CELLULAR*) DEFNET=cellular ;;
+      *) DEFNET=other ;;
+    esac
+  fi
+}
+mobile_recover() {
+  OUT=${'$'}(timeout 5 svc data disable 2>&1)
+  case "${'$'}OUT" in
+    *"Failure calling service phone"*|*"Can't find service: phone"*)
+      echo "HEAL4_MOBILE_PHONE_UNAVAILABLE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+      return 0 ;;
+  esac
+  sleep 2
+  timeout 5 svc data enable 2>&1 >/dev/null
+  sleep 4
+}
+get_defnet
+if [ -z "${'$'}NET_IFACE" ]; then
+  echo "HEAL4_NET no_wifi_iface defnet=${'$'}DEFNET ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  if [ "${'$'}DEFNET" = "none" ]; then
+    mobile_recover
+    get_defnet
+    echo "HEAL4_MOBILE_RECOVER defnet_after=${'$'}DEFNET" >> "${'$'}LOG"
+  fi
+  if [ "${'$'}DEFNET" = "none" ]; then
+    echo "HEAL4_NETD_NEED_MANUAL（无默认网络且无 WiFi 接口：重启 netd 兜底保留手动，请到功能页修复网络）" >> "${'$'}LOG"
+  fi
+else
+  IPADDR=${'$'}(ip -4 addr show "${'$'}NET_IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+  if [ -n "${'$'}IPADDR" ]; then
+    SUBNET=${'$'}(echo "${'$'}IPADDR" | cut -d. -f1-3)
+    GW=""
+    CAND=${'$'}(cat /data/local/tmp/han_wifi_gw 2>/dev/null | tr -d ' \r\n')
+    [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
+    if [ -z "${'$'}GW" ]; then
+      CAND=${'$'}(ip -4 route show table all 2>/dev/null | grep -m1 "default via .* dev ${'$'}NET_IFACE" | sed -n 's/.*default via \([0-9.]*\).*/\1/p')
+      [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
+    fi
+    if [ -z "${'$'}GW" ]; then
+      CAND=${'$'}(getprop dhcp.${'$'}NET_IFACE.gateway 2>/dev/null)
+      [ -n "${'$'}CAND" ] && [ "${'$'}(echo "${'$'}CAND" | cut -d. -f1-3)" = "${'$'}SUBNET" ] && GW="${'$'}CAND"
+    fi
+    [ -z "${'$'}GW" ] && GW="${'$'}SUBNET.1"
+    TABLES=${'$'}(ip rule 2>/dev/null | grep "oif ${'$'}NET_IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
+    [ -z "${'$'}TABLES" ] && TABLES=${'$'}(ip rule 2>/dev/null | grep "${'$'}NET_IFACE" | grep -o 'lookup [^ ]*' | awk '{print ${'$'}2}' | sort -u)
+    [ -z "${'$'}TABLES" ] && TABLES="${'$'}NET_IFACE"
+    HAS_DEFAULT=0
+    for t in ${'$'}TABLES main; do
+      if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
+    done
+    if [ "${'$'}HAS_DEFAULT" = "1" ]; then
+      echo "HEAL4_ROUTE_ALREADY_OK iface=${'$'}NET_IFACE gw=${'$'}GW" >> "${'$'}LOG"
+    else
+      for try in 1 2 3 4; do
+        sleep 2
+        HAS_DEFAULT=0
+        for t in ${'$'}TABLES main; do
+          if ip -4 route show table "${'$'}t" 2>/dev/null | grep -q '^default '; then HAS_DEFAULT=1; break; fi
+        done
+        if [ "${'$'}HAS_DEFAULT" = "1" ]; then
+          echo "HEAL4_ROUTE_OK try=${'$'}try ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+          break
+        fi
+        for t in ${'$'}TABLES main; do
+          ip route replace default via "${'$'}GW" dev "${'$'}NET_IFACE" table "${'$'}t" 2>/tmp/han_net_err
+          rc=${'$'}?
+          echo "HEAL4_ROUTE_RESTORE try=${'$'}try table=${'$'}t rc=${'$'}rc err=${'$'}(cat /tmp/han_net_err 2>/dev/null)" >> "${'$'}LOG"
+        done
+      done
+    fi
+    if ! ip link show dev "${'$'}NET_IFACE" 2>/dev/null | grep -qi MULTICAST; then
+      ip link set dev "${'$'}NET_IFACE" multicast on 2>/dev/null
+      echo "HEAL4_MULTICAST_ON" >> "${'$'}LOG"
+    fi
+    if ping -I "${'$'}NET_IFACE" -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; then
+      echo "HEAL4_NET_OK iface=${'$'}NET_IFACE ip=${'$'}IPADDR gw=${'$'}GW ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+    else
+      echo "HEAL4_NET_FAIL iface=${'$'}NET_IFACE ip=${'$'}IPADDR gw=${'$'}GW（重启 netd 兜底保留手动，请到功能页修复网络）" >> "${'$'}LOG"
+    fi
+  else
+    echo "HEAL4_WIFI_NO_IP iface=${'$'}NET_IFACE（重启 netd 兜底保留手动，请到功能页修复网络）" >> "${'$'}LOG"
+  fi
+  # 默认网络缺失时切一次移动数据开关（不重启 netd）
+  if [ "${'$'}DEFNET" = "none" ]; then
+    mobile_recover
+    get_defnet
+    echo "HEAL4_MOBILE_RECOVER defnet_after=${'$'}DEFNET" >> "${'$'}LOG"
+  fi
+fi
 # 5) 复核 3 轮 × 20s：system 收敛期自愈可能被冲掉，任何一轮 14444 死了就再修 + su 再查
 v=0
 while [ ${'$'}v -lt 3 ]; do
