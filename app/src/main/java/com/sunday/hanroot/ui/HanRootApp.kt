@@ -2,6 +2,7 @@ package com.sunday.hanroot.ui
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,13 +32,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
 import androidx.core.view.WindowCompat
 import com.sunday.hanroot.R
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBar
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBarItem
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -49,6 +54,7 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Power
@@ -102,6 +108,7 @@ fun HanRootApp(
     val state = controller.uiState
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var filterMenuOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(controller, snackbarHostState) {
         controller.onShowMessage = { msg ->
@@ -190,20 +197,81 @@ fun HanRootApp(
                                 }
                                 1 -> {
                                     {
-                                        HanTopBarActionButton(
-                                            symbol = MiuixIcons.Symbol.Copy,
-                                            backdrop = contentBackdrop,
-                                            buttonSize = 44.dp,
-                                            iconSize = 21.dp,
-                                            onClick = { controller.copyLog() },
-                                        )
-                                        HanTopBarActionButton(
-                                            symbol = MiuixIcons.Symbol.Share,
-                                            backdrop = contentBackdrop,
-                                            buttonSize = 44.dp,
-                                            iconSize = 21.dp,
-                                            onClick = { controller.shareCurrentLog() },
-                                        )
+                                        if (state.logSubTab == 1) {
+                                            // 历史档案：右上角筛选按钮（全部日志 / 成功 / 失败）
+                                            Box {
+                                                HanTopBarActionButton(
+                                                    symbol = MiuixIcons.Symbol.Filter,
+                                                    backdrop = contentBackdrop,
+                                                    buttonSize = 44.dp,
+                                                    iconSize = 21.dp,
+                                                    onClick = { filterMenuOpen = true },
+                                                )
+                                                if (filterMenuOpen) {
+                                                    Popup(
+                                                        alignment = Alignment.TopEnd,
+                                                        offset = IntOffset(0, 52),
+                                                        onDismissRequest = { filterMenuOpen = false },
+                                                    ) {
+                                                        val opts = listOf(
+                                                            "all" to R.string.history_filter_all,
+                                                            "success" to R.string.history_filter_success,
+                                                            "failed" to R.string.history_filter_failed,
+                                                        )
+                                                        Card(
+                                                            modifier = Modifier.fillMaxWidth(0.45f),
+                                                            cornerRadius = 16.dp,
+                                                        ) {
+                                                            opts.forEachIndexed { idx, (key, labelRes) ->
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .clickable {
+                                                                            controller.setHistoryFilter(key)
+                                                                            filterMenuOpen = false
+                                                                        }
+                                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                ) {
+                                                                    Text(
+                                                                        text = stringResource(labelRes),
+                                                                        fontSize = 14.sp,
+                                                                        fontWeight = if (state.historyFilter == key) {
+                                                                            androidx.compose.ui.text.font.FontWeight.SemiBold
+                                                                        } else {
+                                                                            androidx.compose.ui.text.font.FontWeight.Normal
+                                                                        },
+                                                                        color = if (state.historyFilter == key) {
+                                                                            MiuixTheme.colorScheme.primary
+                                                                        } else {
+                                                                            MiuixTheme.colorScheme.onSurface
+                                                                        },
+                                                                    )
+                                                                }
+                                                                if (idx != opts.lastIndex) {
+                                                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            HanTopBarActionButton(
+                                                symbol = MiuixIcons.Symbol.Copy,
+                                                backdrop = contentBackdrop,
+                                                buttonSize = 44.dp,
+                                                iconSize = 21.dp,
+                                                onClick = { controller.copyLog() },
+                                            )
+                                            HanTopBarActionButton(
+                                                symbol = MiuixIcons.Symbol.Share,
+                                                backdrop = contentBackdrop,
+                                                buttonSize = 44.dp,
+                                                iconSize = 21.dp,
+                                                onClick = { controller.shareCurrentLog() },
+                                            )
+                                        }
                                     }
                                 }
                                 2 -> {
@@ -313,10 +381,7 @@ fun HanRootApp(
                                 listState = logListState,
                                 contentPadding = innerPadding,
                                 onSelectSubTab = { controller.selectLogSubTab(it) },
-                                onCopyLog = { controller.copyLog() },
-                                onShareLog = { controller.shareCurrentLog() },
                                 onToggleSort = { controller.toggleHistorySort() },
-                                onSelectFilter = { controller.setHistoryFilter(it) },
                                 onViewFile = { controller.viewHistoryFile(it) },
                                 onShareFile = { controller.shareLogFile(it) },
                             )

@@ -70,10 +70,7 @@ fun LogTab(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onSelectSubTab: (Int) -> Unit,
-    onCopyLog: () -> Unit,
-    onShareLog: () -> Unit,
     onToggleSort: () -> Unit,
-    onSelectFilter: (String) -> Unit,
     onViewFile: (File) -> Unit,
     onShareFile: (File) -> Unit,
 ) {
@@ -82,14 +79,6 @@ fun LogTab(
         stringResource(R.string.log_live_tab),
         stringResource(R.string.log_history_tab),
     )
-
-    val filterKeys = remember { listOf("all", "success", "failed") }
-    val filterLabels = listOf(
-        stringResource(R.string.history_filter_all),
-        stringResource(R.string.history_filter_success),
-        stringResource(R.string.history_filter_failed),
-    )
-    val filterIdx = filterKeys.indexOf(state.historyFilter).coerceAtLeast(0)
     val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
 
     LazyColumn(
@@ -212,69 +201,22 @@ fun LogTab(
                             }
                         }
 
-                        Spacer(Modifier.height(12.dp))
-
-                        // 底部操作按钮行
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = onCopyLog,
-                                modifier = Modifier.weight(1f),
-                                cornerRadius = 14.dp,
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.Copy,
-                                    tint = scheme.onPrimary,
-                                    size = 17.dp,
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.btn_copy),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onPrimary,
-                                )
-                            }
-                            Button(
-                                onClick = onShareLog,
-                                modifier = Modifier.weight(1f),
-                                cornerRadius = 14.dp,
-                                colors = ButtonDefaults.buttonColors(),
-                            ) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.Share,
-                                    tint = scheme.onSurface,
-                                    size = 17.dp,
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.btn_share),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                )
-                            }
-                        }
                     }
                 }
             }
         } else {
-            // 历史档案筛选 + 排序工具行
+            // 列表上方：按时间排序 + 上下箭头切换（筛选已移至右上角按钮）
             item(key = "history_controls") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    GlassTabRow(
-                        tabs = filterLabels,
-                        selectedIndex = filterIdx,
-                        onSelect = { onSelectFilter(filterKeys[it]) },
-                        backdrop = backdrop,
-                        modifier = Modifier.weight(1f),
+                    Text(
+                        text = stringResource(R.string.history_sort_by_time),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
                     )
                     Card(
                         cornerRadius = 20.dp,

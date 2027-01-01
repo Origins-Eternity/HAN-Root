@@ -89,7 +89,6 @@ class HanRootController(
     private var logTimeTag = ""
     private var shareTargetFile: File? = null
     /** 重启后功能操作（修复网络/修复 LSP）的会话日志：落到 logs/ 下可分享，不再只写内部 startup.log */
-    private var featureLogFile: File? = null
 
     private val phases: Array<String>
         get() = activity.resources.getStringArray(R.array.phases)
@@ -586,7 +585,7 @@ class HanRootController(
         }
         if (!requireRootManager()) return
 
-        switchToFeatureLog()
+        switchToLatestLog()
         appendLog("[LSP] 点击修复：当前状态=${if (lsposedActive) "已就绪" else "未加载"}")
         lspFixing = true
         updateState { it.copy(lspFixing = true) }
@@ -655,7 +654,7 @@ class HanRootController(
             showToast(s(R.string.net_fix_need_root))
             return
         }
-        switchToFeatureLog()
+        switchToLatestLog()
         netFixing = true
         updateState { it.copy(netFixing = true) }
         appendLog("[NET] 点击修复网络")
@@ -1396,25 +1395,22 @@ class HanRootController(
     }
 
     /**
-     * 切换到功能会话日志：App 被 zygote 重启杀掉后重开时，logFile 默认是内部 startup.log
-     * （历史页/分享按钮都看不到）；点修复网络/修复 LSP 时改写到 logs/ 下独立文件，
-     * 这样失败记录能被历史页列出并分享。
+     * 功能日志不再单独建文件：修复网络/LSP 直接追加到 logs/ 下最新的一份日志。
+     * 若尚无历史日志，则按常规命名新建一份，并接续 startup.log 内容。
      */
-    private fun switchToFeatureLog() {
-        val existing = featureLogFile
-        if (existing != null && existing.exists()) {
-            logFile = existing
-            shareTargetFile = existing
+    private fun switchToLatestLog() {
+        val latest = logDir().listFiles { f -> f.isFile && f.name.endsWith(".txt") }
+            ?.maxByOrNull { it.lastModified() }
+        if (latest != null) {
+            logFile = latest
+            shareTargetFile = latest
             return
         }
-        val f = File(logDir(), "${logModel}-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}-功能日志.txt")
-        featureLogFile = f
-        logFile = f
-        shareTargetFile = f
+        newLogFile(RootEngine.deviceInfo().model)
         runCatching {
             val cur = File(activity.filesDir, "startup.log")
             if (cur.exists() && cur.length() > 0) {
-                f.appendText(cur.readText().takeLast(6000))
+                logFile.appendText(cur.readText().takeLast(6000))
             }
         }
     }

@@ -123,6 +123,7 @@
     <string name="history_filter_all">全部日志</string>
     <string name="history_filter_success">只看成功</string>
     <string name="history_filter_failed">只看失败</string>
+    <string name="history_sort_by_time">按时间排序</string>
     <string name="history_view">查看</string>
     <string name="history_share">分享</string>
     <string name="btn_copy">复制日志</string>

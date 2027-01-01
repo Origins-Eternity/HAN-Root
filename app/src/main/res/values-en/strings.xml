@@ -119,6 +119,7 @@
     <string name="history_filter_all">All logs</string>
     <string name="history_filter_success">Success only</string>
     <string name="history_filter_failed">Failed only</string>
+    <string name="history_sort_by_time">Sort by time</string>
     <string name="history_view">View</string>
     <string name="history_share">Share</string>
     <string name="btn_copy">Copy</string>
