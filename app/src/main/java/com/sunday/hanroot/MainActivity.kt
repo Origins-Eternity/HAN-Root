@@ -2445,6 +2445,9 @@ class MainActivity : AppCompatActivity() {
                 setPhase(4)
                 appendLog("[5/7] 修补 ko 符号、vermagic 与管理器 UAPI")
                 appendLog("[5/7] KO=${RootEngine.deviceInfo().koAsset}")
+                val managerPi = selectedManager(installedManagers())
+                val managerUid = managerPi?.applicationInfo?.uid ?: 0
+                appendLog("MANAGER_UID=$managerUid pkg=${managerPi?.packageName ?: "-"}")
                 val managerUapi = detectManagerUapi()
                 val patchResult = RootEngine.patchKo(managerUapi).getOrThrow()
                 patchResult.log.trim().lineSequence().filter { it.isNotBlank() }
@@ -2461,8 +2464,8 @@ class MainActivity : AppCompatActivity() {
 
                 step = 6
                 setPhase(5)
-                appendLog("[6/7] 加载 KernelSU 模块")
-                val loaded = RootEngine.loadKo().getOrThrow().trim()
+                appendLog("[6/7] 加载 KernelSU 模块（同步等待 ksud 初始化与管理器激活）")
+                val loaded = RootEngine.loadKo(managerUid).getOrThrow().trim()
                 loaded.lineSequence().filter { it.isNotBlank() }.forEach { appendLog("[6/7] $it") }
 
                 step = 7
@@ -2481,10 +2484,14 @@ class MainActivity : AppCompatActivity() {
                 RootEngine.postRootCleanup(enforceSelinux)
                     .onSuccess { out -> out.lineSequence().forEach { appendLog("[7/7] $it") } }
                     .onFailure { e -> appendLog("[7/7] 收尾失败（不影响 Root）：${e.message}") }
-                if (RootEngine.lastLoadKoSuOk) {
+                // 【2027-01-01】KSU 越狱成功（管理器首页「工作中」）才算 7/7 成功：
+                // [6/7] 已同步跑完 ksud late-load/post-fs-data，并用 ksu_check 以管理器 uid
+                // 实测 KSU_GET_INFO_FLAG_MANAGER；只有 su 通且 manager flag 置位才标成功并跳管理器。
+                val ksuActivated = RootEngine.lastLoadKoSuOk && RootEngine.lastKsuActive
+                if (ksuActivated) {
                     logSuccess = true
                     markRootDone()
-                    appendLog("[7/7] 完成，可在管理器给 HAN Root 授权")
+                    appendLog("[7/7] 完成，KernelSU 越狱已激活，正在跳转到管理器给 HAN Root 授权")
                     appendLog("Verify: su -c id -> uid=0(root) context=u:r:ksu:s0")
                     appendLog("DONE")
                     // 【2026-12-24 更新】只需给 HAN Root 本体授权即可：本地 su 优先走 HAN Root 的
@@ -2493,9 +2500,6 @@ class MainActivity : AppCompatActivity() {
                     // 异步探测，避免未授权时 su 超时阻塞主流程 thread 的 finally 收尾（日志改名/按钮恢复）。
                     // 必须容错：探测异常绝不能冒泡到外层 catch，否则会把已成功的 Root 误标 flowFailed。
                     thread {
-                        // [6/7] 的 ksud post-fs-data 是后台拉起，留 1.5s 让它先收敛再动 14444 守护，
-                        // 避免刚 insmod 完就强杀旧守护与 post-fs-data 并发叠加（PGT 11:20 重启现场）。
-                        Thread.sleep(1500)
                         // pwn_stage 拉起的 root_payload 是 u:r:ueventd:s0，Enforcing 下 shell 会卡死；
                         // 立即借已验证的 su -c 换成 u:r:ksu:s0 域守护，保证内置 han_su 真正可用。
                         appendLog("[7/7] 重建 14444 守护为 ksu 域…")
@@ -2505,21 +2509,20 @@ class MainActivity : AppCompatActivity() {
                             appendLog("[7/7] Root su 已就绪")
                         } else {
                             appendLog("[7/7] HAN Root 未授权 su，弹授权引导")
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    showConfirmDialog(
-                                        getString(R.string.root_auth_needed_title),
-                                        getString(R.string.root_auth_needed_message)
-                                    ) { openRootManager() }
-                                }
-                            }
                         }
                     }
+                    // 自动跳转到管理器（late-load 已重启过管理器并刷新 [ksu_driver] fd）
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) openRootManager()
+                    }
                 } else {
-                    // 模块 Live 但 su 未就绪：绝不假报已 Root（之前会导致界面显示已 Root、点修复 LSP 全失败并乱跳管理器）
+                    // 模块 Live 但 su 未就绪 / 管理器未激活：绝不假报已 Root
                     rootDone = false
-                    failReason = "SU_VERIFIED=0：su 未就绪，未标记已 Root"
-                    appendLog("[7/7] SU_VERIFIED=0：su 未就绪，未标记已 Root；请附本日志反馈，勿在同次开机重复叠跑提权")
+                    failReason = if (!RootEngine.lastLoadKoSuOk)
+                        "SU_VERIFIED=0：su 未就绪，未标记已 Root"
+                    else
+                        "KSU_ACTIVE=0：KernelSU 管理器未激活（首页仍显示未安装），未标记已 Root"
+                    appendLog("[7/7] $failReason；请附本日志反馈，勿在同次开机重复叠跑提权")
                     runOnUiThread {
                         applyRootButtonState()
                         applyLsposedButtonState()

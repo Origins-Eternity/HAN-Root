@@ -2931,7 +2931,8 @@ done
      * 便于定位是 ksud 路径还是内核态残留问题。非 Live 不抛异常（提权已成功，避免误锁
      * flow_failed），但日志会明确标出 KO_NOT_LIVE 与诊断内容。
      */
-    fun loadKo(): Result<String> = runCatching {
+    fun loadKo(managerUid: Int = 0): Result<String> = runCatching {
+        lastKsuActive = false
         val cmd = """
             echo 0 > /proc/sys/kernel/panic_on_oops 2>/dev/null
             echo 0 > /proc/sys/kernel/hung_task_panic 2>/dev/null
@@ -2975,13 +2976,25 @@ done
             # 立刻落盘一份 dmesg 快照。命令开头已 dmesg -c 清空旧日志，此刻环形缓冲区里
             # 只有本次 insmod 的输出；等 40s 后再抓会被 qcom_smp2p 等调试日志刷掉关键报错。
             dmesg > $DEV/insmod_dmesg.txt 2>/dev/null
+            KSUD_LATELOAD_RC=99
+            KSUD_POSTFS_RC=99
             if [ "${'$'}INSMOD_FAILED" = "0" ] && [ -x /data/adb/ksud ]; then
-                (setsid /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null &)
-                sleep 2
-                (setsid /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null &)
+                # 【2027-01-01】同步执行并核验，不再 setsid 后台「假成功」：
+                # ksud late-load 负责安装 ksud 用户态、加载 sepolicy/features，
+                # 并 force-stop + am start 重启管理器让其拿到新的 [ksu_driver] fd；
+                # 只有它跑完，管理器首页的 ksuVersion / KSU_GET_INFO_FLAG_MANAGER 才会置位。
+                timeout 16 /data/adb/ksud late-load > $DEV/han_ksu_lateload.out 2>&1 < /dev/null
+                KSUD_LATELOAD_RC=${'$'}?
+                timeout 8 /data/adb/ksud post-fs-data > $DEV/han_ksu_postfs.out 2>&1 < /dev/null
+                KSUD_POSTFS_RC=${'$'}?
+                echo "KSUD_LATELOAD_RC=${'$'}KSUD_LATELOAD_RC KSUD_POSTFS_RC=${'$'}KSUD_POSTFS_RC"
+                echo "=== han_ksu_lateload.out ==="
+                cat $DEV/han_ksu_lateload.out
+                echo "=== han_ksu_postfs.out ==="
+                cat $DEV/han_ksu_postfs.out
             fi
         """.trimIndent()
-        val r = rootExec(cmd, 20_000)
+        val r = rootExecLong(cmd, 35_000)
         // 【2026-12-26 根因】su_compat 只放行 .allowlist 中 allow_su=1 的 UID：
         // com.sunday.hanroot (uid 10332) 已授权，而 Shizuku 的 uid 2000 (com.android.shell)
         // allow_su=0，因此 execSafe("su -c id") 永远报 inaccessible，不能用来判断 su 就绪。
@@ -3025,6 +3038,17 @@ done
         }
         val suOk = suOut.contains("uid=0")
         lastLoadKoSuOk = suOk
+        // 【2027-01-01】同步核验 KernelSU 管理器是否真正激活（等价于管理器首页「工作中」）：
+        // ksu_check 以 managerUid 执行 KSU_IOCTL_GET_INFO，只有 version>0 且
+        // KSU_GET_INFO_FLAG_MANAGER 置位才算越狱成功，避免 ko Live + su 通但管理器显示
+        // 「未安装 / 点击安装」被当成成功。
+        val ksuCheckOut = if (suOk && managerUid > 0) {
+            rootExec("$DEV/ksu_check $managerUid 2>&1", 10_000)
+                .let { (it.stdout + " " + it.stderr).trim() }
+        } else {
+            "KSU_ACTIVE=0 REASON=SU_NOT_READY_OR_NO_MANAGER_UID"
+        }
+        lastKsuActive = ksuCheckOut.contains("KSU_ACTIVE=1")
         if (!mod.contains("kernelsu") && !suOk) {
             // 旧代码这里只抛 r.stderr（后台启动命令的 stderr 恒为空），导致日志只剩
             // 「insmod 失败: 」毫无线索。必须把 insmod 自身输出和 dmesg 拒载原因带回来。
@@ -3060,6 +3084,8 @@ done
             append('\n').append("SU_VERIFIED=1")
             if (suOut.isNotBlank()) append('\n').append("Verify: ").append(suOut)
             if (!mod.contains("Live")) append('\n').append("KO_PROC_NOT_LIVE_BUT_SU_OK (14444 通道可能已卡死，Root 已生效)")
+            append('\n').append(ksuCheckOut)
+            if (!lastKsuActive) append('\n').append("KSU_MANAGER_NOT_ACTIVE (管理器首页未显示工作中，7/7 不判成功)")
         }.trim()
     }
 
@@ -3182,6 +3208,16 @@ done
         private set
 
     /**
+     * 第 6 步是否实测「KernelSU 管理器已激活」（KSU_IOCTL_GET_INFO 以管理器 uid
+     * 调用时 version>0 且 KSU_GET_INFO_FLAG_MANAGER 置位，等价于管理器首页「工作中」）。
+     * 只有它为 true 才允许 [7/7] 标记 Root 成功并自动跳转管理器，避免 ko Live + su 通
+     * 但管理器仍显示「未安装 / 点击安装」被误报成功。
+     */
+    @Volatile
+    var lastKsuActive: Boolean = false
+        private set
+
+    /**
      * 读取 insmod 失败现场的 dmesg。优先用 rootExec 阶段立刻落盘的快照
      * （dmesg -c 之后只有本次加载输出），快照不可用时再退回实时 dmesg。
      * 过滤 qcom_smp2p / sleepstate 调试刷屏；不再使用宽松的 BUG/version 关键字
@@ -3214,6 +3250,19 @@ done
             }.getOrNull()
             if (viaHanSu != null && !execDenied(viaHanSu)) return viaHanSu
         }
+        val script = "printf '%s\\n' '${cmd.replace("'", "'\\''")}' | nc -q 1 -w 2 127.0.0.1 14444"
+        return exec(script, minOf(timeoutMs, 5_000))
+    }
+
+    /**
+     * [6/7] 同步等待 ksud late-load / post-fs-data 的专用通道：
+     * 上限对齐 han_su.c 的 RECV_TIMEOUT_SEC=45，不影响其它沿用 rootExec(12s) 上限的调用。
+     */
+    private fun rootExecLong(cmd: String, timeoutMs: Int): ExecResult {
+        val viaHanSu = runCatching {
+            execIndependentSu(cmd, minOf(timeoutMs, 45_000))
+        }.getOrNull()
+        if (viaHanSu != null && !execDenied(viaHanSu)) return viaHanSu
         val script = "printf '%s\\n' '${cmd.replace("'", "'\\''")}' | nc -q 1 -w 2 127.0.0.1 14444"
         return exec(script, minOf(timeoutMs, 5_000))
     }
