@@ -2969,15 +2969,16 @@ done
                 val fb = if (deviceInfo().kernel.startsWith("5.15")) mag515PrevAbnormalFallback() else null
                 if (fb != null) {
                     val (cycle, isCrash) = fb
+                    val cpus = if (isCrash) mag515CycleCpus(cycle) else ""
                     val label = if (isCrash)
-                        "Stage 命中后崩溃兜底：第 $cycle 轮 delay 相位轮换"
+                        "Stage 命中后崩溃兜底：第 $cycle 轮 delay 相位轮换${cpus.ifEmpty { "" }}"
                     else
                         "纯超时重试：第 $cycle 轮 delay 相位轮换"
                     logSink?.invoke(
-                        "MAG515_FALLBACK: $label ${phase515Env(cycle % 3).trim()}"
+                        "MAG515_FALLBACK: $label ${phase515Env(cycle % 3).trim()}$cpus"
                     )
                     runStage(
-                        phase515Env(cycle % 3),
+                        phase515Env(cycle % 3) + cpus,
                         "启动 pwn_stage（$label）…",
                         exploitTimeoutMs, 30_000L, fatalOnMiss = true
                     )
@@ -3107,6 +3108,19 @@ done
             }.getOrNull() ?: 1
             cycle to false
         }
+    }
+
+    /** MAG 崩溃轮次的 CPU 组合轮换：崩点与 combo 无关（17:23=2364、16:26=0174），
+     *  但命中点邻位对象由首个命中组合决定；按轮次强制 REBIRTH_CPUS 首扫组合
+     *  （payload 仍继续全量扫描，只改首个尝试的组合），与 delay 相位双维度轮换。 */
+    fun mag515CycleCpus(cycle: Int): String = when (cycle) {
+        2 -> " REBIRTH_CPUS=0,1,4,7"
+        3 -> " REBIRTH_CPUS=0,7,5,4"
+        4 -> " REBIRTH_CPUS=0,1,7,4"
+        5 -> " REBIRTH_CPUS=0,2,5,4"
+        6 -> " REBIRTH_CPUS=1,2,4,6"
+        7 -> " REBIRTH_CPUS=2,3,6,4"
+        else -> ""
     }
 
     /**
