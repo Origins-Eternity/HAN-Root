@@ -2614,7 +2614,13 @@ done
      * 【回归修正】绝不 SIGKILL root_payload：它是 14444 守护，强杀会遗留孤儿 LISTEN fd
      * （实测 refcount 泄漏、ss -K segfault、只能完整重启）；守护生命周期统一由
      * ensureKsuContextDaemon() 以 TERM 优先方式管理。killPayload 参数保留仅为兼容调用点。
-     * 返回 true 表示 pwn_stage 已彻底清零；false 表示存在 D 态等无法清理的残留。
+     * 【2027-01-01 MAG 3/7 重启回归，PR#9 教训】绝不用 `su -c pkill -9` 提权补杀 pwn_stage：
+     * 与 v1.0.8 对齐（旧版只有 shell `pkill -x`，无 su 补杀）。Stage B 预算到期时 payload 正在
+     * 静默交付 fake cred（已提权为 root），shell 发 TERM/KILL 会 EPERM 杀不动 → payload 继续
+     * 交付不崩；PR#9 加的 su 补杀能杀掉这个 root 态进程 → 带损坏 cred 的进程退出 → 内核 panic
+     * → 自动重启（18:05 轮：命中后 31s 预算到期被 su 补杀 → 秒重启）。root 态残留一律留它
+     * 自生自灭（交付完会自己 PWN_SUCCESS/pause），下次启动前若还在也只会 EPERM 跳过。
+     * 返回 true 表示 pwn_stage 已彻底清零；false 表示存在 D 态或 root 态等无法清理的残留。
      */
     @Suppress("UNUSED_PARAMETER")
     private fun killPwn(killPayload: Boolean = true): Boolean {
@@ -2624,16 +2630,10 @@ done
                 "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
                 "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
                 "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
-        repeat(30) { attempt ->
+        repeat(30) { _ ->
             exec(targetCmd, timeoutMs = 8_000)
             val alive = execSafe("pgrep -x pwn_stage 2>/dev/null").trim()
             if (alive.isEmpty()) return true
-            if (attempt == 3 || attempt == 8 || attempt == 18) {
-                // 若残留进程已提权为 uid=0，普通 shell 杀不掉，尝试借 su 补发 SIGKILL
-                runCatching {
-                    exec("su -c 'pkill -9 -x pwn_stage 2>/dev/null'", timeoutMs = 5_000)
-                }
-            }
             Thread.sleep(200)
         }
         val remain = execSafe(
@@ -2644,9 +2644,10 @@ done
         if (remain.isNotEmpty()) {
             // D 态（不可中断内核等待）进程 SIGKILL 已送达，等内核调用返回即退出；
             // 属竞态高频瞬态，绝不据此中止整轮提权（否则必须完整重启，详见 11:35 LGE 日志）。
+            // root 态（命中交付中已提权）shell 杀不动属正常保护，不再 su 补杀（见函数注释）。
             val onlyDState = remain.split(' ').all { it.contains("state=D") }
             logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage：$remain" +
-                if (onlyDState) "（仅 D 态，SIGKILL 已送达，继续）" else "")
+                if (onlyDState) "（仅 D 态，SIGKILL 已送达，继续）" else "（可能为 root 态交付中，shell 无权限，不强杀）")
             return onlyDState
         }
         return true
