@@ -1,5 +1,9 @@
 package com.sunday.hanroot.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,13 +26,18 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sunday.hanroot.R
@@ -37,8 +48,9 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassNavigationBar
-import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.ArrowUp
@@ -46,8 +58,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Share
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -57,6 +67,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 终端与日志页（Log Tab）：
@@ -77,14 +88,9 @@ fun LogTab(
     onShareFile: (File) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val liveLabel = stringResource(R.string.log_live_tab)
-    val historyLabel = stringResource(R.string.log_history_tab)
-    // 与底部导航栏同款胶囊 + 滑动高亮：无论液态玻璃模糊开/关，样式都一致（参考导航栏双模式切换）
-    val liveIcon = remember { MiuixIcons.Symbol.Log.toImageVector(weight = SymbolWeights.Medium) }
-    val historyIcon = remember { MiuixIcons.Symbol.Document.toImageVector(weight = SymbolWeights.Medium) }
-    val subNavItems = listOf(
-        GlassNavigationItem(liveIcon, liveLabel, liveLabel),
-        GlassNavigationItem(historyIcon, historyLabel, historyLabel),
+    val subTabs = listOf(
+        stringResource(R.string.log_live_tab),
+        stringResource(R.string.log_history_tab),
     )
     val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
 
@@ -99,16 +105,14 @@ fun LogTab(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 与底部导航栏完全同款胶囊 + 滑动指示器，关闭模糊时也不退化为两个独立按钮；恢复整行宽度
+        // 与底部导航栏同款玻璃胶囊 + 滑动高亮（纯文字，无图标）；模糊开/关都保留背景框与整行宽度
         item(key = "log_segment") {
-            GlassNavigationBar(
-                items = subNavItems,
+            LogSubTabCapsule(
+                tabs = subTabs,
                 selectedIndex = state.logSubTab,
                 onSelect = onSelectSubTab,
                 backdrop = backdrop,
                 modifier = Modifier.fillMaxWidth(),
-                defaultWindowInsetsPadding = false,
-                capsuleMaxWidth = 600.dp,
             )
         }
 
@@ -382,6 +386,90 @@ private fun HistoryLogRow(
                     tint = scheme.onSurfaceVariantSummary,
                     size = 19.dp,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 纯文字子页签胶囊：复用 GlassNavigationBar 的玻璃面板/滑动高亮材质，
+ * 液态玻璃模糊开（backdrop != null）与关（backdrop == null）均保留完整胶囊背景框。
+ */
+@Composable
+private fun LogSubTabCapsule(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val shape = GlassNavigationBarDefaults.shape()
+    val material = GlassNavigationBarDefaults.material()
+    val stroke = GlassNavigationBarDefaults.stroke()
+    val indicatorColor = GlassNavigationBarDefaults.indicatorColor()
+
+    var barWidthPx by remember { mutableIntStateOf(0) }
+    val indicatorX by animateFloatAsState(
+        targetValue = (barWidthPx / 2f) * selectedIndex,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+        label = "logSubTabIndicator",
+    )
+
+    // 复刻 GlassNavigationBar 的双模式：模糊开启走 glassPanel  refractive 面板；
+    // 关闭（或不支持 RuntimeShader）时给 surfaceContainer 胶囊底色，保证背景框不消失。
+    val fallbackBg = if (backdrop == null || !isRuntimeShaderSupported()) {
+        Modifier.squircleBackground(scheme.surfaceContainer, 24.dp)
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .then(fallbackBg)
+            .glassPanel(
+                backdrop = backdrop,
+                shape = shape,
+                material = material,
+                stroke = stroke,
+            )
+            .onSizeChanged { barWidthPx = it.width }
+            .squircleClip(24.dp),
+    ) {
+        if (barWidthPx > 0) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(indicatorX.roundToInt(), 0) }
+                    .fillMaxWidth(0.5f)
+                    .fillMaxHeight()
+                    .padding(3.dp)
+                    .squircleBackground(indicatorColor, 21.dp),
+            )
+        }
+        Row(modifier = Modifier.fillMaxSize()) {
+            tabs.forEachIndexed { index, label ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = if (index == selectedIndex) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (index == selectedIndex) {
+                            scheme.onSurface
+                        } else {
+                            scheme.onSurfaceVariantSummary
+                        },
+                    )
+                }
             }
         }
     }

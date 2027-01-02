@@ -41,7 +41,6 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 | Honor Magic5 (PGT-AN00) | `5.15.194-android13-8-gd1cdcc28f0f7` | Verified |
 | Honor Magic5 Pro (PGT-AN10) | `5.15.194-android13-8-gd1cdcc28f0f7` / `5.15.180-android13-8-g1c54d617912d` | Verified (11.0.0.125 / 10.0.0.175) |
 | Honor X60 GT (AGI-AN00) | `5.10.252-g240cf8782771` / `5.10.236-gfb0096ef85d2` | Verified (10.0.0.200 / 10.0.0.175) |
-| Honor ROD-W09 tablet (k6895v1_64 / MTK mt6895) | `5.10.66-android12-9-ge639f4185278` | Pending on-device verification (8.1.0.188; parameter table calibrated, `pwn_stage_rod` with prefill/groom phase rotation in 1.1.0-dev) |
 
 Notes:
 
