@@ -11,7 +11,7 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 ## Features
 
 - One-click temporary root on 5.15.194 / 5.15.180 / 5.10 kernels; automatically lost after a full reboot
-- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a supported manager if none is detected (see [Compatible managers](#compatible-managers))
+- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a supported manager if none is detected (see [Manager compatibility](#manager-compatibility))
 - Relocates and loads the KernelSU kernel module on the fly, auto-detecting the installed manager's UAPI version (4/5/6/7)
 - Built-in standalone `han_su`: connects directly to the `127.0.0.1:14444` root daemon, independent of the KernelSU allowlist or Shizuku
 - Self-healing 14444 daemon that restores the built-in su channel after a soft reboot
@@ -47,7 +47,7 @@ Notes:
 - Race-based privilege escalation is probabilistic; there is no guarantee that any single parameter set always succeeds. The flow uses `REBIRTH_SCAN=1 REBIRTH_TIMING=1` full scanning (32 CPU groups × multiple delay steps × 8 lead/qlag groups), with previously verified combinations and delays prioritized. For Honor X60 GT (AGI-AN00, `g240cf8782771`), the first round reuses the 12-26 winning phase `KP_BEHIND_SIZE=512 / prefill=2048 / groom=20ms`; if Stage A hits but aborts unexpectedly, only the `behind` step is rotated. On failure, parameter phases are rotated per device for a limited number of automatic retries.
 - Winning combinations seen so far include `old=2 morph=3 v=6 q=4`, `old=0 morph=1 v=4 q=7`, `old=0 morph=7 v=5 q=4`, `old=3 morph=4 v=6 q=5`, and `old=1 morph=5 v=4 q=6`, but the delay/timing that hits varies between runs even on the same device.
 
-## Compatible managers
+## Manager compatibility
 
 Before loading the ko, the app detects the installed manager's UAPI (4/5/6/7), relocates symbols and adjusts the reported UAPI accordingly. After success it verifies the ksud branch and registers the dynamic manager certificate/UID when needed — no manual package swapping.
 
@@ -96,7 +96,7 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 Requires Android SDK 35 and JDK 17; on Windows set `sdk.dir` in `local.properties` (this file is gitignored).
 
 The project uses Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5.
-`applicationId` is `com.sunday.hanroot`, `versionName` is `1.1.0-dev`.
+`applicationId` is `com.sunday.hanroot`, `versionName` is `1.1.0`.
 
 ## Release signing
 
@@ -148,8 +148,10 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — provided the ko, BTF alignment and troubleshooting notes
 - [HOneClick](https://github.com/search?q=HOneClick) — symbol relocation algorithm reference
 
-## Open-source UI
+## UI
 
 - [Miuix](https://github.com/YuKongA/Miuix)
 - [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
 - [Jetpack Compose](https://developer.android.com/jetpack/compose)
+
+Thanks to [@crepus4256](https://github.com/crepus4256) for [PR #10](https://github.com/Origins-Eternity/HAN-Root/pull/10): the Miuix 0.9.5-rc08 liquid-glass UI refactor and iOS floating bottom bar.

@@ -11,7 +11,7 @@
 ## 功能
 
 - 一键获取 5.15.194 / 5.15.180 / 5.10 内核的临时 Root，完整重启后自动失效
-- 自动检查运行环境与内核兼容性；未检测到受支持的管理器时阻止执行并提示先安装（见[适配的管理器](#适配的管理器)）
+- 自动检查运行环境与内核兼容性；未检测到受支持的管理器时阻止执行并提示先安装（见[管理器适配](#管理器适配)）
 - 现场重定位并加载 KernelSU 模块，自动识别已安装管理器的 UAPI 版本（4/5/6/7）
 - 独立内置 `han_su`：直连 `127.0.0.1:14444` root 守护，不依赖 KernelSU allowlist 或 Shizuku 服务
 - 14444 守护自愈，软重启后自动恢复内置 su 通道
@@ -47,7 +47,7 @@
 - 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮沿用 12-26 成功相位 `KP_BEHIND_SIZE=512 / prefill=2048 / groom=20ms`，Stage A 命中后异常中断时仅轮换 `behind` 档位。失败后按机型轮换参数相位自动有限次重试。
 - 已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=1 v=4 q=7`、`old=0 morph=7 v=5 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，但同一机型不同次运行命中的 delay/时序并不相同。
 
-## 适配的管理器
+## 管理器适配
 
 加载 ko 前会自动识别已安装管理器的 UAPI（4/5/6/7）并重定位符号、调整上报值；成功后会校验 ksud 分支并按需注册动态管理器证书/UID，无需手动换包。
 
@@ -96,7 +96,7 @@ Debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 35 与 JDK 17；Windows 下可在 `local.properties` 中设置 `sdk.dir`（该文件已被忽略）。
 
 工程使用 Gradle 8.9 / AGP 8.5.2 / Kotlin 2.0.20 / Shizuku API 13.1.5。
-`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.1.0-dev`。
+`applicationId` 为 `com.sunday.hanroot`，`versionName` 为 `1.1.0`。
 
 ## Release 签名
 
@@ -148,8 +148,10 @@ Apache License 2.0，见 [LICENSE](LICENSE)。
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — 提供 ko、BTF 对齐与踩坑文档
 - [HOneClick](https://github.com/search?q=HOneClick) — 符号重定位算法参考
 
-## 用到的开源 UI
+## UI
 
 - [Miuix](https://github.com/YuKongA/Miuix)
 - [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
 - [Jetpack Compose](https://developer.android.com/jetpack/compose)
+
+感谢 [@crepus4256](https://github.com/crepus4256) 的 [PR #10](https://github.com/Origins-Eternity/HAN-Root/pull/10) 提交：Miuix 0.9.5-rc08 液态玻璃 UI 重构与 iOS 悬浮底栏。

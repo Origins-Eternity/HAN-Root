@@ -1,7 +1,7 @@
 {
-  "tag": "v1.0.9",
-  "name": "HAN Root v1.0.9",
-  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.0.9",
-  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.0.9/HAN-Root-v1.0.9.apk",
-  "notes": "合并 PR #9（单流程防重入与软重启真实通道恢复）；[6/7] 同步 ksud 初始化、7/7 主动重启并跳转 KernelSU 管理器；根治 14444 fd 泄漏与 han_su 45s 长命令超时；修复网络卡片/流量恢复与可分享功能日志；新增 ROD-W09 5.10.66、REA-AN00 5.10.236 新构建适配。"
+  "tag": "v1.1.0",
+  "name": "HAN Root v1.1.0",
+  "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.1.0",
+  "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.1.0/HAN-Root-v1.1.0.apk",
+  "notes": "Miuix 液态玻璃 UI 重构（PR #10，感谢 @crepus4256），弹窗统一左对齐、风险倒计时红色禁点；移除 ROD-W09 适配；适配 FinaSU 与 SukiSU Nova 动态证书注册、ksud 分支校验；QUARANTINE 危险隔离态保护与 pkill -9 清理策略、X60 GT 崩溃组合跳过、5.15.194 delay 相位轮换；netd 启停改为仅手动修复网络；致谢与关于页保持一致，UAR 上游链接指向 V4bel/UAR。"
 }
