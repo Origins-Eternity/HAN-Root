@@ -11,7 +11,7 @@
 ## 功能
 
 - 一键获取 5.15.194 / 5.15.180 / 5.10 内核的临时 Root，完整重启后自动失效
-- 自动检查运行环境与内核兼容性；未检测到 KSU / SukiSU / FinaSU 管理器时阻止执行并提示先安装
+- 自动检查运行环境与内核兼容性；未检测到受支持的管理器时阻止执行并提示先安装（见[适配的管理器](#适配的管理器)）
 - 现场重定位并加载 KernelSU 模块，自动识别已安装管理器的 UAPI 版本（4/5/6/7）
 - 独立内置 `han_su`：直连 `127.0.0.1:14444` root 守护，不依赖 KernelSU allowlist 或 Shizuku 服务
 - 14444 守护自愈，软重启后自动恢复内置 su 通道
@@ -47,9 +47,22 @@
 - 竞态提权属概率命中，没有“一组参数必成”的保证。流程使用 `REBIRTH_SCAN=1 REBIRTH_TIMING=1` 全量扫描（32 组 CPU × 多档 delay × 8 组 lead/qlag），已验证成功的组合与 delay 前置；荣耀 X60 GT（AGI-AN00，`g240cf8782771`）首轮沿用 12-26 成功相位 `KP_BEHIND_SIZE=512 / prefill=2048 / groom=20ms`，Stage A 命中后异常中断时仅轮换 `behind` 档位。失败后按机型轮换参数相位自动有限次重试。
 - 已成功案例命中的组合包括 `old=2 morph=3 v=6 q=4`、`old=0 morph=1 v=4 q=7`、`old=0 morph=7 v=5 q=4`、`old=3 morph=4 v=6 q=5` 与 `old=1 morph=5 v=4 q=6`，但同一机型不同次运行命中的 delay/时序并不相同。
 
+## 适配的管理器
+
+加载 ko 前会自动识别已安装管理器的 UAPI（4/5/6/7）并重定位符号、调整上报值；成功后会校验 ksud 分支并按需注册动态管理器证书/UID，无需手动换包。
+
+| 管理器 | 包名 | 说明 |
+| --- | --- | --- |
+| [KernelSU](https://github.com/tiann/KernelSU)（官方） | `me.weishu.kernelsu` | UAPI 按版本识别；使用 `ksud manager add` 注册 |
+| [SukiSU Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra) | `com.sukisu.ultra`、`com.sukisu.ultra.pr` | UAPI 6/7 |
+| [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) | `com.sukisu.nova`、`com.sukisu.nova.pr`、`me.weishu.kernelsu.nova` | UAPI 6/7；支持第三方主题/重签名证书动态注册 |
+| [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) | `com.rifsxd.ksunext`、`me.weishu.kernelsu.next` | UAPI 按版本识别 |
+| [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) | `com.sukisu.bakasu`、`com.bakasu.manager`、`com.resukisu.manager` | ko 源码基线同源 |
+| [FinaSU](https://github.com/LyraVoid/FinaSU) | `me.yuki.fina`、`me.yuki.fina.pr` | UAPI 7；使用 `ksud dynamic set-uid` 注册动态管理器 |
+
 ## 使用
 
-1. 安装 KSU / SukiSU / FinaSU 管理器，并安装启动 Shizuku，授权 HAN Root（首次一键 Root 需要 Shizuku 启动 payload）。
+1. 安装上表列出的任一管理器，并安装启动 Shizuku，授权 HAN Root（首次一键 Root 需要 Shizuku 启动 payload）。
 2. 打开 App，确认内核兼容且电量大于 20%；若管理器列表为空，按弹窗提示先安装管理器。
 3. 点击「一键 Root」，阅读风险提示并手动确认。
 4. 等待流程完成。App 会在加载 ko 前自动识别管理器 UAPI 并调整上报值，无需手动换包；成功后自动把 14444 守护重建为 `u:r:ksu:s0`，内置 `han_su` 优先可用。如需使用 KernelSU su / 管理器授权，可在管理器中给 HAN Root 本体或 Shell 授权（非必需）。
@@ -61,7 +74,7 @@
 
 按上面的步骤取得临时 Root 后，再操作 LSPosed：
 
-1. 打开 KernelSU / SukiSU Nova 管理器，在模块或设置里**关闭或卸载内置 Zygisk（NyaZygisk）**。它和独立 Zygisksu 同时开启时，手机可能会完整重启并丢失 Root。
+1. 打开 KernelSU / SukiSU 等管理器，在模块或设置里**关闭或卸载内置 Zygisk（NyaZygisk）**。它和独立 Zygisksu 同时开启时，手机可能会完整重启并丢失 Root。
 2. 确认独立 Zygisksu / ZygiskNext 已启用，LSPosed（Zygisk 版）模块也已启用。刚改过的话，先用管理器里的软重启让设置生效。
 3. 在「功能」页点「修复 LSP」（卡片显示 LSPosed 与 Zygisk 状态）。修复全程内置 `han_su` 优先，不需要先给 HAN Root 授权或开着 Shizuku；期间可能短暂黑屏或断开连接，属正常现象，等手机自己恢复即可。
 4. 恢复后回到 App，按钮显示「LSPOSED 已就绪」且不能点击，说明已经成功；也可以打开 LSPosed 管理器确认模块列表正常。
@@ -166,6 +179,4 @@ Apache License 2.0，见 [LICENSE](LICENSE)。
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — 决定性：提供 ko、BTF 对齐与踩坑文档
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko 源码基线
 - [KernelSU](https://github.com/tiann/KernelSU)（GPL-3.0）— root 方案源头
-- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — 最终管理器（uapi6）
-- [FinaSU](https://github.com/LyraVoid/FinaSU) — 兼容管理器（uapi7，`me.yuki.fina`）
 - [HOneClick](https://github.com/search?q=HOneClick) — 符号重定位算法参考

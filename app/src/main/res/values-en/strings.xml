@@ -185,8 +185,6 @@ BakaSU / ReSukiSU (github.com/Baka-SU/BakaSU) — ko source baseline
 
 KernelSU (tiann/KernelSU, GPL-3.0) — root solution origin
 
-SukiSU-Ultra → SukiSU Nova — final manager (uapi6)
-
 HOneClick — symbol relocation algorithm reference
 
 ko is a GPL-2.0 derivative; binaries are not distributed here. For research only.</string>

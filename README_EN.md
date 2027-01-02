@@ -11,7 +11,7 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 ## Features
 
 - One-click temporary root on 5.15.194 / 5.15.180 / 5.10 kernels; automatically lost after a full reboot
-- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a KSU / SukiSU / FinaSU manager if none is detected
+- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a supported manager if none is detected (see [Compatible managers](#compatible-managers))
 - Relocates and loads the KernelSU kernel module on the fly, auto-detecting the installed manager's UAPI version (4/5/6/7)
 - Built-in standalone `han_su`: connects directly to the `127.0.0.1:14444` root daemon, independent of the KernelSU allowlist or Shizuku
 - Self-healing 14444 daemon that restores the built-in su channel after a soft reboot
@@ -47,9 +47,22 @@ Notes:
 - Race-based privilege escalation is probabilistic; there is no guarantee that any single parameter set always succeeds. The flow uses `REBIRTH_SCAN=1 REBIRTH_TIMING=1` full scanning (32 CPU groups × multiple delay steps × 8 lead/qlag groups), with previously verified combinations and delays prioritized. For Honor X60 GT (AGI-AN00, `g240cf8782771`), the first round reuses the 12-26 winning phase `KP_BEHIND_SIZE=512 / prefill=2048 / groom=20ms`; if Stage A hits but aborts unexpectedly, only the `behind` step is rotated. On failure, parameter phases are rotated per device for a limited number of automatic retries.
 - Winning combinations seen so far include `old=2 morph=3 v=6 q=4`, `old=0 morph=1 v=4 q=7`, `old=0 morph=7 v=5 q=4`, `old=3 morph=4 v=6 q=5`, and `old=1 morph=5 v=4 q=6`, but the delay/timing that hits varies between runs even on the same device.
 
+## Compatible managers
+
+Before loading the ko, the app detects the installed manager's UAPI (4/5/6/7), relocates symbols and adjusts the reported UAPI accordingly. After success it verifies the ksud branch and registers the dynamic manager certificate/UID when needed — no manual package swapping.
+
+| Manager | Packages | Notes |
+| --- | --- | --- |
+| [KernelSU](https://github.com/tiann/KernelSU) (official) | `me.weishu.kernelsu` | UAPI detected by version; registers via `ksud manager add` |
+| [SukiSU Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra) | `com.sukisu.ultra`, `com.sukisu.ultra.pr` | UAPI 6/7 |
+| [SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) | `com.sukisu.nova`, `com.sukisu.nova.pr`, `me.weishu.kernelsu.nova` | UAPI 6/7; supports dynamic registration of themed / re-signed certificates |
+| [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) | `com.rifsxd.ksunext`, `me.weishu.kernelsu.next` | UAPI detected by version |
+| [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) | `com.sukisu.bakasu`, `com.bakasu.manager`, `com.resukisu.manager` | Same lineage as the ko source baseline |
+| [FinaSU](https://github.com/LyraVoid/FinaSU) | `me.yuki.fina`, `me.yuki.fina.pr` | UAPI 7; registers via `ksud dynamic set-uid` |
+
 ## Usage
 
-1. Install a KSU / SukiSU / FinaSU manager, install and start Shizuku, and grant permission to HAN Root (the first one-click Root needs Shizuku to launch the payload).
+1. Install any manager listed above, install and start Shizuku, and grant permission to HAN Root (the first one-click Root needs Shizuku to launch the payload).
 2. Open the app, confirm kernel compatibility and battery level above 20%; if the manager list is empty, install a manager following the dialog.
 3. Tap "One-click Root", read the risk notice, and confirm manually.
 4. Wait for the flow to finish. The app detects the manager's UAPI before loading the ko and adjusts the reported value automatically — no manual package swapping is needed. On success it rebuilds the 14444 daemon as `u:r:ksu:s0` so the built-in `han_su` takes priority. To use KernelSU su / manager authorization, optionally grant root to HAN Root itself or Shell in the manager.
@@ -61,7 +74,7 @@ Temporary root is lost after a full reboot and needs to be obtained again.
 
 After obtaining temporary root as above:
 
-1. Open your KernelSU / SukiSU Nova manager and **disable or uninstall the built-in Zygisk (NyaZygisk)** under modules or settings. Leaving it enabled alongside the standalone ZygiskSU can cause a full reboot and loss of root.
+1. Open your KernelSU / SukiSU manager and **disable or uninstall the built-in Zygisk (NyaZygisk)** under modules or settings. Leaving it enabled alongside the standalone ZygiskSU can cause a full reboot and loss of root.
 2. Make sure standalone ZygiskSU / ZygiskNext and the Zygisk version of the LSPosed module are enabled. If you just changed them, soft-reboot from the manager first to apply.
 3. On the "Features" tab, tap "Fix LSP" (the card shows LSPosed and Zygisk status). The whole process prioritizes the built-in `han_su`, so no prior root grant to HAN Root or running Shizuku is needed. A brief black screen or disconnection is normal — wait for the device to recover on its own.
 4. Back in the app, the button showing "LSPOSED READY" (disabled) means success; you can also open the LSPosed manager to confirm the module list loads normally.
@@ -166,6 +179,4 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — decisive: provided the ko, BTF alignment and troubleshooting notes
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko source baseline
 - [KernelSU](https://github.com/tiann/KernelSU) (GPL-3.0) — origin of the root solution
-- [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — final manager (uapi6)
-- [FinaSU](https://github.com/LyraVoid/FinaSU) — compatible manager (uapi7, `me.yuki.fina`)
 - [HOneClick](https://github.com/search?q=HOneClick) — symbol relocation algorithm reference
