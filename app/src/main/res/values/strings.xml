@@ -184,11 +184,7 @@
 
 GhostLock（YuKongA/ghostlock-app，Apache-2.0）— 方法论参考，洞未采用
 
-Sakuramoe233/magic5-one-click-root — 决定性：提供 ko、BTF 对齐与踩坑文档
-
-BakaSU / ReSukiSU（github.com/Baka-SU/BakaSU）— ko 源码基线
-
-KernelSU（tiann/KernelSU，GPL-3.0）— root 方案源头
+Sakuramoe233/magic5-one-click-root — 提供 ko、BTF 对齐与踩坑文档
 
 HOneClick — 符号重定位算法参考
 
@@ -241,7 +237,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="license_content">本项目遵循 Apache License 2.0（AP2.0）。可自由使用、修改与分发，但需保留版权和许可证声明，并遵守协议全部条款。\n\n内置 KernelSU ko 为 GPL-2.0 衍生作品，按 GPL-2.0 分发。</string>
     <string name="about_content">一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。\n\n已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型上验证可用。\n\n本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。</string>
     <string name="thanks_title">感谢</string>
-    <string name="thanks_content">UAR / CVE-2026-143204 上游研究者\nGhostLock 方法论参考\nSakuramoe233/magic5-one-click-root 提供 ko 与 BTF 对齐\nBakaSU / ReSukiSU 提供 ko 基线\nKernelSU 提供 root 方案\nHOneClick 提供符号重定位参考</string>
+    <string name="thanks_content">UAR / CVE-2026-143204 上游研究者\nGhostLock 方法论参考\nSakuramoe233/magic5-one-click-root 提供 ko 与 BTF 对齐\nHOneClick 提供符号重定位参考</string>
     <string name="browser_not_found">未找到浏览器</string>
 
     <!-- 免费/反倒卖声明 -->

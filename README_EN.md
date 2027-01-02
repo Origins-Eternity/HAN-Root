@@ -126,45 +126,14 @@ The output is at `app/build/outputs/apk/release/app-release.apk`.
 ```
 HAN-Root/
 ├── app/src/main/
-│   ├── java/com/sunday/hanroot/
-│   │   ├── MainActivity.kt          # entry Activity
-│   │   ├── RootEngine.kt            # built-in han_su / Shizuku exec, exploit flow, ko patch, insmod
-│   │   ├── NativeGate.kt            # JNI bridge for the native integrity gate
-│   │   ├── UpdateChecker.kt         # online update check
-│   │   ├── CapsuleSwitch.kt / NoTouchHorizontalScrollView.kt  # shared Compose widgets
-│   │   ├── AboutActivity.kt         # about page
-│   │   └── ui/                      # Compose UI layer
-│   │       ├── HanRootApp.kt        # scaffold / page shell
-│   │       ├── HanRootController.kt # flow orchestration and state persistence
-│   │       ├── HanRootUiState.kt / HanRootComponents.kt / HanRootDialogs.kt
-│   │       ├── StatusTab.kt / LogTab.kt / FeatureTab.kt / SettingsTab.kt
-│   │       ├── MiuixAppearance.kt   # theming / dark-mode detection
-│   │       └── liquid/              # liquid-glass components (Backdrop, Lens, ...)
-│   ├── cpp/                         # native helper module sources
-│   │   ├── han_su.c                 # built-in su
-│   │   ├── native_gate.cpp          # native integrity gate
-│   │   └── gate_hashes.h
-│   ├── c/                           # standalone CLI tool sources
-│   │   ├── ko_patch.c               # ELF64 symbol relocation / UAPI patch tool
-│   │   └── ksu_check.c              # KernelSU driver state probe
-│   ├── jniLibs/arm64-v8a/           # prebuilt native libraries (libhan_su.so, libnativegate.so)
-│   ├── res/                         # layouts, themes, icons, locales
-│   └── assets/bin/                  # arm64 native binaries and KernelSU ko files
-│       ├── pwn_pack.bin             # packed archive of 8 race payloads (SHA-256 manifest)
-│       ├── han_su / root_payload / ko_patch / ksu_check
-│       └── ksu-*.ko                 # KernelSU LKMs per kernel layout
-├── exploit-src/                     # race payload sources
-│   ├── pwn_stage*.c                 # per-kernel-layout entry variants
-│   ├── kernel_params_*.h            # struct offsets per kernel
-│   ├── uar_ubuntu_race*.c           # UAR race core
-│   └── build.sh                     # payload cross-build script (needs NDK 28)
-├── build-gate.sh                    # release build script (two-pass build)
-├── build-native.sh                  # native build script for cpp/ and c/
-├── test-on-device.sh                # on-device smoke test
-├── version.json                     # current version and update-check config
-├── art/ic_launcher_1024.png         # high-res launcher icon source
-├── NOTICE.md                        # third-party components and licenses
-└── keystore.properties.example      # release signing config template
+│   ├── java/com/sunday/hanroot/    # entry, RootEngine, AboutActivity; ui/ Compose screens & liquid glass
+│   ├── cpp/ , c/                   # han_su, native_gate, ko_patch, ksu_check
+│   ├── jniLibs/arm64-v8a/          # prebuilt native libraries
+│   ├── res/                        # layouts, themes, icons, locales
+│   └── assets/bin/                 # pwn_pack.bin, han_su, root_payload, ko_patch, ksu-*.ko
+├── exploit-src/                    # pwn_stage*.c, kernel_params_*.h, uar_ubuntu_race*.c, build.sh
+├── build-gate.sh / build-native.sh / test-on-device.sh
+└── version.json, NOTICE.md, art/ic_launcher_1024.png, keystore.properties.example
 ```
 
 ## License
@@ -176,7 +145,11 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 
 - [UAR / CVE-2026-143204](https://github.com/V4bel/UAR) — privilege escalation primitive, upstream public vulnerability
 - [GhostLock](https://github.com/search?q=GhostLock+Android+root) (YuKongA/ghostlock-app, Apache-2.0) — methodology reference, exploit not adopted
-- [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — decisive: provided the ko, BTF alignment and troubleshooting notes
-- [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko source baseline
-- [KernelSU](https://github.com/tiann/KernelSU) (GPL-3.0) — origin of the root solution
+- [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — provided the ko, BTF alignment and troubleshooting notes
 - [HOneClick](https://github.com/search?q=HOneClick) — symbol relocation algorithm reference
+
+## Open-source UI
+
+- [Miuix](https://github.com/YuKongA/Miuix)
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
+- [Jetpack Compose](https://developer.android.com/jetpack/compose)
