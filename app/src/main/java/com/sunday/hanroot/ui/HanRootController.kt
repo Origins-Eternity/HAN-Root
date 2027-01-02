@@ -1222,6 +1222,15 @@ class HanRootController(
                     }.getOrDefault("KSUD_UAPI_CHECK_FAILED")
                         .lineSequence().filter { it.isNotBlank() }
                         .forEach { appendLog("[6/7] $it") }
+                    // 动态注册当前管理器 APK 的 v2 签名证书到内核 dynamic_manager，
+                    // 免得每次换版本/换签名都要重编 ko 加白名单（重启后需重新注册，故每轮提权都跑）
+                    runCatching {
+                        RootEngine.ensureDynamicManagerRegistered(
+                            managerPi?.packageName ?: "me.weishu.kernelsu",
+                        )
+                    }.getOrDefault("DYNAMIC_MGR_REGISTER_FAILED")
+                        .lineSequence().filter { it.isNotBlank() }
+                        .forEach { appendLog("[6/7] $it") }
                 }
 
                 step = 7

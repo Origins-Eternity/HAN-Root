@@ -3579,6 +3579,91 @@ done
      * 不匹配（或解析不出 / ksud 缺失）就调用 repairSuCompat() 用本次管理器 APK 内的 ksud
      * 原子重装并补跑 late-load / post-fs-data，把注册权交还给本次管理器。
      */
+    /**
+     * 从管理器 APK 的 v2 签名块提取首个签名证书的 DER 长度与 SHA-256，
+     * 与内核 apk_sign.c 的 check_v2_signature 完全一致（dynamic manager 注册参数）。
+     */
+    private fun apkV2Cert(apkPath: String): Pair<Int, String>? = runCatching {
+        val data = java.io.File(apkPath).readBytes()
+        val n = data.size
+        fun u16(o: Int) = (data[o].toInt() and 0xff) or ((data[o + 1].toInt() and 0xff) shl 8)
+        fun u32(o: Int) = (data[o].toLong() and 0xff) or
+            ((data[o + 1].toLong() and 0xff) shl 8) or
+            ((data[o + 2].toLong() and 0xff) shl 16) or
+            ((data[o + 3].toLong() and 0xff) shl 24)
+        fun u64(o: Int): Long {
+            var r = 0L
+            for (i in 7 downTo 0) r = (r shl 8) or (data[o + i].toLong() and 0xff)
+            return r
+        }
+        fun lp32(pos: Int, end: Int): Pair<Int, Int> {
+            val len = u32(pos).toInt()
+            require(len > 0 && pos + 4 + len <= end) { "lp32 out of range" }
+            return (pos + 4) to (pos + 4 + len)
+        }
+        // 从尾部找 EOCD（最多 65557 字节）
+        var eocd = -1
+        val limit = maxOf(0, n - 65557)
+        for (i in 0..65535) {
+            val pos = n - i - 22
+            if (pos < limit) break
+            if (u32(pos) == 0x06054b50L && u16(pos + 20) == i) { eocd = pos; break }
+        }
+        require(eocd >= 0) { "EOCD not found" }
+        val cdSize = u32(eocd + 12)
+        val cdOff = u32(eocd + 16)
+        require(cdOff >= 36 && cdSize > 0 && cdOff + cdSize <= n.toLong()) { "bad CD" }
+        val pairsEnd = cdOff.toInt() - 0x18
+        val sizeOfBlock = u64(pairsEnd)
+        val magic = String(data, pairsEnd + 8, 16, Charsets.US_ASCII)
+        require(magic == "APK Sig Block 42") { "no signing block" }
+        val blockStart = (cdOff - sizeOfBlock - 8).toInt()
+        require(blockStart >= 0 && u64(blockStart) == sizeOfBlock) { "bad block" }
+        var pos = blockStart + 8
+        var v2Start = -1
+        var v2End = -1
+        while (pos + 24 <= pairsEnd) {
+            val pairLen = u64(pos)
+            val id = u32(pos + 8)
+            val valueStart = pos + 12
+            val valueEnd = valueStart + pairLen.toInt() - 4
+            require(pairLen >= 4 && valueEnd <= pairsEnd) { "bad pair" }
+            if (id == 0x7109871aL) { v2Start = valueStart; v2End = valueEnd; break }
+            pos = valueEnd
+        }
+        require(v2Start >= 0) { "no v2 block" }
+        var (s, seqEnd) = lp32(v2Start, v2End)
+        var (_, signerEnd) = lp32(s, seqEnd)
+        var (_, sdEnd) = lp32(s, signerEnd)
+        var (_, dgEnd) = lp32(s, sdEnd)   // digests_end
+        // apk_sign.c: 从 digests_end 处再读 certificates 序列长度前缀
+        val (certPos, _) = lp32(dgEnd, sdEnd)
+        val certSize = u32(certPos).toInt()
+        require(certSize in 1..8192 && certPos + 4 + certSize <= n) { "bad cert" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(data.copyOfRange(certPos + 4, certPos + 4 + certSize))
+        certSize to digest.joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /**
+     * 【2027-01-02】动态管理器注册：ko 内置签名哈希只能覆盖官方签名，
+     * 第三方主题/重签名版（如用户称“未装其他 ksu”却出现 nova 未安装）证书不在内置表。
+     * 与其每个版本/每个签名都重编 ko 加白名单，不如每次提权后按当前已安装管理器 APK
+     * 的 v2 证书实时调用 `ksud manager add` + `set-enabled true`（内核 dynamic_manager
+     * 已编入全部内置 ko，重启后动态表清空，所以每轮提权自动重注册）。
+     */
+    fun ensureDynamicManagerRegistered(managerPkg: String): String {
+        val resolved = resolveManagerApkPath() ?: return "DYNAMIC_MGR_SKIP_NO_APK"
+        val cert = apkV2Cert(resolved.second)
+            ?: return "DYNAMIC_MGR_SKIP_CERT_PARSE_FAIL pkg=${resolved.first}"
+        val cmd = "/data/adb/ksud manager set-enabled true 2>&1; " +
+            "/data/adb/ksud manager add '${resolved.first}' ${cert.first} ${cert.second} 2>&1"
+        val r = rootExec(cmd, 8_000)
+        val out = (r.stdout + " " + r.stderr).trim().take(300)
+        return "DYNAMIC_MGR_REGISTER pkg=${resolved.first} cert_size=${cert.first} " +
+            "sha256=${cert.second} out=${out.ifBlank { "ok" }}"
+    }
+
     fun ensureKsudMatchesManager(expectedUapi: Int, managerPkg: String): String {
         if (expectedUapi !in 4..7) return "KSUD_UAPI_CHECK_SKIPPED (expectedUapi=$expectedUapi)"
         val ver = runCatching {
