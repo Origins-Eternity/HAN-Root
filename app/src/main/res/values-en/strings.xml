@@ -234,7 +234,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
     <string name="about_content">A one-click Android tool to obtain temporary root on Honor devices running 5.15.194 / 5.15.180 / 5.10 kernels and load KernelSU.\n\nVerified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more.\n\nThis project is a technical research artifact intended only for personal use on your own devices. Please comply with local laws and your device\'s warranty terms.</string>
     <string name="thanks_title">Credits</string>
-    <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
+    <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found</string>
 
     <!-- Free / anti-resale notice -->

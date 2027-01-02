@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-> Privilege escalation vulnerability: CVE-2026-143204 (UAR).
+> Privilege escalation vulnerability: [CVE-2026-143204 (UAR)](https://github.com/V4bel/UAR).
 
 A one-click Android tool to obtain temporary root on Honor devices running 5.15.194 / 5.15.180 / 5.10 kernels and load KernelSU. Verified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more — see [Compatibility](#compatibility).
 
@@ -174,7 +174,7 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 
 ## Acknowledgements
 
-- UAR / CVE-2026-143204 — privilege escalation primitive, upstream public vulnerability
+- [UAR / CVE-2026-143204](https://github.com/V4bel/UAR) — privilege escalation primitive, upstream public vulnerability
 - [GhostLock](https://github.com/search?q=GhostLock+Android+root) (YuKongA/ghostlock-app, Apache-2.0) — methodology reference, exploit not adopted
 - [Sakuramoe233/magic5-one-click-root](https://github.com/Sakuramoe233/magic5-one-click-root) — decisive: provided the ko, BTF alignment and troubleshooting notes
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko source baseline

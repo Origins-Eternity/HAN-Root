@@ -130,7 +130,7 @@ private fun AboutScreen(
 
     val creditLinks = remember {
         listOf(
-            "UAR / CVE-2026-143204" to "https://github.com/search?q=CVE-2026-143204",
+            "UAR / CVE-2026-143204" to "https://github.com/V4bel/UAR",
             "GhostLock" to "https://github.com/search?q=GhostLock+Android+root",
             "Sakuramoe233/magic5-one-click-root" to "https://github.com/Sakuramoe233/magic5-one-click-root",
             "HOneClick" to "https://github.com/search?q=HOneClick",

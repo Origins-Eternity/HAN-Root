@@ -8,7 +8,7 @@
  * GATE_DEX_CRC32  : classes.dex 的 CRC32（同上）
  */
 #define GATE_CERT_SHA256 "d30fb471dff899b9ed80ceee18af89d98ba7a8510ee8347f681face1b1ba3f12"
-#define GATE_DEX_SHA256  "0b8fccc18122b1b01b38a3c11181e72543da97a820ad924ffee6ca4de4bc1487"
-#define GATE_DEX_CRC32   0x6710b819u
+#define GATE_DEX_SHA256  "cc95fdde65023a9a5404c3c02e4a62635f0d1c76bb847da85cf44c133f529b64"
+#define GATE_DEX_CRC32   0xf35ea9bcu
 
 #endif /* HANROOT_GATE_HASHES_H */
