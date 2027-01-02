@@ -3,5 +3,5 @@
   "name": "HAN Root v1.1.0",
   "htmlUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/tag/v1.1.0",
   "apkUrl": "https://github.com/Origins-Eternity/HAN-Root/releases/download/v1.1.0/HAN-Root-v1.1.0.apk",
-  "notes": "Miuix 液态玻璃 UI 重构（PR #10，感谢 @crepus4256），弹窗统一左对齐、风险倒计时红色禁点；移除 ROD-W09 适配；适配 FinaSU 与 SukiSU Nova 动态证书注册、ksud 分支校验；QUARANTINE 危险隔离态保护与 pkill -9 清理策略、X60 GT 崩溃组合跳过、5.15.194 delay 相位轮换；netd 启停改为仅手动修复网络；致谢与关于页保持一致，UAR 上游链接指向 V4bel/UAR。"
+  "notes": "Miuix 液态玻璃界面与执行期静默稳态（暂停全部持续动画与全屏实时模糊采样，运行负载接近静态）；高频计时/日志状态隔离，不再触发整页重组；QUARANTINE 立即终止并提示完整断电重启，X60 GT 崩溃组合跳过、5.15.194 delay 相位轮换；适配 KernelSU / SukiSU Ultra / SukiSU Nova / KernelSU-Next / BakaSU / ReSukiSU / FinaSU 并自动匹配 UAPI 与动态管理器；netd 仅手动启停，与 zygote 自愈互斥防硬重启，su 三级回退并复用管理器授权；移除 ROD-W09，致谢与关于页一致，UAR 上游链接指向 V4bel/UAR。"
 }

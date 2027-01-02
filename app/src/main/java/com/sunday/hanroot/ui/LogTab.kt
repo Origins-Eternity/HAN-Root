@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun LogTab(
+    controller: HanRootController,
     state: HanRootUiState,
     semantics: HanSemanticColors,
     listState: LazyListState,
@@ -117,13 +118,14 @@ fun LogTab(
                 val consoleScroll = rememberScrollState()
                 // 只渲染最近 300 行：切进日志页无需对上千行全文做一次性排版，消除卡顿；
                 // 复制/分享仍由右上角按钮读取完整日志缓冲与文件，不受影响。
-                val visibleLog = remember(state.logText) {
-                    val lines = state.logText.lineSequence().toList()
+                val liveLog = controller.logText
+                val visibleLog = remember(liveLog) {
+                    val lines = liveLog.lineSequence().toList()
                     if (lines.size > 300) lines.takeLast(300).joinToString("\n")
-                    else state.logText
+                    else liveLog
                 }
-                val lineCount = remember(state.logText) {
-                    if (state.logText.isBlank()) 0 else state.logText.count { it == '\n' } + 1
+                val lineCount = remember(liveLog) {
+                    if (liveLog.isBlank()) 0 else liveLog.count { it == '\n' } + 1
                 }
                 LaunchedEffect(visibleLog) {
                     consoleScroll.scrollTo(consoleScroll.maxValue)
@@ -178,7 +180,7 @@ fun LogTab(
                                     state.rootDone -> semantics.okContainer
                                     else -> semantics.neutralContainer
                                 },
-                                pulsing = state.busy,
+                                pulsing = false, // 运行期保持静态，避免 60/120fps 脉动重绘
                             )
                         }
 

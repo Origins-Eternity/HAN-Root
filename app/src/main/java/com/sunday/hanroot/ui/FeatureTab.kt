@@ -32,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -212,12 +211,12 @@ fun FeatureTab(
                             },
                         ) {
                             if (state.lspFixing) {
-                                InfiniteProgressIndicator(
-                                    color = scheme.onSurfaceVariantSummary,
-                                    size = 18.dp,
-                                    strokeWidth = 2.dp,
+                                Text(
+                                    text = "…",
+                                    fontSize = 16.sp,
+                                    color = scheme.disabledOnSecondaryVariant,
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(4.dp))
                             }
                             Text(
                                 text = lspBtnText,
@@ -292,12 +291,12 @@ fun FeatureTab(
                             },
                         ) {
                             if (state.netFixing) {
-                                InfiniteProgressIndicator(
-                                    color = scheme.onSurfaceVariantSummary,
-                                    size = 18.dp,
-                                    strokeWidth = 2.dp,
+                                Text(
+                                    text = "…",
+                                    fontSize = 16.sp,
+                                    color = scheme.disabledOnSecondaryVariant,
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(4.dp))
                             }
                             Text(
                                 text = netBtnText,

@@ -53,6 +53,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 fun StatusTab(
+    controller: HanRootController,
     state: HanRootUiState,
     semantics: HanSemanticColors,
     listState: LazyListState,
@@ -251,7 +252,7 @@ fun StatusTab(
                 TelemetryRow(
                     icon = MiuixIcons.Symbol.Clock,
                     label = stringResource(R.string.label_uptime),
-                    value = state.uptimeText,
+                    value = controller.uptimeText,
                     accent = semantics.ok,
                 )
             }

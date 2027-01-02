@@ -66,11 +66,11 @@ data class HanRootUiState(
     val kernelShort: String = "—",
     val kernelMode: RootEngine.KernelMode = RootEngine.KernelMode.UNSUPPORTED,
     val compatSummary: String = "—",
-    val uptimeText: String = "—",
 
     // 实时日志与历史日志（在日志页用分段切换器切换）
+    // 注：uptimeText 与 logText 为高频字段，独立存放在 HanRootController，
+    // 避免每秒/每行日志都触发顶层 HanRootUiState 复制与整页重组。
     val logSubTab: Int = 0, // 0=实时日志 1=历史记录
-    val logText: String = "",
     val historyFiles: List<File> = emptyList(),
     val historyNewestFirst: Boolean = true,
     val historyFilter: String = "all", // all | success | failed

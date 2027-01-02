@@ -1,13 +1,7 @@
 package com.sunday.hanroot.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -157,20 +151,8 @@ fun StatusPill(
     pulsing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val pulseAlpha = if (pulsing) {
-        val transition = rememberInfiniteTransition(label = "pillPulse")
-        transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "pillAlpha",
-        ).value
-    } else {
-        1f
-    }
+    // 运行期静默稳态：不再启用脉动无限动画（pulsing 参数保留兼容，恒为静态）
+    val pulseAlpha = 1f
 
     Row(
         modifier = modifier
@@ -338,20 +320,8 @@ fun UnifiedStepProgressBar(
     trackColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val pulseSweep = if (busy && !completed && !failed) {
-        val transition = rememberInfiniteTransition(label = "stepSweep")
-        transition.animateFloat(
-            initialValue = -0.6f,
-            targetValue = 1.6f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1350, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "sweepPos",
-        ).value
-    } else {
-        0f
-    }
+    // 运行期静默稳态：当前步骤用静态高亮代替 60/120fps 流光扫光 Canvas，
+    // 避免每帧触发全屏离屏图层重录与底栏实时模糊/透镜着色器重算。
 
     Row(
         modifier = modifier
@@ -389,24 +359,11 @@ fun UnifiedStepProgressBar(
                         )
                     }
                     isCurrentRunning -> {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawRect(color = activeColor.copy(alpha = 0.45f))
-                            val bandW = size.width * 0.72f
-                            val startX = (pulseSweep - 0.36f) * size.width
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        activeColor,
-                                        Color.White.copy(alpha = 0.55f),
-                                        activeColor,
-                                        Color.Transparent,
-                                    ),
-                                    startX = startX,
-                                    endX = startX + bandW,
-                                ),
-                            )
-                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(activeColor.copy(alpha = 0.62f)),
+                        )
                     }
                 }
             }

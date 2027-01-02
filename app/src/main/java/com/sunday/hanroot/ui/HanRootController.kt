@@ -52,6 +52,13 @@ class HanRootController(
     var uiState by mutableStateOf(HanRootUiState())
         private set
 
+    // 高频字段独立成 State：每秒 uptime、每次日志追加都只重组对应页内小组件,
+    // 不再复制整个 HanRootUiState 触发 HanRootApp 顶层重组与全屏 backdrop 重采样。
+    var uptimeText by mutableStateOf("—")
+        private set
+    var logText by mutableStateOf("")
+        private set
+
     // 桥接到 Miuix SnackbarHost 的提示回调
     var onShowMessage: ((String) -> Unit)? = null
 
@@ -81,7 +88,7 @@ class HanRootController(
         logUiPending = false
         if (activity.isFinishing || activity.isDestroyed) return@Runnable
         val text = synchronized(logLock) { logBuf.toString() }
-        updateState { it.copy(logText = text) }
+        logText = text
     }
 
     private lateinit var logFile: File
@@ -117,7 +124,7 @@ class HanRootController(
     private val uptimeRunnable = object : Runnable {
         override fun run() {
             if (!activity.isFinishing && !activity.isDestroyed) {
-                updateState { it.copy(uptimeText = formatUptime(currentUptimeSec())) }
+                uptimeText = formatUptime(currentUptimeSec())
             }
             mainHandler.postDelayed(this, 1000)
         }
@@ -236,7 +243,7 @@ class HanRootController(
         mainHandler.removeCallbacks(tipRunnable)
         if (!flowFailed && !rootDone) mainHandler.postDelayed(tipRunnable, 5000)
         startUptimeTicker()
-        updateState { it.copy(uptimeText = formatUptime(currentUptimeSec())) }
+        uptimeText = formatUptime(currentUptimeSec())
         updateSettingsMetadata()
         checkRootState()
         refresh()
@@ -907,7 +914,6 @@ class HanRootController(
                     kernelShort = info.kernelShort.ifEmpty { dash },
                     kernelMode = info.kernelMode,
                     compatSummary = compatStr,
-                    uptimeText = formatUptime(currentUptimeSec()),
                 )
             }
         }
@@ -1122,9 +1128,9 @@ class HanRootController(
                 flowFailed = false,
                 failReason = null,
                 rootDone = false,
-                logText = "",
             )
         }
+        logText = ""
         mainHandler.removeCallbacks(tipRunnable)
         mainHandler.postDelayed(tipRunnable, 1500)
 
@@ -1590,7 +1596,7 @@ class HanRootController(
             logBuf.clear()
             logBuf.append(text)
         }
-        updateState { it.copy(logText = text) }
+        logText = text
     }
 
     fun appendLog(msg: String) {

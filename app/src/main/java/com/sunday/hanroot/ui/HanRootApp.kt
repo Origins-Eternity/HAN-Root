@@ -117,6 +117,10 @@ fun HanRootApp(
     }
 
     val state = controller.uiState
+    // 【运行期静默稳态】竞态执行/修复 LSP/修复网络期间，暂停一切持续动画与全屏液态玻璃
+    // 重采样（layerBackdrop、实时模糊/AGSL 透镜、iOS 重力传感），把 CPU/GPU/RenderThread
+    // 留给系统与 payload，避免自身负载放大调度抖动；状态页/进度条保持静态高亮可辨识。
+    val quietMode = state.busy || state.lspFixing || state.netFixing
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var filterMenuOpen by remember { mutableStateOf(false) }
@@ -139,7 +143,7 @@ fun HanRootApp(
 
             MiuixTheme(colors = resolvedColors) {
                 val glassSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                val blurEnabled = uiConfig.enableProgressiveBlur && glassSupported
+                val blurEnabled = uiConfig.enableProgressiveBlur && glassSupported && !quietMode
                 val contentBackdrop = if (blurEnabled) {
                     rememberLayerBackdrop(backgroundColor = resolvedColors.surface)
                 } else {
@@ -339,6 +343,7 @@ fun HanRootApp(
 
                         when (state.currentTab) {
                             0 -> StatusTab(
+                                controller = controller,
                                 state = state,
                                 semantics = semantics,
                                 listState = statusListState,
@@ -346,6 +351,7 @@ fun HanRootApp(
                                 onStartRoot = { controller.requestStartRoot() },
                             )
                             1 -> LogTab(
+                                controller = controller,
                                 state = state,
                                 semantics = semantics,
                                 listState = logListState,
