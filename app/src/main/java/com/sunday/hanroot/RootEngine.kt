@@ -2944,11 +2944,6 @@ done
                 val m = Regex("attempt=(\\d+)").find(line) ?: return -1
                 return m.groupValues[1].toIntOrNull() ?: -1
             }
-            // 【2026-12-20】竞态命中后 Stage A 二次采样偶发读到 0x42 poison 会触发
-            // QUARANTINE "stage A leak invalid"。这说明竞态参数正确、只是采样时序偶发
-            // 不对，有限次自动重启重试比直接判失败更有效（MAA 18:34 日志实证：
-            // RACEPOST root=1 + STEP_ROOT stage=1 已命中，却因二次采样终止）。
-            var quarantineRetries = 0
             // 5.15.180：首轮门限窗口打开但 0 次 rmem=0（全 rmem=1344 假阳性）时，
             // 自动重启并轮换 prefill/groom 相位重试一次，错开 slab 相位。
             var rmemZeroPhaseRetries = 0
@@ -2998,58 +2993,19 @@ done
                     return true
                 }
                 if (terminal.isNotEmpty()) {
-                    // 【2026-12-20】竞态已命中（STEP_ROOT / root=1）但 Stage A 二次采样
-                    // 偶发 poison 导致的 QUARANTINE，属可恢复的时序抖动，自动重启最多重试 2 次。
-                    // 二次采样成功样本（MAA 18:24 delay=160 lead=5000）证明这条链能通。
-                    val hitRaceButSampleFailed = terminal.contains("QUARANTINE") &&
-                        terminal.contains("stage A leak invalid") &&
-                        execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
-                    // 【2027-01-02】保留自动重试：SIGTERM 清理 + 全量重扫才是主要成功率来源，
-                    // 之前关闭重试后实机总是失败，故只保留 killPwn 去 SIGKILL 这一核心修复。
-                    val maxQuarantine = if (lgeKernel || slowSoc) 6
-                        else if (agi240Kernel || is515Default) 4 else 2
-                    if (hitRaceButSampleFailed && quarantineRetries < maxQuarantine) {
-                        quarantineRetries++
-                        // 【2026-12-21 实测纠错】不要把 QUARANTINE 的“最后一次 STEP”当成成功点。
-                        // MAG 17:15/19:19 与 ELI 10:21/11:30 的真实成功都来自全量扫描原表，
-                        // 而 QUARANTINE 前一行常是半命中（pooo=1 rmem=1344），缩成单组合单 delay
-                        // 只会反复半命中。这里改为重启完整全量扫描：成功组合仍前置，delay/端口映射不变，
-                        // 多数成功点在 attempt=12/29/55/61，重启成本很低。
-                        // 【2026-12-25 LGE】LGE 同样走全量扫描，仅在重试时轮换 prefill/groom 相位
-                        // 规避 slab 相位不匹配导致的 'B' 哨兵，不再锁定单一 CPU 组合。
-                        onProgress(
-                            if (lgeKernel || slowSoc)
-                                "竞态已命中但 Stage A 读回 'B' 哨兵，全量扫描并轮换 prefill/groom 相位重试 $quarantineRetries/$maxQuarantine…"
-                            else
-                                "竞态已命中但二次采样偶发失效，自动重启全量扫描重试 $quarantineRetries/$maxQuarantine…"
-                        )
-                        // 重试前把本次 Stage A 采样细节（STEPSCAN/STEPRING/STEPPIPE/STAGEA_INVALID）写进日志，
-                        // 否则 STAGEA_INVALID 失败时日志里只有一行结果，看不到 recv/errno/slide 细节。
+                    // 【2027-01-02 253 份日志交叉统计】「QUARANTINE 自动重试 × SIGKILL」
+                    // 组合 0 例成功 / 9 例异常重启；且 90GT 16/16、LGE 成功日志均为 0 次重试。
+                    // QUARANTINE 进程故意保留悬挂 skb / 损坏 io_ring_ctx 等危险描述符，
+                    // 同一次开机内反复 SIGKILL + 重扫只会触发 panic，不会提高成功率。
+                    // 这里只切断「QUARANTINE 后 kill+重试」这一高危路径，保留全局
+                    // killPwn SIGKILL（[1/7] 与常规超时清理仍可靠，90GT 不受影响）。
+                    if (terminal.contains("QUARANTINE")) {
+                        onProgress("本轮终止：$terminal")
                         dumpDiagnostics(terminal)
-                        killPwn()
-                        // 【2026-12-26 按用户要求】撤掉 App 层「危险描述符已隔离」守卫，
-                        // QUARANTINE 后不再因 pgrep 仍存活而收口，按各机型策略继续自动重试。
-                        // 多等一点让上一轮 2500+ io_uring 环释放的 slab 页真正归还 buddy
-                        Thread.sleep(if (lgeKernel || slowSoc) 1500 else 500)
-                        startStage(
-                            when {
-                                slowSoc -> slowScanEnv(quarantineRetries)
-                                agi175Kernel -> agi175ScanEnv(quarantineRetries)
-                                agi240Kernel -> agi240ScanEnv(quarantineRetries)
-                                is515180 -> phase515180Env(quarantineRetries)
-                                is515Default -> phase515Env(quarantineRetries)
-                                else -> env
-                            }
+                        throw IllegalStateException(
+                            "竞态进入危险隔离态（$terminal），需在冷启动中统一回收残留描述符。" +
+                                "请完整断电重启设备后再试，勿在同次开机重复叠跑。"
                         )
-                        stageAReady = false
-                        stageAReadyAt = 0L
-                        lastProgress = ""
-                        hasProgress = false
-                        lastAttempt = -1
-                        lastChange = System.currentTimeMillis()
-                        // 新进程重新给足完整 timeoutMs 预算，避免重试次数一多撞旧总 deadline。
-                        deadline = lastChange + timeoutMs
-                        continue
                     }
                     killPwn()
                     onProgress("本轮终止：$terminal")
