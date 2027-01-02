@@ -2366,10 +2366,6 @@ done
             reader.join(1000)
             val result = ExecResult(p.exitValue(), out.toString(), "")
             if (log) logExec(cmd, result, "su:local:$su")
-            // /system/bin/su 是 su_compat 唯一 SU_PATH：它拒绝即管理器未给 HAN Root 授权
-            if (su == "/system/bin/su" && isSuAuthRejection(result)) {
-                notifySuAuthRequired("本地 /system/bin/su 拒绝 HAN Root 授权")
-            }
             // 【坑】/data/adb/ksu/bin/su 对 App 常不可读，会先返回 Permission denied；
             // 旧逻辑在这里直接 return，根本不会试 /system/bin/su，导致已授权仍判无 Root。
             if (!execDenied(result)) return result

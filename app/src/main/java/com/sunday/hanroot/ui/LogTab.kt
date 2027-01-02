@@ -47,10 +47,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.ArrowUp
@@ -79,7 +76,6 @@ import kotlin.math.roundToInt
 fun LogTab(
     state: HanRootUiState,
     semantics: HanSemanticColors,
-    backdrop: Backdrop?,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onSelectSubTab: (Int) -> Unit,
@@ -105,17 +101,16 @@ fun LogTab(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 与底部导航栏同款玻璃胶囊 + 滑动高亮（纯文字，无图标）；模糊开/关都保留背景框与整行宽度
+        // 与日志卡片同图层：使用 Card 实色玻璃胶囊，不依赖 backdrop 折射，
+        // 避免液态玻璃模糊开启时发白或关闭时背景消失；纯文字 + 滑动高亮，40dp 窄高度
         item(key = "log_segment") {
             LogSubTabCapsule(
                 tabs = subTabs,
                 selectedIndex = state.logSubTab,
                 onSelect = onSelectSubTab,
-                backdrop = backdrop,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-
         if (state.logSubTab == 0) {
             // 实时终端卡片
             item(key = "live_console") {
@@ -392,21 +387,17 @@ private fun HistoryLogRow(
 }
 
 /**
- * 纯文字子页签胶囊：复用 GlassNavigationBar 的玻璃面板/滑动高亮材质，
- * 液态玻璃模糊开（backdrop != null）与关（backdrop == null）均保留完整胶囊背景框。
+ * 纯文字子页签胶囊：与日志卡片同图层、同 Card 实色材质，不依赖 backdrop 折射，
+ * 液态玻璃模糊开/关均保持一致的深色胶囊背景框；40dp 窄高度 + 滑动高亮。
  */
 @Composable
 private fun LogSubTabCapsule(
     tabs: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    backdrop: Backdrop?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val shape = GlassNavigationBarDefaults.shape()
-    val material = GlassNavigationBarDefaults.material()
-    val stroke = GlassNavigationBarDefaults.stroke()
     val indicatorColor = GlassNavigationBarDefaults.indicatorColor()
 
     var barWidthPx by remember { mutableIntStateOf(0) }
@@ -416,35 +407,25 @@ private fun LogSubTabCapsule(
         label = "logSubTabIndicator",
     )
 
-    // 复刻 GlassNavigationBar 的双模式：模糊开启走 glassPanel  refractive 面板；
-    // 关闭（或不支持 RuntimeShader）时给 surfaceContainer 胶囊底色，保证背景框不消失。
-    val fallbackBg = if (backdrop == null || !isRuntimeShaderSupported()) {
-        Modifier.squircleBackground(scheme.surfaceContainer, 24.dp)
-    } else {
-        Modifier
-    }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .then(fallbackBg)
-            .glassPanel(
-                backdrop = backdrop,
-                shape = shape,
-                material = material,
-                stroke = stroke,
-            )
-            .onSizeChanged { barWidthPx = it.width }
-            .squircleClip(24.dp),
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .onSizeChanged { barWidthPx = it.width }
+                .squircleClip(20.dp),
+        ) {
         if (barWidthPx > 0) {
             Box(
                 modifier = Modifier
                     .offset { IntOffset(indicatorX.roundToInt(), 0) }
                     .fillMaxWidth(0.5f)
                     .fillMaxHeight()
-                    .padding(3.dp)
-                    .squircleBackground(indicatorColor, 21.dp),
+                    .padding(2.5.dp)
+                    .squircleBackground(indicatorColor, 17.5.dp),
             )
         }
         Row(modifier = Modifier.fillMaxSize()) {
@@ -461,7 +442,7 @@ private fun LogSubTabCapsule(
                 ) {
                     Text(
                         text = label,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = if (index == selectedIndex) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (index == selectedIndex) {
                             scheme.onSurface
@@ -471,6 +452,7 @@ private fun LogSubTabCapsule(
                     )
                 }
             }
+        }
         }
     }
 }

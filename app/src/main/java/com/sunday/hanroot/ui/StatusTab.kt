@@ -151,26 +151,13 @@ fun StatusTab(
                             )
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                        // 精简单一 7 阶段合并进度条（保留上版卡片简洁比例，不额外堆叠文字行）
-                        UnifiedStepProgressBar(
-                            totalSteps = totalSteps,
-                            currentStep = state.currentStep,
-                            busy = state.busy,
-                            completed = state.rootDone,
-                            failed = state.flowFailed,
-                            activeColor = heroAccent,
-                            trackColor = scheme.onSurface.copy(alpha = 0.09f),
-                        )
-
-                        Spacer(Modifier.height(14.dp))
-
-                        // Tips 提示槽（居中显示，无背景框）
+                        // Tips 提示槽（居中显示，无背景框，位于进度条上方）
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -187,6 +174,19 @@ fun StatusTab(
                         }
 
                         Spacer(Modifier.height(14.dp))
+
+                        // 精简单一 7 阶段合并进度条
+                        UnifiedStepProgressBar(
+                            totalSteps = totalSteps,
+                            currentStep = state.currentStep,
+                            busy = state.busy,
+                            completed = state.rootDone,
+                            failed = state.flowFailed,
+                            activeColor = heroAccent,
+                            trackColor = scheme.onSurface.copy(alpha = 0.09f),
+                        )
+
+                        Spacer(Modifier.height(16.dp))
 
                         // 主操作按钮
                         Button(
