@@ -152,6 +152,20 @@ object RootEngine {
             probe = runCatching { execSu("id", 8_000) }.getOrNull()
             probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
         }
+        // 【2027-01-02】定向 zygote 重启后自愈脚本需数秒恢复 14444 / su；
+        // 最多再等 8s（4×2s）让通道回来，避免刚点「修复网络」就误报「无可用 su 通道」。
+        if (probe == null || !probeText.contains("uid=0")) {
+            logSink?.invoke("NET_SU_WAIT: 等待自愈恢复 su 通道（最多 8s）")
+            for (i in 0 until 4) {
+                Thread.sleep(2_000)
+                probe = runCatching { execSu("id", 3_000) }.getOrNull()
+                probeText = probe?.let { it.stdout + it.stderr }.orEmpty()
+                if (probe != null && probeText.contains("uid=0")) {
+                    logSink?.invoke("NET_SU_RECOVERED after=${'$'}{(i + 1) * 2}s")
+                    break
+                }
+            }
+        }
         if (probe == null || !probeText.contains("uid=0")) {
             throw IllegalStateException(
                 "ROOT_CHANNEL_UNAVAILABLE:Root 通道不可用（14444 守护、Shizuku、本地 su 均不可用），请重新一键 Root"
