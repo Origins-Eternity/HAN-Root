@@ -131,7 +131,7 @@ fun StatusTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = heroHeadline,
                                     fontSize = 22.sp,
@@ -146,22 +146,20 @@ fun StatusTab(
                                     color = scheme.onSurfaceVariantSummary,
                                 )
                             }
+                            Spacer(Modifier.width(12.dp))
+                            // 7 段圆环进度，置于卡片右侧
+                            SevenSegmentProgressRing(
+                                totalSteps = totalSteps,
+                                currentStep = state.currentStep,
+                                busy = state.busy,
+                                completed = state.rootDone,
+                                failed = state.flowFailed,
+                                activeColor = heroAccent,
+                                trackColor = scheme.onSurface.copy(alpha = 0.09f),
+                            )
                         }
 
                         Spacer(Modifier.height(18.dp))
-
-                        // 精简单一 7 阶段合并进度条（保留上版卡片简洁比例，不额外堆叠文字行）
-                        UnifiedStepProgressBar(
-                            totalSteps = totalSteps,
-                            currentStep = state.currentStep,
-                            busy = state.busy,
-                            completed = state.rootDone,
-                            failed = state.flowFailed,
-                            activeColor = heroAccent,
-                            trackColor = scheme.onSurface.copy(alpha = 0.09f),
-                        )
-
-                        Spacer(Modifier.height(14.dp))
 
                         // Tips 提示槽
                         Row(

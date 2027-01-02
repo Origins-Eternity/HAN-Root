@@ -33,9 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -411,6 +414,99 @@ fun UnifiedStepProgressBar(
                 }
             }
         }
+    }
+}
+
+/**
+ * 7 段圆环进度：每段对应一个 Root 阶段，置于卡片右侧；当前执行段带扫描呼吸动画。
+ */
+@Composable
+fun SevenSegmentProgressRing(
+    totalSteps: Int,
+    currentStep: Int,
+    busy: Boolean,
+    completed: Boolean,
+    failed: Boolean,
+    activeColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val current = currentStep.coerceAtLeast(1)
+    val pulse = if (busy && !completed && !failed) {
+        val transition = rememberInfiniteTransition(label = "ringPulse")
+        transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulseAlpha",
+        ).value
+    } else 1f
+
+    Box(modifier = modifier.size(76.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 6.dp.toPx()
+            val inset = stroke / 2f + 3.dp.toPx()
+            val size = this.size.minDimension - inset * 2f
+            val topLeft = Offset(
+                (this.size.width - size) / 2f,
+                (this.size.height - size) / 2f,
+            )
+            val arcBox = Size(size, size)
+            val stepAngle = 360f / totalSteps
+            val gap = 8f
+            for (i in 1..totalSteps) {
+                val start = -90f + (i - 1) * stepAngle + gap / 2f
+                val sweep = stepAngle - gap
+                val isDone = completed || i < current
+                val isCurrentRunning = busy && !completed && !failed && i == current
+                val isFailedStep = failed && i == current
+                val isReachedIdle = !busy && !completed && !failed && i <= current
+                drawArc(
+                    color = trackColor,
+                    startAngle = start,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcBox,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                if (isDone || isFailedStep || isReachedIdle) {
+                    drawArc(
+                        color = activeColor,
+                        startAngle = start,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcBox,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                } else if (isCurrentRunning) {
+                    drawArc(
+                        color = activeColor.copy(alpha = pulse),
+                        startAngle = start,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcBox,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+        val displayStep = when {
+            completed -> totalSteps
+            busy || failed -> current
+            else -> currentStep.coerceAtLeast(0)
+        }
+        Text(
+            text = "$displayStep/$totalSteps",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }
 
