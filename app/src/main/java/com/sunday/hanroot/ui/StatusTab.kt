@@ -161,27 +161,6 @@ fun StatusTab(
 
                         Spacer(Modifier.height(18.dp))
 
-                        // Tips 提示槽
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .squircleBackground(scheme.surfaceContainerHigh.copy(alpha = 0.72f), 14.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.tip_format,
-                                    state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
-                                ),
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
-                            )
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-
                         // 主操作按钮
                         Button(
                             onClick = onStartRoot,
@@ -206,6 +185,28 @@ fun StatusTab(
                                 },
                             )
                         }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Tips 提示槽
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .squircleBackground(scheme.surfaceContainerHigh.copy(alpha = 0.72f), 14.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tip_format,
+                                    state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
+                                ),
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
+                            )
+                        }
+
                     }
                 }
             }

@@ -445,9 +445,9 @@ fun SevenSegmentProgressRing(
         ).value
     } else 1f
 
-    Box(modifier = modifier.size(76.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(104.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 5.dp.toPx()
+            val stroke = 6.dp.toPx()
             val inset = stroke / 2f + 3.dp.toPx()
             val size = this.size.minDimension - inset * 2f
             val topLeft = Offset(
@@ -456,7 +456,7 @@ fun SevenSegmentProgressRing(
             )
             val arcBox = Size(size, size)
             val stepAngle = 360f / totalSteps
-            val gap = 18f
+            val gap = 20f
             for (i in 1..totalSteps) {
                 val start = -90f + (i - 1) * stepAngle + gap / 2f
                 val sweep = stepAngle - gap
@@ -503,7 +503,7 @@ fun SevenSegmentProgressRing(
         }
         Text(
             text = "$displayStep/$totalSteps",
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
