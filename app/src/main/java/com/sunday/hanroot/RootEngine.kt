@@ -2516,8 +2516,8 @@ done
         // 并 setenv(...,1) 覆盖外部传入的 env；旧实验包写入的 pwn_opts / pwn_crash_combo /
         // han_lsp_prestart* 与旧机型专用 payload 若不清理，会静默影响新版本的竞态参数。
         // 每次一键 Root 的 [1/7] 统一清掉，再释放当前包自带的全部二进制。
-        // 释放前先用 SIGTERM 温和清理残留进程，避免 cp 时报 Text file busy 或新旧进程叠跑；
-        // 绝不用 SIGKILL（集中释放 UAF 危险描述符会触发内核 panic，详见 killPwn 注释）
+        // 释放前先清掉残留进程并确认全部退出，避免 cp 时报 Text file busy 或新旧进程叠跑
+        // （pwn_stage 忽略 SIGTERM，必须用 SIGKILL，详见 killPwn 注释）
         killPwn(killPayload = true)
         exec(
             // 【2026-12-29】删除前先备份上一次的 pwn_auto.log：若上次在 3/7 阶段被内核
@@ -2721,28 +2721,25 @@ done
     }
 
     /**
-     * 清理残留 pwn_stage：统一只用 SIGTERM（pkill -x + /proc cmdline 兜底），
-     * **绝不使用 SIGKILL (-9)**。
-     * 【2027-01-02 全量日志统计结论】1月1日引入 `pkill -9 -x pwn_stage` 后：
-     * 63 份成功日志仅 3 份含 -9（均为 TERM-first 或干净态），而引入后的
-     * 8/8 份「异常中断」日志全部含 -9，其中 MAG 16:26 / MAA 22:40 / LGE-AN10 11:17、12:31
-     * 等 4 份的最后一行直接停在 `pkill -9 -x pwn_stage`；90GT 1月1日 16:22/16:26 两次
-     * 3/7 重启也落在 -9 引入之后。根因是 QUARANTINE 进程故意保留悬挂 skb / 损坏
-     * io_ring_ctx / pipe_buffer 等危险描述符，SIGKILL 集中 close 时触发 double-free
-     * 内核 panic（PR#9 的 su 补杀是同一机制）。
-     * SIGTERM 给内核一个温和的退场窗口，残留若仍无法退出则不做 SIGKILL 补杀，
-     * 保留原有 QUARANTINE 自动重试（全量重扫）以维持成功率。
-     * 返回 true 表示 pwn_stage 已清零；false 表示仍有残留（不再强杀）。
+     * 强制终止残留 pwn_stage 并确认全部退出：
+     * 对 pwn_stage 用 SIGKILL (-9) + /proc cmdline 兜底，轮询确认 pgrep 清零。
+     * 【2027-01-02 实机纠错】曾尝试改成纯 SIGTERM 以规避 QUARANTINE 后集中 close
+     * 触发 panic，但 90GT 12:56 / 13:17 实测证明 **pwn_stage 会忽略 SIGTERM**：
+     * 残留进程 state=S 持续存活，每次 QUARANTINE 重试都叠加一个占着 2500+ fd 与
+     * kmalloc-2k 槽位的旧进程，直接导致 STAGEA_INVALID / STEP_ALL_FAILED 连续失败。
+     * 因此恢复 SIGKILL；同时绝不 SIGKILL root_payload（14444 守护，强杀会遗留
+     * 孤儿 LISTEN fd）且绝不用 su 提权补杀 pwn_stage（PR#9 的 root 态补杀回归）。
+     * 返回 true 表示 pwn_stage 已彻底清零；false 表示存在 D 态或 root 态等无法清理的残留。
      */
     @Suppress("UNUSED_PARAMETER")
     private fun killPwn(killPayload: Boolean = true): Boolean {
         val d = '$'.toString()
         val targetCmd =
-            "pkill -x pwn_stage 2>/dev/null; " +
+            "pkill -9 -x pwn_stage 2>/dev/null; " +
                 "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
                 "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
-                "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -TERM \"${d}pid\" 2>/dev/null ;; esac; done"
-        repeat(10) { _ ->
+                "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
+        repeat(30) { _ ->
             exec(targetCmd, timeoutMs = 8_000)
             val alive = execSafe("pgrep -x pwn_stage 2>/dev/null").trim()
             if (alive.isEmpty()) return true
@@ -2754,9 +2751,10 @@ done
                 "echo \"pid=${d}pid(state=${d}{st:-?})\"; done"
         ).trim().replace('\n', ' ')
         if (remain.isNotEmpty()) {
-            logSink?.invoke("[CLEANUP] WARN: SIGTERM 后仍有残留 pwn_stage：$remain" +
-                "（不做 SIGKILL 补杀，避免集中释放 UAF 危险描述符触发内核 panic）")
-            return false
+            val onlyDState = remain.split(' ').all { it.contains("state=D") }
+            logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage：$remain" +
+                if (onlyDState) "（仅 D 态，SIGKILL 已送达，继续）" else "（可能为 root 态交付中，shell 无权限，不强杀）")
+            return onlyDState
         }
         return true
     }
