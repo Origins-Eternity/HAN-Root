@@ -189,6 +189,16 @@ class HanRootController(
         loadLastLog()
         RootEngine.init(activity)
         RootEngine.logSink = { msg -> appendLog(msg) }
+        RootEngine.onSuAuthRequired = {
+            runUi {
+                showConfirm(
+                    title = s(R.string.su_auth_required_title),
+                    message = s(R.string.su_auth_required_message),
+                    confirmLabel = s(R.string.su_auth_go_manager),
+                    onConfirm = { openRootManager() },
+                )
+            }
+        }
         Shizuku.addRequestPermissionResultListener(shizukuListener)
 
         updateSettingsMetadata()
@@ -246,15 +256,22 @@ class HanRootController(
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
         releaseWakeLock()
         RootEngine.logSink = null
+        RootEngine.onSuAuthRequired = null
     }
 
     // ==================== 导航与面板控制 ====================
+
+    private var lastHistoryRefreshAt = 0L
+    @Volatile private var lastHistorySignature = ""
 
     fun selectTab(index: Int) {
         val target = index.coerceIn(0, 3)
         prefs.edit().putInt("page", target).apply()
         updateState { it.copy(currentTab = target) }
-        if (target == 1) refreshHistoryList()
+        // 频繁来回切页时不做重复磁盘扫描，避免日志页切入卡顿
+        if (target == 1 && System.currentTimeMillis() - lastHistoryRefreshAt > 1_500L) {
+            refreshHistoryList()
+        }
         if (target == 2) refreshNetStatus()
         if (target == 3) updateSettingsMetadata()
     }
@@ -397,6 +414,7 @@ class HanRootController(
     }
 
     fun refreshHistoryList() {
+        lastHistoryRefreshAt = System.currentTimeMillis()
         val newest = prefs.getBoolean("history_newest_first", true)
         val filter = prefs.getString("history_filter", "all") ?: "all"
         thread {
@@ -415,7 +433,12 @@ class HanRootController(
                 if (newest) list.sortedByDescending { it.lastModified() }
                 else list.sortedBy { it.lastModified() }
             } ?: emptyList()
-            updateState { it.copy(historyFiles = files) }
+            // 列表未变化时不触发整页重组
+            val signature = files.joinToString("|") { "${it.absolutePath}:${it.lastModified()}" }
+            if (signature != lastHistorySignature) {
+                lastHistorySignature = signature
+                updateState { it.copy(historyFiles = files) }
+            }
         }
     }
 
@@ -1651,6 +1674,7 @@ class HanRootController(
         message: String,
         destructive: Boolean = false,
         showCancel: Boolean = true,
+        confirmLabel: String? = null,
         onConfirm: () -> Unit = {},
     ) {
         updateState {
@@ -1660,6 +1684,7 @@ class HanRootController(
                     message = message,
                     destructive = destructive,
                     showCancel = showCancel,
+                    confirmLabel = confirmLabel,
                     onConfirm = onConfirm,
                 ),
             )

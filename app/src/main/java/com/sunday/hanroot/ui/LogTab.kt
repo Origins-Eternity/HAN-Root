@@ -37,8 +37,8 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.ArrowUp
@@ -46,6 +46,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -75,9 +77,14 @@ fun LogTab(
     onShareFile: (File) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val subTabs = listOf(
-        stringResource(R.string.log_live_tab),
-        stringResource(R.string.log_history_tab),
+    val liveLabel = stringResource(R.string.log_live_tab)
+    val historyLabel = stringResource(R.string.log_history_tab)
+    // 与底部导航栏同款胶囊 + 滑动高亮：无论液态玻璃模糊开/关，样式都一致（参考导航栏双模式切换）
+    val liveIcon = remember { MiuixIcons.Symbol.Log.toImageVector(weight = SymbolWeights.Medium) }
+    val historyIcon = remember { MiuixIcons.Symbol.Document.toImageVector(weight = SymbolWeights.Medium) }
+    val subNavItems = listOf(
+        GlassNavigationItem(liveIcon, liveLabel, liveLabel),
+        GlassNavigationItem(historyIcon, historyLabel, historyLabel),
     )
     val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
 
@@ -92,35 +99,34 @@ fun LogTab(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 液态玻璃分段切换器（Android 13+ 走 GlassSegmentedTabRow，低版本优雅降级为 GlassTabRow）
+        // 与底部导航栏完全同款胶囊 + 滑动指示器，关闭模糊时也不退化为两个独立按钮；恢复整行宽度
         item(key = "log_segment") {
-            if (backdrop != null) {
-                GlassSegmentedTabRow(
-                    tabs = subTabs,
-                    selectedIndex = state.logSubTab,
-                    onSelect = onSelectSubTab,
-                    backdrop = backdrop,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                GlassTabRow(
-                    tabs = subTabs,
-                    selectedIndex = state.logSubTab,
-                    onSelect = onSelectSubTab,
-                    backdrop = null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            GlassNavigationBar(
+                items = subNavItems,
+                selectedIndex = state.logSubTab,
+                onSelect = onSelectSubTab,
+                backdrop = backdrop,
+                modifier = Modifier.fillMaxWidth(),
+                defaultWindowInsetsPadding = false,
+                capsuleMaxWidth = 600.dp,
+            )
         }
 
         if (state.logSubTab == 0) {
             // 实时终端卡片
             item(key = "live_console") {
                 val consoleScroll = rememberScrollState()
+                // 只渲染最近 300 行：切进日志页无需对上千行全文做一次性排版，消除卡顿；
+                // 复制/分享仍由右上角按钮读取完整日志缓冲与文件，不受影响。
+                val visibleLog = remember(state.logText) {
+                    val lines = state.logText.lineSequence().toList()
+                    if (lines.size > 300) lines.takeLast(300).joinToString("\n")
+                    else state.logText
+                }
                 val lineCount = remember(state.logText) {
                     if (state.logText.isBlank()) 0 else state.logText.count { it == '\n' } + 1
                 }
-                LaunchedEffect(state.logText.length) {
+                LaunchedEffect(visibleLog) {
                     consoleScroll.scrollTo(consoleScroll.maxValue)
                 }
 
@@ -192,7 +198,7 @@ fun LogTab(
                         ) {
                             SelectionContainer {
                                 Text(
-                                    text = state.logText.ifBlank { stringResource(R.string.phase_idle) },
+                                    text = visibleLog.ifBlank { stringResource(R.string.phase_idle) },
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.5.sp,

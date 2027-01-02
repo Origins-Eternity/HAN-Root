@@ -47,6 +47,9 @@
     <string name="root_manager_not_found">未找到管理器</string>
     <string name="manager_missing_title">未检测到 Root 管理器</string>
     <string name="manager_missing_message">请先安装 KernelSU / SukiSU 管理器，再执行一键 Root 或修复 LSPosed。管理器用于 UAPI 匹配与 Root 授权。</string>
+    <string name="su_auth_required_title">需要给 HAN Root 授权</string>
+    <string name="su_auth_required_message">KernelSU / SukiSU 拒绝了 HAN Root 的超级用户请求。请前往管理器允许授权，再重试当前操作。</string>
+    <string name="su_auth_go_manager">前往管理器</string>
     <string name="lsposed_fixing">正在修复…</string>
     <string name="lsposed_fix_ok">修复成功</string>
     <string name="lsposed_fix_failed">修复失败</string>

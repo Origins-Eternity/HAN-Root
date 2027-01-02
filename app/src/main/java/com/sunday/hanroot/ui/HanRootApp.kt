@@ -348,7 +348,7 @@ fun HanRootApp(
                             1 -> LogTab(
                                 state = state,
                                 semantics = semantics,
-                                backdrop = ambientBackdrop,
+                                backdrop = contentBackdrop,
                                 listState = logListState,
                                 contentPadding = innerPadding,
                                 onSelectSubTab = { controller.selectLogSubTab(it) },

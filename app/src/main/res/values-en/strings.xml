@@ -45,6 +45,9 @@
     <string name="root_manager_not_found">Manager not found</string>
     <string name="manager_missing_title">No root manager detected</string>
     <string name="manager_missing_message">Please install a KernelSU / SukiSU manager first before running one-tap root or fixing LSPosed. The manager is required for UAPI matching and root authorization.</string>
+    <string name="su_auth_required_title">Root authorization required</string>
+    <string name="su_auth_required_message">KernelSU / SukiSU rejected the superuser request from HAN Root. Open the manager to grant access, then retry.</string>
+    <string name="su_auth_go_manager">Open manager</string>
     <string name="lsposed_fixing">Fixing…</string>
     <string name="lsposed_fix_ok">Fixed</string>
     <string name="lsposed_fix_failed">Fix failed</string>

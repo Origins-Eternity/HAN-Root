@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Shield
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -73,18 +75,6 @@ fun StatusTab(
         animationSpec = tween(420),
         label = "heroAccent",
     )
-    val heroContainer by animateColorAsState(
-        targetValue = when {
-            state.flowFailed -> semantics.failContainer
-            state.rootDone -> semantics.okContainer
-            state.busy -> scheme.primary.copy(alpha = 0.14f)
-            state.shizukuReady -> scheme.primary.copy(alpha = 0.12f)
-            else -> semantics.warnContainer
-        },
-        animationSpec = tween(420),
-        label = "heroContainer",
-    )
-
     val heroHeadline = when {
         state.flowFailed -> stringResource(R.string.progress_failed)
         state.rootDone -> stringResource(R.string.phase_rooted)
@@ -125,45 +115,40 @@ fun StatusTab(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .squircleClip(24.dp)
                         .padding(20.dp),
                 ) {
+                    // 大号钥匙作为卡片右上角背景水印，部分裁出卡片边缘
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .squircleClip(24.dp),
+                        contentAlignment = Alignment.TopEnd,
+                    ) {
+                        Box(modifier = Modifier.offset(x = 18.dp, y = (-14).dp)) {
+                            SymbolGlyph(
+                                symbol = MiuixIcons.Symbol.Key,
+                                tint = heroAccent.copy(alpha = if (state.rootDone) 0.18f else 0.10f),
+                                size = 116.dp,
+                                weight = SymbolWeights.Regular,
+                            )
+                        }
+                    }
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .squircleBackground(heroContainer, 16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    SymbolGlyph(
-                                        symbol = MiuixIcons.Symbol.Key,
-                                        tint = heroAccent,
-                                        size = 26.dp,
-                                        weight = SymbolWeights.Demibold,
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column {
-                                    Text(
-                                        text = heroHeadline,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(R.string.card_progress),
-                                        fontSize = 12.sp,
-                                        color = scheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                            }
+                        Column {
+                            Text(
+                                text = heroHeadline,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = scheme.onSurface,
+                                style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.card_progress),
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceVariantSummary,
+                            )
                         }
 
                         Spacer(Modifier.height(18.dp))

@@ -389,17 +389,17 @@ echo "MOBILE_UP=${'$'}(mobile_up)"
 echo "PING_IP=${'$'}PING_IP"
 echo "PING_DNS=${'$'}PING_DNS"
 """.trimIndent()
-        // 直连 14444 han_su 并给足超时：WiFi 路由修复 + 流量开关恢复可能超过 45s，
-        // 只有直连不可用时才回退 execSu 的其他通道。
-        var first = runCatching { execIndependentSu(cmd, 60_000) }.getOrNull()
-        if (first == null || execDenied(first)) {
-            // 定向 zygote 重启可能把 14444 守护带掉：先用现有 su 通道重建一次再重试
+        // 统一走 execSu 三级回退（内置 14444 → Shizuku su → 本地 /system/bin/su），
+        // 内置 su 不可用时自动回退；首轮全失败时借可用 su 通道重建 14444 后再试一次。
+        var r = runCatching { execSu(cmd, 60_000) }.getOrNull()
+        if (r == null || execDenied(r)) {
             runCatching { ensureKsuContextDaemon() }
-            first = runCatching { execIndependentSu(cmd, 60_000) }.getOrNull()
+            r = runCatching { execSu(cmd, 60_000) }.getOrNull()
         }
-        val r = first?.takeIf { !execDenied(it) } ?: execSu(cmd, 60_000)
-        val out = (r.stdout + "\n" + r.stderr).trim()
-        if (r.exitCode != 0) throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r.exitCode})" })
+        val out = (r?.stdout.orEmpty() + "\n" + r?.stderr.orEmpty()).trim()
+        if (r == null || r.exitCode != 0) {
+            throw IllegalStateException(out.ifBlank { "修复网络失败 (exit=${r?.exitCode})" })
+        }
         out
     }
 
@@ -465,10 +465,8 @@ echo "MOBILE_UP=${'$'}(ip -4 addr show 2>/dev/null | grep -qE 'inet .* (rmnet|cc
 echo "DEF_PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)"
 echo "DEF_PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)"
 """.trimIndent()
-        val rootOut = runCatching {
-            runCatching { execIndependentSu(cmd, 20_000) }.getOrNull()
-                ?.takeIf { !execDenied(it) } ?: execSu(cmd, 20_000)
-        }.getOrNull()?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
+        val rootOut = runCatching { execSu(cmd, 20_000) }.getOrNull()
+            ?.let { (it.stdout + "\n" + it.stderr) }.orEmpty()
         // 只读网络探测优先走 Shizuku / 普通 shell（ip / ping 无需 root），
         // 不可用时再回退 root 通道；都读不到才由 UI 提示需要临时 Root。
         val shellOut = runCatching { exec(cmd, 20_000, log = false) }.getOrNull()
@@ -1022,12 +1020,10 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
         fun softSu(cmd: String, timeoutMs: Int = 10_000): ExecResult {
             var last: ExecResult? = null
             for (attempt in 0..1) {
-                val direct = runCatching { execIndependentSu(cmd, minOf(timeoutMs, 4_000)) }.getOrNull()
-                if (direct != null && direct.exitCode != 126 && direct.exitCode != 127) return direct
-                last = direct
-                val fallback = runCatching { execSu(cmd, timeoutMs) }.getOrNull()
-                if (fallback != null && fallback.exitCode != 126 && fallback.exitCode != 127) return fallback
-                last = fallback ?: last
+                // 统一走 execSu 三级回退；单条命令瞬时抖动时最多重试一次
+                val r = runCatching { execSu(cmd, timeoutMs) }.getOrNull()
+                if (r != null && r.exitCode != 126 && r.exitCode != 127) return r
+                last = r ?: last
                 if (attempt == 0) Thread.sleep(300)
             }
             val r = last ?: execSu(cmd, timeoutMs)
@@ -1479,6 +1475,29 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
     @Volatile
     private var hanSuReviveUntil = 0L
 
+    /** 管理器拒绝给 HAN Root 授权时回调 UI：弹提示并跳转 KernelSU / SukiSU 管理器 */
+    @Volatile var onSuAuthRequired: (() -> Unit)? = null
+    @Volatile private var suAuthNotifyUntil = 0L
+
+    private fun isSuAuthRejection(r: ExecResult): Boolean {
+        if (r.exitCode == 0) return false
+        val text = (r.stdout + r.stderr).trim()
+        return text.contains("request rejected", ignoreCase = true) ||
+            text.contains("not in the allowlist", ignoreCase = true) ||
+            text.contains("su: permission denied", ignoreCase = true) ||
+            text.contains("su: not allowed", ignoreCase = true) ||
+            (text.startsWith("su:", ignoreCase = true) &&
+                (text.contains("denied", ignoreCase = true) || text.contains("rejected", ignoreCase = true)))
+    }
+
+    private fun notifySuAuthRequired(reason: String) {
+        val now = System.currentTimeMillis()
+        if (now < suAuthNotifyUntil) return
+        suAuthNotifyUntil = now + 15_000
+        logSink?.invoke("SU_AUTH_REQUIRED: $reason")
+        runCatching { onSuAuthRequired?.invoke() }
+    }
+
     /**
      * 14444 root 守护（root_payload）掉线时，借已验证的 su 通道（Shizuku su 或本地 su）
      * 把它重新拉起，使独立 han_su 恢复。root_payload 只是个监听 127.0.0.1:14444 的
@@ -1641,6 +1660,19 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
         // PR #6 的 SELinux 恢复脚本必须绕开 14444 han_su，避免旧 ueventd 域守护拖死
         if (skipHanSu) channels.remove(0)
         if (System.currentTimeMillis() < hanSuUnavailableUntil) channels.remove(0)
+        // 长命令前先对内置 14444 做 1.5s 快速探活：守护卡死时直接跳过，
+        // 避免 45s 空等后才回退 Shizuku / 本地 su
+        if (0 in channels && timeoutMs > 12_000 &&
+            System.currentTimeMillis() >= hanSuUnavailableUntil) {
+            val alive = runCatching {
+                execIndependentSu("true", 1_500, log = false).exitCode == 0
+            }.getOrDefault(false)
+            if (!alive) {
+                hanSuUnavailableUntil = System.currentTimeMillis() + 5_000
+                channels.remove(0)
+                logSink?.invoke("HAN_SU_HEALTH_SKIP: 内置 su 探活失败，自动回退 Shizuku/本地 su")
+            }
+        }
         var first: ExecResult? = null
         var fallback: ExecResult? = null
         for (channel in channels) {
@@ -1668,6 +1700,9 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
                 }
                 return r
             }
+        }
+        if (fallback == null) {
+            notifySuAuthRequired("execSu 三级 su 通道均未通过")
         }
         return fallback ?: first ?: throw IllegalStateException("无可用 Root 通道")
     }
@@ -2260,6 +2295,9 @@ done
             last = r
             if (!execDenied(r)) return r
         }
+        if (last == null || execDenied(last)) {
+            notifySuAuthRequired("execRoot 三级通道均未通过")
+        }
         return last ?: throw IllegalStateException("无可用 Root 通道")
     }
 
@@ -2328,6 +2366,10 @@ done
             reader.join(1000)
             val result = ExecResult(p.exitValue(), out.toString(), "")
             if (log) logExec(cmd, result, "su:local:$su")
+            // /system/bin/su 是 su_compat 唯一 SU_PATH：它拒绝即管理器未给 HAN Root 授权
+            if (su == "/system/bin/su" && isSuAuthRejection(result)) {
+                notifySuAuthRequired("本地 /system/bin/su 拒绝 HAN Root 授权")
+            }
             // 【坑】/data/adb/ksu/bin/su 对 App 常不可读，会先返回 Permission denied；
             // 旧逻辑在这里直接 return，根本不会试 /system/bin/su，导致已授权仍判无 Root。
             if (!execDenied(result)) return result
