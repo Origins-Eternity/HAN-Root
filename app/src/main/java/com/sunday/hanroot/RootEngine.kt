@@ -166,6 +166,19 @@ object RootEngine {
                 }
             }
         }
+        // 【2027-01-02】管理器给 HAN Root 授的超级用户走本地 /system/bin/su，
+        // 与 14444 / Shizuku 完全独立；再给一次 12s 直接探测，
+        // 成功就切首选通道到本地 su，确保「已授权」能真正用于修复网络。
+        if (probe == null || !probeText.contains("uid=0")) {
+            val local = runCatching { execLocalRoot("id", 12_000) }.getOrNull()
+            val localText = local?.let { it.stdout + it.stderr }.orEmpty()
+            if (local != null && local.exitCode == 0 && localText.contains("uid=0")) {
+                preferredSuChannel = 2
+                probe = local
+                probeText = localText
+                logSink?.invoke("NET_SU_LOCAL_GRANTED: 使用管理器授权的本地 /system/bin/su 修复网络")
+            }
+        }
         if (probe == null || !probeText.contains("uid=0")) {
             throw IllegalStateException(
                 "ROOT_CHANNEL_UNAVAILABLE:Root 通道不可用（14444 守护、Shizuku、本地 su 均不可用），请重新一键 Root"
@@ -2361,6 +2374,7 @@ done
             if (!finished) {
                 try { p.destroy() } catch (_: Throwable) {}
                 runCatching { reader.join(500) }
+                if (log) logSink?.invoke("CMD[su:local:$su] TIMEOUT after=${timeoutMs}ms $cmd")
                 throw IllegalStateException("root 命令超时")
             }
             reader.join(1000)
