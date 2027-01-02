@@ -565,12 +565,6 @@ HEAL_DAEMON() {
   done
   return 1
 }
-ENSURE_NETD() {
-  [ "${'$'}(getprop init.svc.netd 2>/dev/null)" = "running" ] && return 0
-  setprop ctl.start netd 2>/dev/null
-  echo "NETD_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  return 0
-}
 """
 
     private val POST_SOFT_REBOOT_WATCHDOG: String = DAEMON_HEAL_FUNCS + """echo "START ${'$'}(date '+%H:%M:%S') boot=${'$'}(getprop sys.boot_completed)" > "${'$'}LOG"
@@ -589,9 +583,8 @@ while [ ${'$'}j -lt 1800 ]; do
 done
 echo "BC1 ${'$'}(date '+%H:%M:%S') j=${'$'}j" >> "${'$'}LOG"
 # 软重启后 framework / SELinux / ksud late-load 仍在收敛；延时 4s 再复核，
-# 覆盖「刚起来能通、收敛后守护卡死」以及 netd 停在 stopping 的窗口。
+# 覆盖「刚起来能通、收敛后守护卡死」的窗口（netd 启停不自动干预，仅功能页手动修复网络）。
 sleep 4
-ENSURE_NETD
 if HEAL_DAEMON; then
   echo "ROOTPAYLOAD_ALIVE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 else
@@ -605,8 +598,8 @@ fi
 # 清看门狗缓解计数，防止 rescue-party 把软重启抬成完整重启
 rm -f /metadata/watchdog/mitigation_count.txt 2>/dev/null
 if [ "${'$'}1" = "--delayed" ]; then
-  # boot_completed=1 后延时复核：此时 SELinux / ksud / netd 已收敛，
-  # 能抓到「post-fs-data 瞬时探测活着、随后守护卡死」并补起 netd。
+  # boot_completed=1 后延时复核：此时 SELinux / ksud 已收敛，
+  # 能抓到「post-fs-data 瞬时探测活着、随后守护卡死」（不自动启停 netd）。
   j=0
   while [ ${'$'}j -lt 300 ]; do
     [ "${'$'}(getprop sys.boot_completed 2>/dev/null)" = "1" ] && break
@@ -614,7 +607,6 @@ if [ "${'$'}1" = "--delayed" ]; then
     j=${'$'}((j+1))
   done
   sleep 4
-  ENSURE_NETD
   if PROBE_HAN_SU; then
     echo "RECHECK_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
   elif HEAL_DAEMON; then
