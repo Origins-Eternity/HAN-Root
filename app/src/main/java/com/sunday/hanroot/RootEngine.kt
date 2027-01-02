@@ -778,11 +778,9 @@ echo ${'$'}$ > /data/local/tmp/han_heal_active.pid
 trap 'rm -f /data/local/tmp/han_heal_active.pid' EXIT INT TERM
 # v4（2027-01-01）：在 v3 基础上按用户要求把网络恢复（补默认路由/MULTICAST/移动数据开关）
 # 写入 LSP 修复后软重启自动执行；重启 netd 兜底仍保留手动（功能页「修复网络」）。
-# v3（2027-01-01 LGE-AN00 丢 root 盲修）：v2 之后 LGE 仍丢 root，加固三点：
-# ①守护重建前先轮询 14444 端口释放、TERM 不退且非 D 态再 SIGKILL（v2 只 sleep 0.5 就重启，
-#   端口被旧守护占住时新进程 bind 失败直接退出，3 轮全 UNHEALED）；
-# ②su 链路坏了先从管理器 APK 重装 ksud，仍不行异步补跑一次 ksud late-load；
-# ③收尾后 3 轮 × 20s 复核（system 收敛期自愈可能被冲掉），任何一轮 14444 死了就再修。
+# v5（2027-01-02 精简）：收敛等待 ≤45s，14444 守护只做一次快速重建（≤1s 探活 ×3），
+# 内置 su 不可用时直接交给 App 侧三级回退（14444 → Shizuku → 本地 su），
+# 不再重装 ksud / 补跑 late-load，收尾只做一次 10s 复核，netd 启停仍仅手动。
 REBUILD_DAEMON() {
   for p in /proc/[0-9]*; do
     pid=${'$'}{p##*/}
@@ -792,7 +790,7 @@ REBUILD_DAEMON() {
     esac
   done
   pk=0
-  while [ ${'$'}pk -lt 15 ]; do
+  while [ ${'$'}pk -lt 5 ]; do
     grep -qi '0100007F:386C.* 0A ' /proc/net/tcp 2>/dev/null || break
     sleep 0.2
     pk=${'$'}((pk+1))
@@ -811,101 +809,39 @@ REBUILD_DAEMON() {
   fi
   setsid /data/local/tmp/root_payload --serve </dev/null >/dev/null 2>/data/local/tmp/han_daemon_launch.log &
   i=0
-  while [ ${'$'}i -lt 10 ]; do
-    timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && return 0
-    sleep 0.3
+  while [ ${'$'}i -lt 3 ]; do
+    timeout 1 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)' && return 0
+    sleep 0.2
     i=${'$'}((i+1))
   done
   return 1
 }
 PROBE_DAEMON() {
-  timeout 3 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
+  timeout 1 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
 }
-FIX_SU() {
-  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "HEAL3_SU_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    return 0
-  fi
-  echo "HEAL3_SU_MISSING ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  if ! grep -qi kernelsu /proc/modules 2>/dev/null; then
-    echo "HEAL3_KO_GONE（内核模块不在，su 无法本地修复，需重新一键 Root）" >> "${'$'}LOG"
-    return 1
-  fi
-  MGR=""
-  for pkg in com.sukisu.nova com.sukisu.nova.pr com.sukisu.ultra com.sukisu.ultra.pr com.sukisu.bakasu com.bakasu.manager com.resukisu.manager me.weishu.kernelsu me.weishu.kernelsu.nova me.weishu.kernelsu.next com.rifsxd.ksunext; do
-    p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
-    [ -n "${'$'}p" ] && MGR="${'$'}p" && break
-  done
-  SO=""
-  if [ -n "${'$'}MGR" ]; then
-    for abi in arm64-v8a arm64; do
-      for name in libksud.so libapd.so; do
-        if unzip -l "${'$'}MGR" 2>/dev/null | grep -q "lib/${'$'}abi/${'$'}name"; then SO="lib/${'$'}abi/${'$'}name"; break 2; fi
-      done
-    done
-  fi
-  if [ -n "${'$'}MGR" ] && [ -n "${'$'}SO" ]; then
-    unzip -p "${'$'}MGR" "${'$'}SO" > /data/adb/ksud.hannew 2>/dev/null
-    if [ -s /data/adb/ksud.hannew ]; then
-      chmod 755 /data/adb/ksud.hannew
-      chown 0:0 /data/adb/ksud.hannew 2>/dev/null
-      restorecon /data/adb/ksud.hannew 2>/dev/null
-      mv -f /data/adb/ksud.hannew /data/adb/ksud
-      echo "HEAL3_KSUD_REINSTALL size=${'$'}(stat -c %s /data/adb/ksud 2>/dev/null)" >> "${'$'}LOG"
-    else
-      rm -f /data/adb/ksud.hannew
-      echo "HEAL3_KSUD_EXTRACT_FAIL" >> "${'$'}LOG"
-    fi
-  else
-    echo "HEAL3_KSUD_MGR_NOT_FOUND mgr=${'$'}{MGR:-none}" >> "${'$'}LOG"
-  fi
-  if timeout 3 su -c id 2>/dev/null | grep -q 'uid=0(root)'; then
-    echo "HEAL3_SU_REPAIRED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    return 0
-  fi
-  # 重装仍不行：异步补跑一次 ksud late-load（重装 ksud + 用户态初始化），su 再坏就是 ko 层问题
-  if [ -x /data/adb/ksud ]; then
-    (setsid /data/adb/ksud late-load >/data/local/tmp/han_heal3_lateload.out 2>&1 </dev/null &)
-    echo "HEAL3_LATELOAD_RETRIGGER ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  fi
-  return 1
-}
-
 echo "HEAL3_START ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 1) 等 system 收敛（最多 120s）：system_server 起来且 netd running 再 +5s 稳定期
+# 1) 等 system 收敛（最多 45s）：system_server 起来且 netd running 再 +3s 稳定期
 t=0
 SS=""
 N=""
-while [ ${'$'}t -lt 120 ]; do
+while [ ${'$'}t -lt 45 ]; do
   SS=${'$'}(pidof system_server 2>/dev/null)
   N=${'$'}(getprop init.svc.netd 2>/dev/null)
   [ -n "${'$'}SS" ] && [ "${'$'}N" = "running" ] && break
   sleep 1
   t=${'$'}((t+1))
 done
-sleep 5
+sleep 3
 echo "HEAL3_CONVERGED t=${'$'}t ss=${'$'}{SS:-none} netd=${'$'}{N:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 2) 14444 守护自愈（3 轮 × 8s，含端口释放轮询与 SIGKILL 升级）
-r=0
-REBUILT=0
-while [ ${'$'}r -lt 3 ]; do
-  if PROBE_DAEMON; then
-    REBUILT=1
-    echo "HEAL3_DAEMON_OK round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    break
-  fi
-  echo "HEAL3_DAEMON_MISSING round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  if REBUILD_DAEMON; then
-    REBUILT=1
-    echo "HEAL3_DAEMON_REBUILT round=${'$'}r ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    break
-  fi
-  r=${'$'}((r+1))
-  [ ${'$'}r -lt 3 ] && sleep 8
-done
-[ "${'$'}REBUILT" = "0" ] && echo "HEAL3_DAEMON_UNHEALED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 3) su 链路检查/修复（重装 ksud -> 补跑 late-load -> 明确 KO_GONE）
-FIX_SU
+# 2) 14444 守护仅做一次快速重建；内置 su 仍不可用时不死等，
+#    由 App 侧 execSu 三级回退（14444 → Shizuku su → 本地 /system/bin/su）接管。
+if PROBE_DAEMON; then
+  echo "HEAL3_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+elif REBUILD_DAEMON; then
+  echo "HEAL3_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "HEAL3_DAEMON_SKIP_FALLBACK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
 # 4) 网络恢复自动执行（2027-01-01 用户要求：对齐功能页 fixNetwork 的轻量流程自动跑——
 #    补默认路由/MULTICAST/移动数据开关；但【重启 netd 兜底保留手动】，绝不自动启停 netd）
 NET_IFACE=""
@@ -1011,23 +947,15 @@ else
     echo "HEAL4_MOBILE_RECOVER defnet_after=${'$'}DEFNET" >> "${'$'}LOG"
   fi
 fi
-# 5) 复核 3 轮 × 20s：system 收敛期自愈可能被冲掉，任何一轮 14444 死了就再修 + su 再查
-v=0
-while [ ${'$'}v -lt 3 ]; do
-  sleep 20
-  if PROBE_DAEMON; then
-    echo "HEAL3_RECHECK_OK round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-  else
-    echo "HEAL3_RECHECK_FAIL round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    if REBUILD_DAEMON; then
-      echo "HEAL3_RECHECK_REBUILT round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    else
-      echo "HEAL3_RECHECK_UNHEALED round=${'$'}v ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-    fi
-    FIX_SU
-  fi
-  v=${'$'}((v+1))
-done
+# 5) 单次 10s 复核：14444 若又掉了只做一次快速重建，不再长时间轮询
+sleep 10
+if PROBE_DAEMON; then
+  echo "HEAL3_RECHECK_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+elif REBUILD_DAEMON; then
+  echo "HEAL3_RECHECK_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+else
+  echo "HEAL3_RECHECK_SKIP_FALLBACK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+fi
 echo "HEAL3_DONE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 HEAL_EOF
 chmod 755 /data/local/tmp/han_post_zygote_heal.sh
