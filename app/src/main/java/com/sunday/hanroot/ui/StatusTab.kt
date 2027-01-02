@@ -40,6 +40,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Clock
 import top.yukonga.miuix.kmp.icon.symbol.ErrorBold
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Processor
+import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.SecurityCheckFill
