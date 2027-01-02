@@ -114,18 +114,44 @@ bash build-gate.sh
 HAN-Root/
 ├── app/src/main/
 │   ├── java/com/sunday/hanroot/
-│   │   ├── MainActivity.kt     # UI、流程编排、弹窗、日志
-│   │   ├── RootEngine.kt       # 内置 han_su / Shizuku 执行、提权、patch、insmod
-│   │   └── AboutActivity.kt
-│   ├── cpp/                    # native 辅助模块
-│   ├── jniLibs/arm64-v8a/      # 预编译 native 库
-│   ├── c/ko_patch.c            # ELF64 符号重定位工具源码
-│   ├── res/                    # 布局、主题、图标
-│   └── assets/bin/             # arm64 原生程序与 KernelSU ko
-├── build-gate.sh               # 正式包构建脚本
-├── art/ic_launcher_1024.png    # 启动图标高清源图
-├── NOTICE.md                   # 第三方组件与许可证说明
-└── keystore.properties.example # Release 签名配置模板
+│   │   ├── MainActivity.kt          # 入口 Activity
+│   │   ├── RootEngine.kt            # 内置 han_su / Shizuku 执行、提权流程、ko patch、insmod
+│   │   ├── NativeGate.kt            # 原生门禁 JNI 桥
+│   │   ├── UpdateChecker.kt         # 在线更新检查
+│   │   ├── CapsuleSwitch.kt / NoTouchHorizontalScrollView.kt  # 通用 Compose 组件
+│   │   ├── AboutActivity.kt         # 关于页
+│   │   └── ui/                      # Compose 界面层
+│   │       ├── HanRootApp.kt        # Scaffold / 页面骨架
+│   │       ├── HanRootController.kt # 流程编排与状态持久化
+│   │       ├── HanRootUiState.kt / HanRootComponents.kt / HanRootDialogs.kt
+│   │       ├── StatusTab.kt / LogTab.kt / FeatureTab.kt / SettingsTab.kt
+│   │       ├── MiuixAppearance.kt   # 主题 / 暗色判定
+│   │       └── liquid/              # 液态玻璃效果组件（Backdrop、Lens 等）
+│   ├── cpp/                         # native 辅助模块源码
+│   │   ├── han_su.c                 # 内置 su
+│   │   ├── native_gate.cpp          # 原生完整性门禁
+│   │   └── gate_hashes.h
+│   ├── c/                           # 独立命令行工具源码
+│   │   ├── ko_patch.c               # ELF64 符号重定位 / UAPI patch 工具
+│   │   └── ksu_check.c              # KernelSU 驱动状态检测
+│   ├── jniLibs/arm64-v8a/           # 预编译 native 库（libhan_su.so、libnativegate.so）
+│   ├── res/                         # 布局、主题、图标、多语言
+│   └── assets/bin/                  # arm64 原生程序与 KernelSU ko
+│       ├── pwn_pack.bin             # 8 个竞态 payload 的压缩包（含 SHA-256 清单）
+│       ├── han_su / root_payload / ko_patch / ksu_check
+│       └── ksu-*.ko                 # 各内核布局的 KernelSU LKM
+├── exploit-src/                     # 竞态 payload 源码
+│   ├── pwn_stage*.c                 # 各内核布局的入口变体
+│   ├── kernel_params_*.h            # 各内核的结构体偏移
+│   ├── uar_ubuntu_race*.c           # UAR 竞态核心
+│   └── build.sh                     # payload 交叉编译脚本（需 NDK 28）
+├── build-gate.sh                    # 正式包构建脚本（两遍构建）
+├── build-native.sh                  # cpp/ 与 c/ 的 native 编译脚本
+├── test-on-device.sh                # 设备端冒烟测试
+├── version.json                     # 当前版本与更新检查配置
+├── art/ic_launcher_1024.png         # 启动图标高清源图
+├── NOTICE.md                        # 第三方组件与许可证说明
+└── keystore.properties.example      # Release 签名配置模板
 ```
 
 ## 许可证

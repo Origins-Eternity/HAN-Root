@@ -114,18 +114,44 @@ The output is at `app/build/outputs/apk/release/app-release.apk`.
 HAN-Root/
 ├── app/src/main/
 │   ├── java/com/sunday/hanroot/
-│   │   ├── MainActivity.kt     # UI, flow orchestration, dialogs, logs
-│   │   ├── RootEngine.kt       # built-in han_su / Shizuku exec, privilege escalation, patch, insmod
-│   │   └── AboutActivity.kt
-│   ├── cpp/                    # native helper modules
-│   ├── jniLibs/arm64-v8a/      # prebuilt native libraries
-│   ├── c/ko_patch.c            # ELF64 symbol relocation tool source
-│   ├── res/                    # layouts, themes, icons
-│   └── assets/bin/             # arm64 native binaries and KernelSU ko
-├── build-gate.sh               # release build script
-├── art/ic_launcher_1024.png    # high-res launcher icon source
-├── NOTICE.md                   # third-party components and licenses
-└── keystore.properties.example # release signing config template
+│   │   ├── MainActivity.kt          # entry Activity
+│   │   ├── RootEngine.kt            # built-in han_su / Shizuku exec, exploit flow, ko patch, insmod
+│   │   ├── NativeGate.kt            # JNI bridge for the native integrity gate
+│   │   ├── UpdateChecker.kt         # online update check
+│   │   ├── CapsuleSwitch.kt / NoTouchHorizontalScrollView.kt  # shared Compose widgets
+│   │   ├── AboutActivity.kt         # about page
+│   │   └── ui/                      # Compose UI layer
+│   │       ├── HanRootApp.kt        # scaffold / page shell
+│   │       ├── HanRootController.kt # flow orchestration and state persistence
+│   │       ├── HanRootUiState.kt / HanRootComponents.kt / HanRootDialogs.kt
+│   │       ├── StatusTab.kt / LogTab.kt / FeatureTab.kt / SettingsTab.kt
+│   │       ├── MiuixAppearance.kt   # theming / dark-mode detection
+│   │       └── liquid/              # liquid-glass components (Backdrop, Lens, ...)
+│   ├── cpp/                         # native helper module sources
+│   │   ├── han_su.c                 # built-in su
+│   │   ├── native_gate.cpp          # native integrity gate
+│   │   └── gate_hashes.h
+│   ├── c/                           # standalone CLI tool sources
+│   │   ├── ko_patch.c               # ELF64 symbol relocation / UAPI patch tool
+│   │   └── ksu_check.c              # KernelSU driver state probe
+│   ├── jniLibs/arm64-v8a/           # prebuilt native libraries (libhan_su.so, libnativegate.so)
+│   ├── res/                         # layouts, themes, icons, locales
+│   └── assets/bin/                  # arm64 native binaries and KernelSU ko files
+│       ├── pwn_pack.bin             # packed archive of 8 race payloads (SHA-256 manifest)
+│       ├── han_su / root_payload / ko_patch / ksu_check
+│       └── ksu-*.ko                 # KernelSU LKMs per kernel layout
+├── exploit-src/                     # race payload sources
+│   ├── pwn_stage*.c                 # per-kernel-layout entry variants
+│   ├── kernel_params_*.h            # struct offsets per kernel
+│   ├── uar_ubuntu_race*.c           # UAR race core
+│   └── build.sh                     # payload cross-build script (needs NDK 28)
+├── build-gate.sh                    # release build script (two-pass build)
+├── build-native.sh                  # native build script for cpp/ and c/
+├── test-on-device.sh                # on-device smoke test
+├── version.json                     # current version and update-check config
+├── art/ic_launcher_1024.png         # high-res launcher icon source
+├── NOTICE.md                        # third-party components and licenses
+└── keystore.properties.example      # release signing config template
 ```
 
 ## License
