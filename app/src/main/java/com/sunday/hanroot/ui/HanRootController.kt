@@ -935,7 +935,7 @@ class HanRootController(
             }
             if (rooted) {
                 runCatching { RootEngine.installSuReviveScripts() }
-                prefs.edit().putBoolean("flow_failed", false).apply()
+                prefs.edit().putBoolean("flow_failed", false).putString("flow_failed_reason", null).apply()
                 markRootDone()
                 runUi { if (!busy) showRootedState() }
                 refreshNetStatus()
@@ -948,6 +948,9 @@ class HanRootController(
             } else {
                 val failedBoot = prefs.getString("flow_failed_boot", null)
                 flowFailed = bootId != null && prefs.getBoolean("flow_failed", false) && bootId == failedBoot
+                // 恢复上次失败原因，主页 Tips 直接显示具体失败原因（如 STEP_ALL_FAILED / QUARANTINE）
+                val restoredReason = if (flowFailed) prefs.getString("flow_failed_reason", null) else null
+                if (restoredReason != null) failReason = restoredReason
                 prefs.edit().putBoolean("root_done", false).putBoolean("lsp_done", false).apply()
                 lsposedActive = false
                 zygiskReady = false
@@ -956,6 +959,8 @@ class HanRootController(
                     it.copy(
                         rootDone = false,
                         flowFailed = flowFailed,
+                        failReason = restoredReason,
+                        tipText = if (flowFailed && restoredReason != null) restoredReason else it.tipText,
                         lsposedActive = false,
                         zygiskReady = false,
                         featureVersions = featureVersions,
@@ -1103,7 +1108,7 @@ class HanRootController(
 
         acquireWakeLock()
         flowFailed = false
-        prefs.edit().putBoolean("flow_failed", false).apply()
+        prefs.edit().putBoolean("flow_failed", false).putString("flow_failed_reason", null).apply()
         failReason = null
         rootDone = false
         raceTicks = 0
@@ -1257,12 +1262,13 @@ class HanRootController(
                 }
             } catch (e: Throwable) {
                 flowFailed = true
+                val reason = e.message?.takeIf { it.isNotBlank() }
+                    ?: "竞态未命中，请重启后再试（${e.javaClass.simpleName}）"
                 prefs.edit()
                     .putBoolean("flow_failed", true)
                     .putString("flow_failed_boot", RootEngine.bootId())
+                    .putString("flow_failed_reason", reason.take(200))
                     .apply()
-                val reason = e.message?.takeIf { it.isNotBlank() }
-                    ?: "竞态未命中，请重启后再试（${e.javaClass.simpleName}）"
                 failReason = reason
                 appendLog("FAILED at step $step/7: $reason")
                 appendLog(

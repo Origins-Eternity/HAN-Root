@@ -150,18 +150,23 @@ fun StatusTab(
 
                         Spacer(Modifier.height(12.dp))
 
-                        // Tips 提示槽（左对齐，无背景框，位于进度条上方）
+                        // Tips 提示槽（与标题/进度条左对齐，无背景框，位于进度条上方；
+                        // 失败时直接显示具体失败原因，如 STEP_ALL_FAILED / QUARANTINE）
                         Text(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            text = stringResource(
-                                R.string.tip_format,
-                                state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
-                            ),
+                                .padding(vertical = 4.dp),
+                            text = when {
+                                state.flowFailed ->
+                                    state.failReason?.takeIf { it.isNotBlank() }
+                                        ?: state.tipText.ifEmpty { stringResource(R.string.tip_failed) }
+                                else -> state.tipText.ifEmpty { stringResource(R.string.tip_idle) }
+                            },
                             textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                             fontSize = 12.5.sp,
                             lineHeight = 17.sp,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
                         )
 

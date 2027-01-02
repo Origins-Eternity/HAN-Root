@@ -2731,7 +2731,7 @@ done
      * io_ring_ctx / pipe_buffer 等危险描述符，SIGKILL 集中 close 时触发 double-free
      * 内核 panic（PR#9 的 su 补杀是同一机制）。
      * SIGTERM 给内核一个温和的退场窗口，残留若仍无法退出则不做 SIGKILL 补杀，
-     * 由 5.10 机型的冷重启门槛或用户完整断电重启统一回收脏 slab。
+     * 保留原有 QUARANTINE 自动重试（全量重扫）以维持成功率。
      * 返回 true 表示 pwn_stage 已清零；false 表示仍有残留（不再强杀）。
      */
     @Suppress("UNUSED_PARAMETER")
@@ -2775,23 +2775,6 @@ done
         // 保留的优化仅有：'B' 哨兵 QUARANTINE 重试时在【全量扫描模式下】轮换 prefill/groom 相位，
         // 不再锁 CPU 组合、不裁剪 delay 表。
         val lgeKernel = deviceInfo().kernel.contains("g49e82b2e0691")
-        // 【2027-01-02】5.10 全系连续 panic 防护：不再自动强杀/紧接重试 QUARANTINE 脏态进程，
-        // 上轮异常中断且仍有 pwn_stage 残留时直接要求完整断电重启（统一回收脏 slab）。
-        val is510Kernel = deviceInfo().kernel.startsWith("5.10.")
-        if (is510Kernel) {
-            val residue = execSafe("pgrep -x pwn_stage 2>/dev/null | head -3").trim()
-            val prevAbnormal = execSafe(
-                "if [ -s $DEV/pwn_prev.log ] && " +
-                    "! grep -aqE 'PWN_SUCCESS|STEP_ALL_FAILED|PWN_FAILED' $DEV/pwn_prev.log; " +
-                    "then echo ABNORMAL; fi"
-            ).trim() == "ABNORMAL"
-            if (residue.isNotEmpty() && prevAbnormal) {
-                throw IllegalStateException(
-                    "检测到上次提权异常中断且仍有 pwn_stage 残留（$residue）。" +
-                        "为避免清理危险描述符触发内核重启，请完整断电重启设备后再试。"
-                )
-            }
-        }
         // X60 GT 两档内核（10.0.0.200 g240cf8782771 / 10.0.0.175 gfb0096ef85d2）共用
         // 240cf 相位与 Stage B 4 分钟预算（对应 payload 均基于 pwn_stage_240cf.c 编译）。
         val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771") ||
@@ -3023,18 +3006,9 @@ done
                     val hitRaceButSampleFailed = terminal.contains("QUARANTINE") &&
                         terminal.contains("stage A leak invalid") &&
                         execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
-                    // 【2027-01-02】5.10 全系：QUARANTINE 保留危险描述符，不自动重试、
-                    // 不在此处 kill/close fd，直接要求完整断电重启统一回收脏 slab。
-                    if (is510Kernel && terminal.contains("QUARANTINE")) {
-                        onProgress("本轮终止：$terminal")
-                        dumpDiagnostics(terminal)
-                        throw IllegalStateException(
-                            "竞态进入危险隔离态（$terminal）。为避免清理残留 fd 触发内核重启，" +
-                                "请完整断电重启设备后再试。"
-                        )
-                    }
-                    val maxQuarantine = if (is510Kernel) 0
-                        else if (lgeKernel || slowSoc) 6
+                    // 【2027-01-02】保留自动重试：SIGTERM 清理 + 全量重扫才是主要成功率来源，
+                    // 之前关闭重试后实机总是失败，故只保留 killPwn 去 SIGKILL 这一核心修复。
+                    val maxQuarantine = if (lgeKernel || slowSoc) 6
                         else if (agi240Kernel || is515Default) 4 else 2
                     if (hitRaceButSampleFailed && quarantineRetries < maxQuarantine) {
                         quarantineRetries++
