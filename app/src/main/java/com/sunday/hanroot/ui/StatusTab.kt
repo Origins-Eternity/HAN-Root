@@ -116,14 +116,13 @@ fun StatusTab(
                         .squircleClip(24.dp)
                         .padding(20.dp),
                 ) {
-                    // 大号钥匙作为卡片右上角背景水印，部分裁出卡片边缘
+                    // 大号钥匙作为卡片右上角背景水印：略上移进 padding 区与进度条拉开距离，
+                    // 容器不再二次 squircleClip（否则负偏移会裁掉图标顶部），仅由卡片圆角统一裁边
                     Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .squircleClip(24.dp),
+                        modifier = Modifier.matchParentSize(),
                         contentAlignment = Alignment.TopEnd,
                     ) {
-                        Box(modifier = Modifier.offset(x = 14.dp, y = 0.dp)) {
+                        Box(modifier = Modifier.offset(x = 14.dp, y = (-12).dp)) {
                             SymbolGlyph(
                                 symbol = MiuixIcons.Symbol.Key,
                                 tint = heroAccent.copy(alpha = if (state.rootDone) 0.18f else 0.10f),
@@ -151,26 +150,20 @@ fun StatusTab(
 
                         Spacer(Modifier.height(12.dp))
 
-                        // Tips 提示槽（居中显示，无背景框，位于进度条上方）
-                        // 用 Box + Text.fillMaxWidth 保证单行与多行换行时都真正居中
-                        Box(
+                        // Tips 提示槽（左对齐，无背景框，位于进度条上方）
+                        Text(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                modifier = Modifier.fillMaxWidth(),
-                                text = stringResource(
-                                    R.string.tip_format,
-                                    state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
-                                ),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
-                            )
-                        }
+                            text = stringResource(
+                                R.string.tip_format,
+                                state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
+                            ),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
+                        )
 
                         Spacer(Modifier.height(14.dp))
 
