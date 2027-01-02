@@ -229,6 +229,50 @@ defping() {
   PING_IP=${'$'}(ping -c 1 -W 1 223.5.5.5 >/dev/null 2>&1 && echo OK || echo FAIL)
   PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo OK || echo FAIL)
 }
+NETD_SAFE_RESTART() {
+  # 【2027-01-02 LGE-AN00 硬重启纠错】定向 zygote 重启的后台自愈脚本仍在收敛时，
+  # 同时 ctl.restart netd 会让 netd/system_server 竞态触发 Honor 硬重启。
+  # 这里做互斥 + 防抖 + 后台脱离执行；netd 启停仍只由手动「修复网络」发起。
+  HEAL_PID=""
+  if [ -r /data/local/tmp/han_heal_active.pid ]; then
+    HP=${'$'}(cat /data/local/tmp/han_heal_active.pid 2>/dev/null | tr -d ' \r\n')
+    case "${'$'}HP" in ''|*[!0-9]*) ;; *) [ -d "/proc/${'$'}HP" ] && HEAL_PID="${'$'}HP" ;; esac
+  fi
+  if [ -z "${'$'}HEAL_PID" ]; then
+    for p in /proc/[0-9]*; do
+      pid=${'$'}{p##*/}
+      [ "${'$'}pid" = "${'$'}$" ] || [ "${'$'}pid" = "${'$'}PPID" ] && continue
+      ARGS=${'$'}(tr '\0' ' ' < "${'$'}p/cmdline" 2>/dev/null) || continue
+      case "${'$'}ARGS" in
+        *han_post_zygote_heal.sh*|*han_zn_activate.sh*) HEAL_PID="${'$'}pid"; break ;;
+      esac
+    done
+  fi
+  if [ -n "${'$'}HEAL_PID" ]; then
+    echo "NETD_RESTART_SKIPPED_HEAL_ACTIVE pid=${'$'}HEAL_PID（后台自愈收敛中，请稍后再点修复网络）"
+    return 1
+  fi
+  [ "${'$'}(getprop sys.boot_completed 2>/dev/null)" = "1" ] || {
+    echo "NETD_RESTART_SKIPPED_BOOT_INCOMPLETE"
+    return 1
+  }
+  NOW=${'$'}(date +%s)
+  LAST=${'$'}(cat /data/local/tmp/han_netd_restart.lock 2>/dev/null | tr -d ' \r\n')
+  if [ -n "${'$'}LAST" ] && [ $((NOW - LAST)) -lt 120 ]; then
+    echo "NETD_RESTART_SKIPPED_DEBOUNCE"
+    return 1
+  fi
+  echo "${'$'}NOW" > /data/local/tmp/han_netd_restart.lock
+  STATE=${'$'}(getprop init.svc.netd 2>/dev/null)
+  if [ "${'$'}STATE" = "running" ]; then
+    (setsid sh -c 'sleep 1; setprop ctl.restart netd' >/dev/null 2>&1 &)
+    echo "NETD_RESTART_SCHEDULED state=${'$'}STATE"
+  else
+    (setsid sh -c 'sleep 1; setprop ctl.start netd' >/dev/null 2>&1 &)
+    echo "NETD_START_SCHEDULED state=${'$'}{STATE:-none}"
+  fi
+  return 0
+}
 get_defnet
 MOBILE_UP=${'$'}(mobile_up)
 echo "DEFNET=${'$'}DEFNET"
@@ -241,8 +285,7 @@ if [ -z "${'$'}IFACE" ]; then
     echo "DEFNET_AFTER=${'$'}DEFNET"
   fi
   if [ "${'$'}DEFNET" = "none" ]; then
-    setprop ctl.restart netd 2>/dev/null
-    echo "NETD_RESTARTED"
+    NETD_SAFE_RESTART
     sleep 3
     get_defnet
     echo "DEFNET_AFTER=${'$'}DEFNET"
@@ -349,8 +392,7 @@ fi
 if { [ -z "${'$'}IPADDR" ] || [ "${'$'}WIFI_PING_IP" != "OK" ] || [ "${'$'}DEFNET" = "none" ]; } && [ "${'$'}DEFNET" != "cellular" ]; then
   echo "NETD_FALLBACK_START"
   ip link set dev "${'$'}IFACE" multicast on 2>/dev/null
-  setprop ctl.restart netd 2>/dev/null
-  echo "NETD_RESTARTED"
+  NETD_SAFE_RESTART
   sleep 3
   for t in 1 2 3 4 5 6; do
     IPADDR=${'$'}(ip -4 addr show "${'$'}IFACE" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
@@ -392,7 +434,12 @@ echo "PING_DNS=${'$'}PING_DNS"
         // 统一走 execSu 三级回退（内置 14444 → Shizuku su → 本地 /system/bin/su），
         // 内置 su 不可用时自动回退；首轮全失败时借可用 su 通道重建 14444 后再试一次。
         var r = runCatching { execSu(cmd, 60_000) }.getOrNull()
-        if (r == null || execDenied(r)) {
+        // 若首轮已经走到 netd 兜底（日志里出现 NETD_FALLBACK_START / *_SCHEDULED），
+        // 即使 14444 因 netd 波动断连，也绝不整脚本重跑第二次，避免双重 netd 启停叠加硬重启。
+        val firstOut = (r?.stdout.orEmpty() + "\n" + r?.stderr.orEmpty()).trim()
+        val touchedNetd = firstOut.contains("NETD_FALLBACK_START") ||
+            firstOut.contains("NETD_RESTART_SCHEDULED") || firstOut.contains("NETD_START_SCHEDULED")
+        if ((r == null || execDenied(r)) && !touchedNetd) {
             runCatching { ensureKsuContextDaemon() }
             r = runCatching { execSu(cmd, 60_000) }.getOrNull()
         }
@@ -726,6 +773,9 @@ echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
 #!/system/bin/sh
 LOG=/data/local/tmp/han_zn_activate.log
+# 标记自愈进行中：功能页「修复网络」据此避免在收敛窗口内重启 netd 触发硬重启
+echo ${'$'}$ > /data/local/tmp/han_heal_active.pid
+trap 'rm -f /data/local/tmp/han_heal_active.pid' EXIT INT TERM
 # v4（2027-01-01）：在 v3 基础上按用户要求把网络恢复（补默认路由/MULTICAST/移动数据开关）
 # 写入 LSP 修复后软重启自动执行；重启 netd 兜底仍保留手动（功能页「修复网络」）。
 # v3（2027-01-01 LGE-AN00 丢 root 盲修）：v2 之后 LGE 仍丢 root，加固三点：
