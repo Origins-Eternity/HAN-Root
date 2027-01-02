@@ -1214,8 +1214,12 @@ class HanRootController(
                 // 【2027-01-02】su 就绪时也校验 ksud 版本：/data/adb/ksud 若是其他分支
                 // 旧版（如 Nova 随机名 ksud 未装、KernelSU 布局残留），管理器永远「未安装」。
                 if (RootEngine.lastLoadKoSuOk) {
-                    runCatching { RootEngine.ensureKsudMatchesManager(managerUapi) }
-                        .getOrDefault("KSUD_UAPI_CHECK_FAILED")
+                    runCatching {
+                        RootEngine.ensureKsudMatchesManager(
+                            managerUapi,
+                            managerPi?.packageName ?: "me.weishu.kernelsu",
+                        )
+                    }.getOrDefault("KSUD_UAPI_CHECK_FAILED")
                         .lineSequence().filter { it.isNotBlank() }
                         .forEach { appendLog("[6/7] $it") }
                 }

@@ -3568,16 +3568,18 @@ done
     }
 
     /**
-     * 【2027-01-02】[6/7] 成功后主动校验 /data/adb/ksud 与本次所选管理器的 UAPI 是否一致：
-     * SukiSU Nova v3.0.0+ 把 ksud 随机命名为 libXXXXXXXXXX.so，且不同构建捆绑不同 uapi 的
-     * ksud（35000-6 → uapi6，35189-7 → uapi7）。旧逻辑只在「模块 Live 但 su 不可用」时才
-     * 重装 ksud；若 su 已就绪而 /data/adb/ksud 是其他分支的旧版（AMM 实测 KernelSU 布局残留），
-     * 当前管理器永远注册不进动态管理器列表，拿不到 [ksu_driver] fd，首页一直「未安装」。
-     * 这里不依赖 su 失败触发：解析 ksud --version 的 uapi，与 expectedUapi 不一致（或解析
-     * 不出 / ksud 缺失）就调用 repairSuCompat() 用本次管理器 APK 内的 ksud 原子重装，
-     * 并补跑 late-load / post-fs-data，把注册权交还给本次管理器。
+     * 【2027-01-02】[6/7] 成功后主动校验 /data/adb/ksud 与本次所选管理器是否匹配：
+     * 不能只比 UAPI 数字——AMM-AN00 15:12 实测管理器为 SukiSU Nova 35189-7 (UAPI7)，
+     * 而 /data/adb/ksud 是 `ksud 3.3.2 (uapi: 7)`（KernelSU 官方分支），UAPI 同为 7 却
+     * 分支完全不同，导致管理器仍「未安装」。
+     * 同时校验：
+     *  1) uapi 与 expectedUapi 一致；
+     *  2) ksud 版本分支与管理器族群一致（SukiSU/Nova/BakaSU/ReSukiSU → 3.0.x/4.x，
+     *     官方 KernelSU 3.3.x → 3.3.x，KernelSU-Next 3.4.x → 3.3.x/3.4.x）。
+     * 不匹配（或解析不出 / ksud 缺失）就调用 repairSuCompat() 用本次管理器 APK 内的 ksud
+     * 原子重装并补跑 late-load / post-fs-data，把注册权交还给本次管理器。
      */
-    fun ensureKsudMatchesManager(expectedUapi: Int): String {
+    fun ensureKsudMatchesManager(expectedUapi: Int, managerPkg: String): String {
         if (expectedUapi !in 4..7) return "KSUD_UAPI_CHECK_SKIPPED (expectedUapi=$expectedUapi)"
         val ver = runCatching {
             val r = rootExec("/data/adb/ksud --version 2>&1", 6_000)
@@ -3585,11 +3587,24 @@ done
         }.getOrDefault("")
         val actual = Regex("uapi\\s*[:=]?\\s*(\\d)", RegexOption.IGNORE_CASE)
             .find(ver)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        return if (actual == expectedUapi) {
-            "KSUD_UAPI_MATCH uapi=$actual ver=${ver.take(100)}"
+        val verNum = Regex("ksud\\s+(\\d+)\\.(\\d+)", RegexOption.IGNORE_CASE)
+            .find(ver)?.let { "${it.groupValues[1]}.${it.groupValues[2]}" }
+        val p = managerPkg.lowercase()
+        val branchOk = when {
+            p.contains("sukisu") || p.contains("bakasu") || p.contains("resukisu") ->
+                verNum == null || verNum == "3.0" || verNum.startsWith("4.")
+            p.contains("ksunext") -> verNum == null || verNum == "3.3" || verNum == "3.4"
+            else -> verNum == null || verNum == "3.3" || verNum == "3.2"
+        }
+        return if (actual == expectedUapi && branchOk) {
+            "KSUD_MANAGER_MATCH uapi=$actual branch=${verNum ?: "?"} ver=${ver.take(100)}"
         } else {
+            val reason = if (actual != expectedUapi)
+                "uapi expected=$expectedUapi actual=${actual ?: "none"}"
+            else
+                "branch mismatch (${verNum ?: "?"} for $managerPkg)"
             val repair = repairSuCompat()
-            "KSUD_UAPI_MISMATCH expected=$expectedUapi actual=${actual ?: "none"} ver=${ver.take(100)}\n$repair"
+            "KSUD_MANAGER_MISMATCH $reason ver=${ver.take(100)}\n$repair"
         }
     }
 
