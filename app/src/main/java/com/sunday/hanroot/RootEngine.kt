@@ -497,7 +497,7 @@ echo "DEF_PING_DNS=${'$'}(ping -c 1 -W 1 www.baidu.com >/dev/null 2>&1 && echo O
      * 父进程后端口不释放，新守护 bind 失败只 sleep，han_su 连进无主监听口 → 超时。
      * 新二进制已在子进程 close(l)+SOCK_CLOEXEC 根治；脚本侧仍保留兜底：
      * 探活一律 timeout 3；先 TERM 后 KILL；端口未释放时不再盲目拉起（记 DAEMON_PORT_LEAK）；
-     * 重建后必须实测 han_su id 返回 uid=0(root)；netd 非 running 时纯 ctl.start 兜底。
+     * 重建后必须实测 han_su id 返回 uid=0(root)；netd 启停完全不自动干预（仅手动修复网络）。
      */
     private val DAEMON_HEAL_FUNCS: String = """#!/system/bin/sh
 LOG=/data/local/tmp/han_post_sr_watchdog.log
@@ -618,7 +618,7 @@ if [ "${'$'}1" = "--delayed" ]; then
 fi
 # 【2026-12-31 根治软重启超时】立即阶段必须毫秒级返回：ksud soft-reboot / service.d
 # 会同步执行本脚本，若在这里同步探活/重建 14444（旧版无 timeout 或最坏 ~30s），
-# 软重启会被拖到超时「没反应」。所有耗时自愈（探活、重建 14444、netd 兜底）
+# 软重启会被拖到超时「没反应」。所有耗时自愈（探活、重建 14444）
 # 全部交给后台 --delayed 进程，脚本本体立即 exit 0。
 setsid sh "${'$'}0" --delayed </dev/null >/dev/null 2>&1 &
 exit 0
@@ -720,7 +720,8 @@ fi
 setprop ctl.start zygote
 echo "ZYGOTE_STARTED ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 # 6) 【2026-12-31 MAA-AN10 实测】定向 zygote 重启会杀掉 App 进程并让 Shizuku 失联，
-# netd 也未随 zygote 重启；ZYGOTE_STARTED 后延时复核并自愈 14444 守护 / netd。
+# netd 也未随 zygote 重启；ZYGOTE_STARTED 后延时只做轻量路由恢复与 14444 守护自愈，
+# 绝不自动重启 netd（netd 启停仅由功能页「修复网络」手动执行）。
 # 写成独立脚本并用 setsid 脱离本脚本进程组执行，避免随激活脚本退出/被杀而丢失。
 cat > /data/local/tmp/han_post_zygote_heal.sh <<'HEAL_EOF'
 #!/system/bin/sh
