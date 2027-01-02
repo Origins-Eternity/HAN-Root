@@ -33,18 +33,14 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.CheckCircleFill
 import top.yukonga.miuix.kmp.icon.symbol.Clock
 import top.yukonga.miuix.kmp.icon.symbol.ErrorBold
-import top.yukonga.miuix.kmp.icon.symbol.LightningPowerSaving
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
-import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.SecurityCheckFill
 import top.yukonga.miuix.kmp.icon.symbol.Shield
@@ -208,12 +204,6 @@ fun StatusTab(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SymbolGlyph(
-                                symbol = MiuixIcons.Symbol.LightningPowerSaving,
-                                tint = if (state.flowFailed) semantics.fail else heroAccent,
-                                size = 16.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = stringResource(
                                     R.string.tip_format,
@@ -240,28 +230,6 @@ fun StatusTab(
                                 ButtonDefaults.buttonColors()
                             },
                         ) {
-                            if (state.busy) {
-                                InfiniteProgressIndicator(
-                                    color = scheme.onSurfaceVariantSummary,
-                                    size = 18.dp,
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            } else if (state.rootDone) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.CheckCircleFill,
-                                    tint = semantics.ok,
-                                    size = 18.dp,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            } else if (startEnabled) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.Rocket,
-                                    tint = scheme.onPrimary,
-                                    size = 18.dp,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
                             Text(
                                 text = startButtonText,
                                 fontSize = 15.5.sp,

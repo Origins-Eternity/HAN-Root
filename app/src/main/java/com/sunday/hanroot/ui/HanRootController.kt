@@ -297,6 +297,12 @@ class HanRootController(
             showToast(s(R.string.phase_rooted))
             return
         }
+        // Shizuku 尚未授权时直接拉起授权，不弹风险提示
+        if (!RootEngine.shizukuAvailable()) {
+            appendLog("Shizuku not ready")
+            openOrRequestShizuku()
+            return
+        }
         updateState { it.copy(showRiskDialog = true) }
     }
 

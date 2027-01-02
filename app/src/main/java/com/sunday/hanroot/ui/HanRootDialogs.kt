@@ -100,8 +100,7 @@ fun HanRootDialogs(
                 Text(text = stringResource(R.string.risk_cancel), style = MiuixTheme.textStyles.button)
             }
             GlassDialogButton(
-                onClick = { controller.confirmRiskAndStart() },
-                enabled = riskSeconds <= 0,
+                onClick = { if (riskSeconds <= 0) controller.confirmRiskAndStart() },
                 role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
             ) {
@@ -111,7 +110,14 @@ fun HanRootDialogs(
                     } else {
                         stringResource(R.string.risk_confirm)
                     },
-                    style = MiuixTheme.textStyles.button,
+                    style = MiuixTheme.textStyles.button.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (riskSeconds > 0) {
+                            MiuixTheme.colorScheme.onSurface
+                        } else {
+                            MiuixTheme.colorScheme.onPrimary
+                        },
+                    ),
                 )
             }
         }

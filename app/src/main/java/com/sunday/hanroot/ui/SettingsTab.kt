@@ -289,17 +289,17 @@ fun SettingsTab(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
             ) {
+                ArrowPreference(
+                    title = stringResource(R.string.row_check_update),
+                    summary = state.appVersionLabel,
+                    onClick = onCheckUpdate,
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SwitchPreference(
                     checked = state.autoUpdate,
                     onCheckedChange = onToggleAutoUpdate,
                     title = stringResource(R.string.row_auto_update),
                     summary = state.appVersionLabel,
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(
-                    title = stringResource(R.string.row_check_update),
-                    summary = state.appVersionLabel,
-                    onClick = onCheckUpdate,
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 ArrowPreference(

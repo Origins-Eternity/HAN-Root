@@ -440,10 +440,6 @@ private fun BoxScope.GlassOptionMenu(
     selectedKey: String? = null,
     onSelect: (String) -> Unit,
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val dropY = with(density) { 56.dp.toPx() }
-    val shifted = if (anchorBounds == Rect.Zero) anchorBounds
-    else Rect(anchorBounds.left, anchorBounds.top + dropY, anchorBounds.right, anchorBounds.bottom + dropY)
     val items = options.map { (key, label, enabled) ->
         DropdownItem(
             text = label,
@@ -459,7 +455,7 @@ private fun BoxScope.GlassOptionMenu(
         entry = DropdownEntry(items = items),
         show = show,
         onDismissRequest = onDismiss,
-        anchorBounds = shifted,
+        anchorBounds = anchorBounds,
         backdrop = backdrop,
         collapseOnSelection = true,
     )

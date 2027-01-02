@@ -100,7 +100,7 @@
     <string name="phase_failed">Interrupted</string>
     <string name="tip_failed">Race failures are normal. Reboot and retry</string>
     <string name="tip_placeholder">Tips · Enable battery saver and keep the screen on to improve race success.</string>
-    <string name="tip_format">Tips · %1$s</string>
+    <string name="tip_format">%1$s</string>
     <string name="tip_idle">Enable battery saver to reduce CPU load</string>
     <string name="tip_1">Keep the screen on and avoid deep sleep</string>
     <string name="tip_2">Close heavy background apps to reduce interference</string>
@@ -217,7 +217,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="update_ok">OK</string>
     <string name="update_check_failed">Check failed</string>
     <string name="row_github">GitHub repo</string>
-    <string name="row_github_summary">Origins-Eternity/HAN-Root · tap to view source</string>
+    <string name="row_github_summary">Origins-Eternity/HAN-Root</string>
     <string name="github_url">https://github.com/Origins-Eternity/HAN-Root</string>
     <string name="row_thanks">Credits</string>
     <string name="row_thanks_summary">Thanks to all open-source projects</string>
@@ -225,11 +225,11 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_version_format">Version %1$s</string>
     <string name="about_section_intro">Introduction</string>
     <string name="about_section_credits">Credits &amp; references</string>
-    <string name="about_section_ui">Open-source UI</string>
+    <string name="about_section_ui">UI</string>
     <string name="about_section_license">License</string>
     <string name="about_section_disclaimer">Disclaimer</string>
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
-    <string name="about_content">HAN Root is a one-tap temporary root tool for Honor devices on 5.15.194 / 5.15.180 / 5.10 kernels. It relocates and loads the KernelSU module on-device, matches the installed manager UAPI (4/5/6/7), and rebuilds the built-in han_su daemon.\n\nVerified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more; see README. Includes one-tap LSPosed repair and manual network repair after soft reboot.\n\nTemporary root is lost on full reboot. For personal research on your own devices only.</string>
+    <string name="about_content">A one-click Android tool to obtain temporary root on Honor devices running 5.15.194 / 5.15.180 / 5.10 kernels and load KernelSU. Verified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more — see Compatibility.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found</string>
