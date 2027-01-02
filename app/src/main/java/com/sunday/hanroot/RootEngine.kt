@@ -2516,7 +2516,8 @@ done
         // 并 setenv(...,1) 覆盖外部传入的 env；旧实验包写入的 pwn_opts / pwn_crash_combo /
         // han_lsp_prestart* 与旧机型专用 payload 若不清理，会静默影响新版本的竞态参数。
         // 每次一键 Root 的 [1/7] 统一清掉，再释放当前包自带的全部二进制。
-        // 释放前先用 SIGKILL 清理残留进程并确认退出，避免 cp 时报 Text file busy 或新旧进程叠跑
+        // 释放前先用 SIGTERM 温和清理残留进程，避免 cp 时报 Text file busy 或新旧进程叠跑；
+        // 绝不用 SIGKILL（集中释放 UAF 危险描述符会触发内核 panic，详见 killPwn 注释）
         killPwn(killPayload = true)
         exec(
             // 【2026-12-29】删除前先备份上一次的 pwn_auto.log：若上次在 3/7 阶段被内核
@@ -2720,28 +2721,28 @@ done
     }
 
     /**
-     * 强制终止残留 pwn_stage 并确认全部退出：
-     * 对 pwn_stage 用 SIGKILL (-9) + /proc cmdline 兜底，避免 SIGTERM 被拦截导致新旧竞态叠跑。
-     * 【回归修正】绝不 SIGKILL root_payload：它是 14444 守护，强杀会遗留孤儿 LISTEN fd
-     * （实测 refcount 泄漏、ss -K segfault、只能完整重启）；守护生命周期统一由
-     * ensureKsuContextDaemon() 以 TERM 优先方式管理。killPayload 参数保留仅为兼容调用点。
-     * 【2027-01-01 MAG 3/7 重启回归，PR#9 教训】绝不用 `su -c pkill -9` 提权补杀 pwn_stage：
-     * 与 v1.0.8 对齐（旧版只有 shell `pkill -x`，无 su 补杀）。Stage B 预算到期时 payload 正在
-     * 静默交付 fake cred（已提权为 root），shell 发 TERM/KILL 会 EPERM 杀不动 → payload 继续
-     * 交付不崩；PR#9 加的 su 补杀能杀掉这个 root 态进程 → 带损坏 cred 的进程退出 → 内核 panic
-     * → 自动重启（18:05 轮：命中后 31s 预算到期被 su 补杀 → 秒重启）。root 态残留一律留它
-     * 自生自灭（交付完会自己 PWN_SUCCESS/pause），下次启动前若还在也只会 EPERM 跳过。
-     * 返回 true 表示 pwn_stage 已彻底清零；false 表示存在 D 态或 root 态等无法清理的残留。
+     * 清理残留 pwn_stage：统一只用 SIGTERM（pkill -x + /proc cmdline 兜底），
+     * **绝不使用 SIGKILL (-9)**。
+     * 【2027-01-02 全量日志统计结论】1月1日引入 `pkill -9 -x pwn_stage` 后：
+     * 63 份成功日志仅 3 份含 -9（均为 TERM-first 或干净态），而引入后的
+     * 8/8 份「异常中断」日志全部含 -9，其中 MAG 16:26 / MAA 22:40 / LGE-AN10 11:17、12:31
+     * 等 4 份的最后一行直接停在 `pkill -9 -x pwn_stage`；90GT 1月1日 16:22/16:26 两次
+     * 3/7 重启也落在 -9 引入之后。根因是 QUARANTINE 进程故意保留悬挂 skb / 损坏
+     * io_ring_ctx / pipe_buffer 等危险描述符，SIGKILL 集中 close 时触发 double-free
+     * 内核 panic（PR#9 的 su 补杀是同一机制）。
+     * SIGTERM 给内核一个温和的退场窗口，残留若仍无法退出则不做 SIGKILL 补杀，
+     * 由 5.10 机型的冷重启门槛或用户完整断电重启统一回收脏 slab。
+     * 返回 true 表示 pwn_stage 已清零；false 表示仍有残留（不再强杀）。
      */
     @Suppress("UNUSED_PARAMETER")
     private fun killPwn(killPayload: Boolean = true): Boolean {
         val d = '$'.toString()
         val targetCmd =
-            "pkill -9 -x pwn_stage 2>/dev/null; " +
+            "pkill -x pwn_stage 2>/dev/null; " +
                 "for p in /proc/[0-9]*; do pid=${d}{p##*/}; " +
                 "IFS= read -r -d '' a0 < \"${d}p/cmdline\" 2>/dev/null || continue; " +
-                "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -9 \"${d}pid\" 2>/dev/null ;; esac; done"
-        repeat(30) { _ ->
+                "case \"${d}a0\" in */pwn_stage|pwn_stage) kill -TERM \"${d}pid\" 2>/dev/null ;; esac; done"
+        repeat(10) { _ ->
             exec(targetCmd, timeoutMs = 8_000)
             val alive = execSafe("pgrep -x pwn_stage 2>/dev/null").trim()
             if (alive.isEmpty()) return true
@@ -2753,13 +2754,9 @@ done
                 "echo \"pid=${d}pid(state=${d}{st:-?})\"; done"
         ).trim().replace('\n', ' ')
         if (remain.isNotEmpty()) {
-            // D 态（不可中断内核等待）进程 SIGKILL 已送达，等内核调用返回即退出；
-            // 属竞态高频瞬态，绝不据此中止整轮提权（否则必须完整重启，详见 11:35 LGE 日志）。
-            // root 态（命中交付中已提权）shell 杀不动属正常保护，不再 su 补杀（见函数注释）。
-            val onlyDState = remain.split(' ').all { it.contains("state=D") }
-            logSink?.invoke("[CLEANUP] WARN: SIGKILL 后仍有残留 pwn_stage：$remain" +
-                if (onlyDState) "（仅 D 态，SIGKILL 已送达，继续）" else "（可能为 root 态交付中，shell 无权限，不强杀）")
-            return onlyDState
+            logSink?.invoke("[CLEANUP] WARN: SIGTERM 后仍有残留 pwn_stage：$remain" +
+                "（不做 SIGKILL 补杀，避免集中释放 UAF 危险描述符触发内核 panic）")
+            return false
         }
         return true
     }
@@ -2778,6 +2775,23 @@ done
         // 保留的优化仅有：'B' 哨兵 QUARANTINE 重试时在【全量扫描模式下】轮换 prefill/groom 相位，
         // 不再锁 CPU 组合、不裁剪 delay 表。
         val lgeKernel = deviceInfo().kernel.contains("g49e82b2e0691")
+        // 【2027-01-02】5.10 全系连续 panic 防护：不再自动强杀/紧接重试 QUARANTINE 脏态进程，
+        // 上轮异常中断且仍有 pwn_stage 残留时直接要求完整断电重启（统一回收脏 slab）。
+        val is510Kernel = deviceInfo().kernel.startsWith("5.10.")
+        if (is510Kernel) {
+            val residue = execSafe("pgrep -x pwn_stage 2>/dev/null | head -3").trim()
+            val prevAbnormal = execSafe(
+                "if [ -s $DEV/pwn_prev.log ] && " +
+                    "! grep -aqE 'PWN_SUCCESS|STEP_ALL_FAILED|PWN_FAILED' $DEV/pwn_prev.log; " +
+                    "then echo ABNORMAL; fi"
+            ).trim() == "ABNORMAL"
+            if (residue.isNotEmpty() && prevAbnormal) {
+                throw IllegalStateException(
+                    "检测到上次提权异常中断且仍有 pwn_stage 残留（$residue）。" +
+                        "为避免清理危险描述符触发内核重启，请完整断电重启设备后再试。"
+                )
+            }
+        }
         // X60 GT 两档内核（10.0.0.200 g240cf8782771 / 10.0.0.175 gfb0096ef85d2）共用
         // 240cf 相位与 Stage B 4 分钟预算（对应 payload 均基于 pwn_stage_240cf.c 编译）。
         val agi240Kernel = deviceInfo().kernel.contains("g240cf8782771") ||
@@ -3009,7 +3023,18 @@ done
                     val hitRaceButSampleFailed = terminal.contains("QUARANTINE") &&
                         terminal.contains("stage A leak invalid") &&
                         execSafe("grep -aE 'STEP_ROOT|root=1' $DEV/pwn_auto.log | head -1").trim().isNotEmpty()
-                    val maxQuarantine = if (lgeKernel || slowSoc) 6
+                    // 【2027-01-02】5.10 全系：QUARANTINE 保留危险描述符，不自动重试、
+                    // 不在此处 kill/close fd，直接要求完整断电重启统一回收脏 slab。
+                    if (is510Kernel && terminal.contains("QUARANTINE")) {
+                        onProgress("本轮终止：$terminal")
+                        dumpDiagnostics(terminal)
+                        throw IllegalStateException(
+                            "竞态进入危险隔离态（$terminal）。为避免清理残留 fd 触发内核重启，" +
+                                "请完整断电重启设备后再试。"
+                        )
+                    }
+                    val maxQuarantine = if (is510Kernel) 0
+                        else if (lgeKernel || slowSoc) 6
                         else if (agi240Kernel || is515Default) 4 else 2
                     if (hitRaceButSampleFailed && quarantineRetries < maxQuarantine) {
                         quarantineRetries++

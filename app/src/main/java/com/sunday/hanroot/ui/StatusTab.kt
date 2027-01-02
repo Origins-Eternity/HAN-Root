@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -125,11 +123,11 @@ fun StatusTab(
                             .squircleClip(24.dp),
                         contentAlignment = Alignment.TopEnd,
                     ) {
-                        Box(modifier = Modifier.offset(x = 18.dp, y = (-14).dp)) {
+                        Box(modifier = Modifier.offset(x = 14.dp, y = 0.dp)) {
                             SymbolGlyph(
                                 symbol = MiuixIcons.Symbol.Key,
                                 tint = heroAccent.copy(alpha = if (state.rootDone) 0.18f else 0.10f),
-                                size = 116.dp,
+                                size = 100.dp,
                                 weight = SymbolWeights.Regular,
                             )
                         }
@@ -154,14 +152,15 @@ fun StatusTab(
                         Spacer(Modifier.height(12.dp))
 
                         // Tips 提示槽（居中显示，无背景框，位于进度条上方）
-                        Row(
+                        // 用 Box + Text.fillMaxWidth 保证单行与多行换行时都真正居中
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
+                                modifier = Modifier.fillMaxWidth(),
                                 text = stringResource(
                                     R.string.tip_format,
                                     state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
