@@ -3002,9 +3002,10 @@ done
                     if (terminal.contains("QUARANTINE")) {
                         onProgress("本轮终止：$terminal")
                         dumpDiagnostics(terminal)
+                        // 详细原因已由上方 onProgress("本轮终止：$terminal") 落在日志里，
+                        // 异常消息保持简短，供主页 Tips 与日志文件名使用（QUARANTINE / STEP_ALL_FAILED 风格）
                         throw IllegalStateException(
-                            "竞态进入危险隔离态（$terminal），需在冷启动中统一回收残留描述符。" +
-                                "请完整断电重启设备后再试，勿在同次开机重复叠跑。"
+                            "QUARANTINE：竞态进入危险隔离态，请完整断电重启后再试"
                         )
                     }
                     killPwn()
