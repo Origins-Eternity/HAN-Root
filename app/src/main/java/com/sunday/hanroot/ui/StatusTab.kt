@@ -38,10 +38,8 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.CheckCircleFill
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Clock
 import top.yukonga.miuix.kmp.icon.symbol.ErrorBold
-import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.LightningPowerSaving
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Processor
@@ -49,16 +47,13 @@ import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.SecurityBolt
 import top.yukonga.miuix.kmp.icon.symbol.SecurityCheckFill
-import top.yukonga.miuix.kmp.icon.symbol.Shield
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
  * 控制台主页（Status Tab）：
  * - Hero 状态仪表卡（动态语义主题光感、7 步阶梯轨道、实时进度条、Tips 提示与主操作按钮）
- * - Bento 双列快捷指标卡（Shizuku 通道 + 内核兼容链路）
  * - 设备硬件遥测卡片（机型、系统、完整内核与实时开机时长）
  */
 @Composable
@@ -68,8 +63,6 @@ fun StatusTab(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onStartRoot: () -> Unit,
-    onShizukuClick: () -> Unit,
-    onCompatClick: () -> Unit,
 ) {
     val totalSteps = stringArrayResource(R.array.phases).size
     val scheme = MiuixTheme.colorScheme
@@ -111,16 +104,18 @@ fun StatusTab(
     }
     val heroSubStatus = state.phaseText.ifEmpty { stringResource(R.string.phase_idle_short) }
 
+    val compatSupported = state.kernelMode != RootEngine.KernelMode.UNSUPPORTED
+
     val startButtonText = when {
         state.rootDone -> stringResource(R.string.btn_rooted)
         state.busy -> stringResource(R.string.btn_running)
         state.flowFailed -> stringResource(R.string.btn_retry_reboot)
+        !compatSupported -> stringResource(R.string.btn_kernel_unsupported)
         !state.shizukuReady -> stringResource(R.string.btn_shizuku_required)
         else -> stringResource(R.string.btn_root)
     }
-    val startEnabled = !state.rootDone && !state.busy && !state.flowFailed && state.shizukuReady
-
-    val compatSupported = state.kernelMode != RootEngine.KernelMode.UNSUPPORTED
+    // 内核不兼容时禁用；仅缺 Shizuku 授权时仍可点击，点击后拉起授权
+    val startEnabled = !state.rootDone && !state.busy && !state.flowFailed && compatSupported
 
     LazyColumn(
         state = listState,
@@ -277,161 +272,6 @@ fun StatusTab(
                                 },
                             )
                         }
-                    }
-                }
-            }
-        }
-
-        // 2. Bento 双列核心指标卡（Shizuku 通道 + 内核兼容链路）
-        item(key = "bento_row") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // 左卡：Shizuku / Root 通道
-                val shizukuAccent = when {
-                    state.rootDone || state.shizukuReady -> semantics.ok
-                    else -> semantics.warn
-                }
-                val shizukuBg = when {
-                    state.rootDone || state.shizukuReady -> semantics.okContainer
-                    else -> semantics.warnContainer
-                }
-                val shizukuTitle = when {
-                    state.rootDone -> stringResource(R.string.phase_rooted)
-                    state.shizukuReady -> stringResource(R.string.shizuku_ok)
-                    else -> stringResource(R.string.btn_shizuku)
-                }
-                val shizukuSubtitle = when {
-                    state.rootDone -> "u:r:ksu:s0"
-                    state.shizukuReady -> stringResource(R.string.ready)
-                    else -> stringResource(R.string.shizuku_no)
-                }
-                Card(
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 20.dp,
-                    pressFeedbackType = if (!state.rootDone && !state.shizukuReady) {
-                        PressFeedbackType.Sink
-                    } else {
-                        PressFeedbackType.None
-                    },
-                    onClick = if (!state.rootDone && !state.shizukuReady) onShizukuClick else null,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .squircleBackground(shizukuBg, 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.Key,
-                                    tint = shizukuAccent,
-                                    size = 19.dp,
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.label_shizuku),
-                                fontSize = 11.5.sp,
-                                color = scheme.onSurfaceVariantSummary,
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = shizukuTitle,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = shizukuAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = shizukuSubtitle,
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // 右卡：内核兼容矩阵入口
-                val compatAccent = if (compatSupported) semantics.ok else semantics.fail
-                val compatBg = if (compatSupported) semantics.okContainer else semantics.failContainer
-                Card(
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 20.dp,
-                    pressFeedbackType = PressFeedbackType.Sink,
-                    onClick = onCompatClick,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .squircleBackground(compatBg, 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.Shield,
-                                    tint = compatAccent,
-                                    size = 19.dp,
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = stringResource(R.string.label_compat),
-                                    fontSize = 11.5.sp,
-                                    color = scheme.onSurfaceVariantSummary,
-                                )
-                                Spacer(Modifier.width(2.dp))
-                                SymbolGlyph(
-                                    symbol = MiuixIcons.Symbol.ChevronForward,
-                                    tint = scheme.onSurfaceVariantSummary,
-                                    size = 13.dp,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.kernelShort,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = compatAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MiuixTheme.textStyles.headline1.copy(fontFeatureSettings = "tnum"),
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = if (compatSupported) {
-                                stringResource(R.string.chain_143204)
-                            } else {
-                                stringResource(R.string.compat_bad)
-                            },
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }

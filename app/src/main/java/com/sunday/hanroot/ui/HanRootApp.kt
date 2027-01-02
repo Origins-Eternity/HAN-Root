@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.sunday.hanroot.R
-import com.sunday.hanroot.RootEngine
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBar
 import com.sunday.hanroot.ui.liquid.IosFloatingBottomBarItem
 import kotlinx.coroutines.launch
@@ -122,7 +121,6 @@ fun HanRootApp(
     val scope = rememberCoroutineScope()
     var filterMenuOpen by remember { mutableStateOf(false) }
     var powerMenuOpen by remember { mutableStateOf(false) }
-    var compatMenuOpen by remember { mutableStateOf(false) }
     var powerAnchor by remember { mutableStateOf(Rect.Zero) }
     var filterAnchor by remember { mutableStateOf(Rect.Zero) }
 
@@ -346,8 +344,6 @@ fun HanRootApp(
                                 listState = statusListState,
                                 contentPadding = innerPadding,
                                 onStartRoot = { controller.requestStartRoot() },
-                                onShizukuClick = { controller.openOrRequestShizuku() },
-                                onCompatClick = { compatMenuOpen = true },
                             )
                             1 -> LogTab(
                                 state = state,
@@ -395,7 +391,7 @@ fun HanRootApp(
                         controller = controller,
                     )
                     }
-                    // 三处悬浮下拉统一作为全屏覆盖层（不参与 Scaffold 布局，不挤压页面）
+                    // 电源/筛选悬浮下拉作为全屏覆盖层（不参与 Scaffold 布局，不挤压页面）
                     GlassOptionMenu(
                         show = powerMenuOpen,
                         anchorBounds = powerAnchor,
@@ -427,35 +423,6 @@ fun HanRootApp(
                         selectedKey = state.historyFilter,
                         onSelect = { controller.setHistoryFilter(it) },
                     )
-                    val compat194 = stringResource(R.string.compat_ok)
-                    val compat180 = stringResource(R.string.compat_ok_515180)
-                    val compat510 = stringResource(R.string.compat_ok_510)
-                    GlassOptionMenu(
-                        show = compatMenuOpen,
-                        anchorBounds = powerAnchor,
-                        backdrop = contentBackdrop,
-                        onDismiss = { compatMenuOpen = false },
-                        options = listOf(
-                            Triple("515194", compat194, state.kernelMode == RootEngine.KernelMode.TARGET_515194),
-                            Triple("515180", compat180, state.kernelMode == RootEngine.KernelMode.TARGET_515180),
-                            Triple("510", compat510, state.kernelMode == RootEngine.KernelMode.KSU_510),
-                        ),
-                        selectedKey = when (state.kernelMode) {
-                            RootEngine.KernelMode.TARGET_515194 -> "515194"
-                            RootEngine.KernelMode.TARGET_515180 -> "515180"
-                            RootEngine.KernelMode.KSU_510 -> "510"
-                            else -> null
-                        },
-                        onSelect = { key ->
-                            controller.confirmCurrentCompat(
-                                when (key) {
-                                    "515194" -> compat194
-                                    "515180" -> compat180
-                                    else -> compat510
-                                },
-                            )
-                        },
-                    )
                 }
             }
         }
@@ -473,6 +440,10 @@ private fun BoxScope.GlassOptionMenu(
     selectedKey: String? = null,
     onSelect: (String) -> Unit,
 ) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val dropY = with(density) { 56.dp.toPx() }
+    val shifted = if (anchorBounds == Rect.Zero) anchorBounds
+    else Rect(anchorBounds.left, anchorBounds.top + dropY, anchorBounds.right, anchorBounds.bottom + dropY)
     val items = options.map { (key, label, enabled) ->
         DropdownItem(
             text = label,
@@ -488,7 +459,7 @@ private fun BoxScope.GlassOptionMenu(
         entry = DropdownEntry(items = items),
         show = show,
         onDismissRequest = onDismiss,
-        anchorBounds = anchorBounds,
+        anchorBounds = shifted,
         backdrop = backdrop,
         collapseOnSelection = true,
     )

@@ -38,6 +38,7 @@
     <string name="label_system">MagicOS</string>
     <string name="btn_root">一键 Root</string>
     <string name="btn_shizuku_required">请先授权 Shizuku</string>
+    <string name="btn_kernel_unsupported">内核不兼容</string>
     <string name="btn_running">执行中…</string>
     <string name="btn_rooted">已 Root</string>
     <string name="lsposed_need_root">请先获取临时 Root</string>

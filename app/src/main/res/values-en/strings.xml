@@ -36,6 +36,7 @@
     <string name="label_system">MagicOS</string>
     <string name="btn_root">One-tap Root</string>
     <string name="btn_shizuku_required">Authorize Shizuku first</string>
+    <string name="btn_kernel_unsupported">Unsupported kernel</string>
     <string name="btn_running">Running…</string>
     <string name="btn_rooted">Rooted</string>
     <string name="lsposed_need_root">Acquire temporary root first</string>
