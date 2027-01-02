@@ -778,9 +778,10 @@ echo ${'$'}$ > /data/local/tmp/han_heal_active.pid
 trap 'rm -f /data/local/tmp/han_heal_active.pid' EXIT INT TERM
 # v4（2027-01-01）：在 v3 基础上按用户要求把网络恢复（补默认路由/MULTICAST/移动数据开关）
 # 写入 LSP 修复后软重启自动执行；重启 netd 兜底仍保留手动（功能页「修复网络」）。
-# v5（2027-01-02 精简）：收敛等待 ≤45s，14444 守护只做一次快速重建（≤1s 探活 ×3），
-# 内置 su 不可用时直接交给 App 侧三级回退（14444 → Shizuku → 本地 su），
-# 不再重装 ksud / 补跑 late-load，收尾只做一次 10s 复核，netd 启停仍仅手动。
+# v6（2027-01-02 最快路径）：收敛等待 ≤45s（+1s 稳定），14444 守护只做一次快速重建
+# （1s 探活 ×3），权限一开始就好就跳过全部复核直接结束；内置 su 不可用时直接交给
+# App 侧三级回退（14444 → Shizuku → 本地 su），不再重装 ksud / 补跑 late-load，
+# netd 启停仍仅由功能页「修复网络」手动发起。
 REBUILD_DAEMON() {
   for p in /proc/[0-9]*; do
     pid=${'$'}{p##*/}
@@ -820,7 +821,7 @@ PROBE_DAEMON() {
   timeout 1 /data/local/tmp/han_su id 2>/dev/null | grep -q 'uid=0(root)'
 }
 echo "HEAL3_START ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-# 1) 等 system 收敛（最多 45s）：system_server 起来且 netd running 再 +3s 稳定期
+# 1) 等 system 收敛（最多 45s）：system_server 起来且 netd running 再 +1s 稳定期
 t=0
 SS=""
 N=""
@@ -831,15 +832,18 @@ while [ ${'$'}t -lt 45 ]; do
   sleep 1
   t=${'$'}((t+1))
 done
-sleep 3
+sleep 1
 echo "HEAL3_CONVERGED t=${'$'}t ss=${'$'}{SS:-none} netd=${'$'}{N:-none} ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 # 2) 14444 守护仅做一次快速重建；内置 su 仍不可用时不死等，
 #    由 App 侧 execSu 三级回退（14444 → Shizuku su → 本地 /system/bin/su）接管。
+NEED_RECHECK=0
 if PROBE_DAEMON; then
   echo "HEAL3_DAEMON_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 elif REBUILD_DAEMON; then
+  NEED_RECHECK=1
   echo "HEAL3_DAEMON_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 else
+  NEED_RECHECK=1
   echo "HEAL3_DAEMON_SKIP_FALLBACK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 fi
 # 4) 网络恢复自动执行（2027-01-01 用户要求：对齐功能页 fixNetwork 的轻量流程自动跑——
@@ -947,14 +951,19 @@ else
     echo "HEAL4_MOBILE_RECOVER defnet_after=${'$'}DEFNET" >> "${'$'}LOG"
   fi
 fi
-# 5) 单次 10s 复核：14444 若又掉了只做一次快速重建，不再长时间轮询
-sleep 10
-if PROBE_DAEMON; then
-  echo "HEAL3_RECHECK_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
-elif REBUILD_DAEMON; then
-  echo "HEAL3_RECHECK_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+# 5) 仅在守护曾需要重建时才做一次 10s 复核；权限一开始就好就直接退出，
+#    让 han_heal_active.pid 尽早释放，App 功能立刻可用且可随时手动修复网络。
+if [ "${'$'}NEED_RECHECK" = "1" ]; then
+  sleep 10
+  if PROBE_DAEMON; then
+    echo "HEAL3_RECHECK_OK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  elif REBUILD_DAEMON; then
+    echo "HEAL3_RECHECK_REBUILT ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  else
+    echo "HEAL3_RECHECK_SKIP_FALLBACK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  fi
 else
-  echo "HEAL3_RECHECK_SKIP_FALLBACK ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
+  echo "HEAL3_RECHECK_SKIP_FAST_PATH ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 fi
 echo "HEAL3_DONE ${'$'}(date '+%H:%M:%S')" >> "${'$'}LOG"
 HEAL_EOF
