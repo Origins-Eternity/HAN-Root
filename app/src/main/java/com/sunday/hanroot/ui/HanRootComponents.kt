@@ -447,7 +447,7 @@ fun SevenSegmentProgressRing(
 
     Box(modifier = modifier.size(76.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 6.dp.toPx()
+            val stroke = 5.dp.toPx()
             val inset = stroke / 2f + 3.dp.toPx()
             val size = this.size.minDimension - inset * 2f
             val topLeft = Offset(
@@ -456,7 +456,7 @@ fun SevenSegmentProgressRing(
             )
             val arcBox = Size(size, size)
             val stepAngle = 360f / totalSteps
-            val gap = 8f
+            val gap = 18f
             for (i in 1..totalSteps) {
                 val start = -90f + (i - 1) * stepAngle + gap / 2f
                 val sweep = stepAngle - gap
