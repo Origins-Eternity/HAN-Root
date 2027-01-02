@@ -907,7 +907,7 @@ done
 # 3) su 链路检查/修复（重装 ksud -> 补跑 late-load -> 明确 KO_GONE）
 FIX_SU
 # 4) 网络恢复自动执行（2027-01-01 用户要求：对齐功能页 fixNetwork 的轻量流程自动跑——
-#    补默认路由/MULTICAST/移动数据开关；但【重启 netd 兜底保留手动】，绝不自动 ctl.restart netd）
+#    补默认路由/MULTICAST/移动数据开关；但【重启 netd 兜底保留手动】，绝不自动启停 netd）
 NET_IFACE=""
 for d in /sys/class/net/wlan* /sys/class/net/swlan*; do
   [ -d "${'$'}d" ] || continue
