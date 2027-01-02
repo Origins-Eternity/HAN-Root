@@ -3173,7 +3173,16 @@ done
                 } else {
                     env0 to "启动 pwn_stage（X60 GT 全量扫描 + Stage B 表头重扫/独立 4 分钟预算）…"
                 }
-                runStage(env, label, exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L)
+                // 【2027-01-02】崩溃组合跳过：上次启动无终态（竞态中直接 panic）时，
+                // 取 pwn_prev.log 最后一条 STEP attempt 的 cpus 作为崩溃组合，
+                // 通过 REBIRTH_SKIP_COMBOS 让 payload 本轮跳过该组合（fork 的
+                // crash-combo memory 思路：其他组合先跑，不在同一崩点反复硬重启）。
+                val crashCombo = agi240CrashComboSkip()
+                val finalEnv = if (crashCombo != null) {
+                    logSink?.invoke("AGI240_CRASH_COMBO_SKIP: 上次无终态崩溃于 combo=$crashCombo，本轮跳过该组合")
+                    "$env REBIRTH_SKIP_COMBOS=$crashCombo "
+                } else env
+                runStage(finalEnv, label, exploitTimeoutMs, 25_000L, fatalOnMiss = true, stageBBudgetMs = 240_000L)
             }
             else -> runStage(
                 "env REBIRTH_SCAN=1 REBIRTH_TIMING=1 ",
@@ -3183,6 +3192,29 @@ done
                 exploitTimeoutMs, 30_000L, fatalOnMiss = true
             )
         }
+    }
+
+    /**
+     * 【2027-01-02 X60GT 崩溃组合跳过】pwn_prev.log 无终态（PWN_SUCCESS/PWN_FAILED/
+     * STEP_ALL_FAILED/QUARANTINE/STAGEA_INVALID 均无，即内核在竞态中直接 panic 硬重启）
+     * 且末尾停在某条 `STEP attempt=... cpus old=A morph=B v=C q=D` 上时，
+     * 返回 "A,B,C,D" 供本轮 REBIRTH_SKIP_COMBOS 跳过该组合。有终态时返回 null。
+     */
+    private fun agi240CrashComboSkip(): String? {
+        val txt = runCatching {
+            execSafe("tail -n 8 $DEV/pwn_prev.log 2>/dev/null").trim()
+        }.getOrDefault("")
+        if (txt.isEmpty()) return null
+        if (txt.contains("PWN_SUCCESS") || txt.contains("PWN_FAILED") ||
+            txt.contains("STEP_ALL_FAILED") || txt.contains("QUARANTINE") ||
+            txt.contains("STAGEA_INVALID")
+        ) return null
+        val m = txt.lineSequence()
+            .filter { it.contains("STEP attempt=") && it.contains("cpus old=") }
+            .lastOrNull()
+            ?.let { Regex("cpus old=(\\d+) morph=(\\d+) v=(\\d+) q=(\\d+)").find(it) }
+            ?: return null
+        return "${m.groupValues[1]},${m.groupValues[2]},${m.groupValues[3]},${m.groupValues[4]}"
     }
 
     /**
