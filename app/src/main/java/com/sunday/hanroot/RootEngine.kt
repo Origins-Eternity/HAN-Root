@@ -1675,6 +1675,7 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
         }
         var first: ExecResult? = null
         var fallback: ExecResult? = null
+        var sawAuthRejection = false
         for (channel in channels) {
             val r = runCatching {
                 when (channel) {
@@ -1691,6 +1692,7 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
                 null
             } ?: continue
             if (first == null) first = r
+            if (isSuAuthRejection(r)) sawAuthRejection = true
             if (fallback == null && !execDenied(r)) fallback = r
             if (accept(r)) {
                 preferredSuChannel = channel
@@ -1701,8 +1703,10 @@ setsid sh /data/local/tmp/han_post_zygote_heal.sh </dev/null >/dev/null 2>&1 &
                 return r
             }
         }
-        if (fallback == null) {
-            notifySuAuthRequired("execSu 三级 su 通道均未通过")
+        // 仅当 su 明确返回「拒绝授权」特征时才提示前往管理器；
+        // 设备尚未 Root（su 不存在 / 14444 未起 / Shizuku 不可用）不能误报为「拒绝授权」。
+        if (fallback == null && sawAuthRejection) {
+            notifySuAuthRequired("execSu 三级 su 通道均被管理器拒绝")
         }
         return fallback ?: first ?: throw IllegalStateException("无可用 Root 通道")
     }
@@ -2290,13 +2294,15 @@ done
             { exec("su -c '$quoted'", timeoutMs) }
         )
         var last: ExecResult? = null
+        var sawAuthRejection = false
         for (run in attempts) {
             val r = runCatching { run() }.getOrNull() ?: continue
             last = r
+            if (isSuAuthRejection(r)) sawAuthRejection = true
             if (!execDenied(r)) return r
         }
-        if (last == null || execDenied(last)) {
-            notifySuAuthRequired("execRoot 三级通道均未通过")
+        if (sawAuthRejection) {
+            notifySuAuthRequired("execRoot su 通道被管理器拒绝")
         }
         return last ?: throw IllegalStateException("无可用 Root 通道")
     }
