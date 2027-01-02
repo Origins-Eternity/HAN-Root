@@ -131,7 +131,7 @@ fun StatusTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
                                     text = heroHeadline,
                                     fontSize = 22.sp,
@@ -146,20 +146,45 @@ fun StatusTab(
                                     color = scheme.onSurfaceVariantSummary,
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            // 7 段圆环进度，置于卡片右侧
-                            SevenSegmentProgressRing(
-                                totalSteps = totalSteps,
-                                currentStep = state.currentStep,
-                                busy = state.busy,
-                                completed = state.rootDone,
-                                failed = state.flowFailed,
-                                activeColor = heroAccent,
-                                trackColor = scheme.onSurface.copy(alpha = 0.09f),
-                            )
                         }
 
                         Spacer(Modifier.height(18.dp))
+
+                        // 精简单一 7 阶段合并进度条（保留上版卡片简洁比例，不额外堆叠文字行）
+                        UnifiedStepProgressBar(
+                            totalSteps = totalSteps,
+                            currentStep = state.currentStep,
+                            busy = state.busy,
+                            completed = state.rootDone,
+                            failed = state.flowFailed,
+                            activeColor = heroAccent,
+                            trackColor = scheme.onSurface.copy(alpha = 0.09f),
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Tips 提示槽（居中显示）
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .squircleBackground(scheme.surfaceContainerHigh.copy(alpha = 0.72f), 14.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tip_format,
+                                    state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
+                                ),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
 
                         // 主操作按钮
                         Button(
@@ -185,28 +210,6 @@ fun StatusTab(
                                 },
                             )
                         }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // Tips 提示槽
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .squircleBackground(scheme.surfaceContainerHigh.copy(alpha = 0.72f), 14.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.tip_format,
-                                    state.tipText.ifEmpty { stringResource(R.string.tip_idle) },
-                                ),
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                                color = if (state.flowFailed) semantics.fail else scheme.onSurfaceVariantSummary,
-                            )
-                        }
-
                     }
                 }
             }
