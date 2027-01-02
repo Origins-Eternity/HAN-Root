@@ -28,11 +28,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sunday.hanroot.R
 import com.sunday.hanroot.RootEngine
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -40,6 +42,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -86,9 +89,11 @@ fun HanRootDialogs(
         show = state.showRiskDialog,
         onDismissRequest = { controller.dismissRiskDialog() },
         backdrop = backdrop,
-        title = stringResource(R.string.risk_title),
-        summary = stringResource(R.string.risk_message),
     ) {
+        LeftAlignedDialogHeader(
+            title = stringResource(R.string.risk_title),
+            summary = stringResource(R.string.risk_message),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -100,8 +105,19 @@ fun HanRootDialogs(
                 Text(text = stringResource(R.string.risk_cancel), style = MiuixTheme.textStyles.button)
             }
             GlassDialogButton(
-                onClick = { if (riskSeconds <= 0) controller.confirmRiskAndStart() },
+                onClick = { controller.confirmRiskAndStart() },
+                enabled = riskSeconds <= 0,
                 role = GlassDialogButtonRole.Destructive,
+                colors = if (riskSeconds > 0) {
+                    ButtonColors(
+                        color = scheme.surfaceContainerHigh,
+                        disabledColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.disabledOnSecondaryVariant,
+                        disabledContentColor = scheme.disabledOnSecondaryVariant,
+                    )
+                } else {
+                    GlassDialogButtonDefaults.buttonColors(GlassDialogButtonRole.Destructive)
+                },
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
@@ -112,11 +128,7 @@ fun HanRootDialogs(
                     },
                     style = MiuixTheme.textStyles.button.copy(
                         fontWeight = FontWeight.SemiBold,
-                        color = if (riskSeconds > 0) {
-                            MiuixTheme.colorScheme.onSurface
-                        } else {
-                            MiuixTheme.colorScheme.onPrimary
-                        },
+                        color = if (riskSeconds > 0) semantics.fail else scheme.onPrimary,
                     ),
                 )
             }
@@ -128,9 +140,11 @@ fun HanRootDialogs(
         show = state.showFreeNotice,
         onDismissRequest = { controller.dismissFreeNotice(noMore = false) },
         backdrop = backdrop,
-        title = stringResource(R.string.free_notice_title),
-        summary = stringResource(R.string.free_notice_content),
     ) {
+        LeftAlignedDialogHeader(
+            title = stringResource(R.string.free_notice_title),
+            summary = stringResource(R.string.free_notice_content),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -157,10 +171,9 @@ fun HanRootDialogs(
         show = confirm != null,
         onDismissRequest = { controller.dismissConfirmDialog() },
         backdrop = backdrop,
-        title = confirm?.title,
-        summary = confirm?.message,
     ) {
         if (confirm != null) {
+            LeftAlignedDialogHeader(title = confirm.title, summary = confirm.message)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -205,17 +218,19 @@ fun HanRootDialogs(
         show = upd != null,
         onDismissRequest = { controller.dismissUpdateDialog() },
         backdrop = backdrop,
-        title = when (upd) {
-            is UpdateDialogData.Available -> stringResource(R.string.update_found_title, upd.info.tag)
-            is UpdateDialogData.UpToDate -> stringResource(R.string.update_latest_title)
-            null -> null
-        },
-        summary = when (upd) {
-            is UpdateDialogData.Available -> stringResource(R.string.update_found_message, upd.currentVersion, upd.notesText)
-            is UpdateDialogData.UpToDate -> stringResource(R.string.update_latest_message, upd.currentVersion)
-            null -> null
-        },
     ) {
+        LeftAlignedDialogHeader(
+            title = when (upd) {
+                is UpdateDialogData.Available -> stringResource(R.string.update_found_title, upd.info.tag)
+                is UpdateDialogData.UpToDate -> stringResource(R.string.update_latest_title)
+                null -> null
+            },
+            summary = when (upd) {
+                is UpdateDialogData.Available -> stringResource(R.string.update_found_message, upd.currentVersion, upd.notesText)
+                is UpdateDialogData.UpToDate -> stringResource(R.string.update_latest_message, upd.currentVersion)
+                null -> null
+            },
+        )
         when (upd) {
             is UpdateDialogData.Available -> {
                 Row(
@@ -325,6 +340,38 @@ fun HanRootDialogs(
                 }
             }
         }
+    }
+}
+
+/**
+ * Miuix GlassDialog 内置的 title/summary 写死 TextAlign.Center 且无对齐参数；
+ * 统一不传 title/summary，改在 content 顶部自己绘制左对齐标题与正文。
+ */
+@Composable
+internal fun LeftAlignedDialogHeader(title: String?, summary: String?) {
+    if (title.isNullOrBlank() && summary.isNullOrBlank()) return
+    val scheme = MiuixTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.title2,
+                color = scheme.onSurface,
+                textAlign = TextAlign.Start,
+            )
+        }
+        if (!summary.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = summary,
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.body2,
+                color = scheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Start,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 

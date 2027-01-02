@@ -2947,6 +2947,10 @@ done
             // 5.15.180：首轮门限窗口打开但 0 次 rmem=0（全 rmem=1344 假阳性）时，
             // 自动重启并轮换 prefill/groom 相位重试一次，错开 slab 相位。
             var rmemZeroPhaseRetries = 0
+            // 【2027-01-02 荣耀200 12GB 版】5.15.194 (gd1cdcc28f0f7) STEP_ALL_FAILED /
+            // 超时且 0 次 rmem=0 时，轮换 REBIRTH_DELAYS 相位重试最多 2 次
+            // （top8 组合不变，只对 0147/2364/0754 邻域换 delay 窗口）。
+            var delay515PhaseRetries = 0
             // 【2026-12-21 PGT-AN10】Stage A 跑通后会进入第二个 attempt 准备 Stage B，
             // 这段准备过程没有任何进度行（pwn_stage 的 make_window_holder / aux 线程
             // 都不打印），旧看门狗按普通 20s 停滞直接 kill，把已拿到的 cred/slide 一起
@@ -2976,6 +2980,22 @@ done
                     stageAReady = false
                     stageAReadyAt = 0L
                     // deadline 已重置，继续新一轮
+                    continue
+                } else if (is515Default && !is515180 && delay515PhaseRetries < 2 && zeroRmemHits == 0) {
+                    delay515PhaseRetries++
+                    killPwn()
+                    onProgress("5.15.194 竞态未命中且 0 次 rmem=0，轮换 delay 相位重试 $delay515PhaseRetries/2…")
+                    Thread.sleep(1500)
+                    startStage(phase515Env(delay515PhaseRetries))
+                    val t = System.currentTimeMillis()
+                    stageStart = t
+                    deadline = t + timeoutMs
+                    lastProgress = ""
+                    hasProgress = false
+                    lastAttempt = -1
+                    lastChange = t
+                    stageAReady = false
+                    stageAReadyAt = 0L
                     continue
                 } else {
                     killPwn()
@@ -3007,6 +3027,34 @@ done
                         throw IllegalStateException(
                             "QUARANTINE：竞态进入危险隔离态，请完整断电重启后再试"
                         )
+                    }
+                    // 5.15.194 跑完 top8 仍 STEP_ALL_FAILED 且 0 次 rmem=0（荣耀200 12GB 版模式），
+                    // 轮换 REBIRTH_DELAYS 邻域再扫，避免全绿门限 1344 假阳性空耗。
+                    if (is515Default && !is515180 && terminal.contains("STEP_ALL_FAILED") &&
+                        delay515PhaseRetries < 2
+                    ) {
+                        val zeroRmemHits = runCatching {
+                            execSafe("grep -ac 'RACEPOST .* rmem=0 ' $DEV/pwn_auto.log 2>/dev/null")
+                                .trim().toIntOrNull() ?: 0
+                        }.getOrDefault(0)
+                        if (zeroRmemHits == 0) {
+                            delay515PhaseRetries++
+                            dumpDiagnostics(terminal)
+                            killPwn()
+                            onProgress("5.15.194 STEP_ALL_FAILED 且 0 次 rmem=0，轮换 delay 相位重试 $delay515PhaseRetries/2…")
+                            Thread.sleep(1500)
+                            startStage(phase515Env(delay515PhaseRetries))
+                            val t = System.currentTimeMillis()
+                            stageStart = t
+                            deadline = t + timeoutMs
+                            lastProgress = ""
+                            hasProgress = false
+                            lastAttempt = -1
+                            lastChange = t
+                            stageAReady = false
+                            stageAReadyAt = 0L
+                            continue
+                        }
                     }
                     killPwn()
                     onProgress("本轮终止：$terminal")

@@ -507,13 +507,15 @@ private fun MonetCustomColorDialog(
         show = show,
         onDismissRequest = onDismiss,
         backdrop = backdrop,
-        title = stringResource(R.string.monet_picker_title),
-        summary = stringResource(R.string.monet_picker_summary),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            LeftAlignedDialogHeader(
+                title = stringResource(R.string.monet_picker_title),
+                summary = stringResource(R.string.monet_picker_summary),
+            )
             // 实时色块与 Hex 数值预览条
             Row(
                 modifier = Modifier
