@@ -332,7 +332,7 @@ private fun FeatureStatusRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .squircleBackground(container, 11.dp),
+                .squircleBackground(accent.copy(alpha = 0.12f), 11.dp),
             contentAlignment = Alignment.Center,
         ) {
             icon(accent)

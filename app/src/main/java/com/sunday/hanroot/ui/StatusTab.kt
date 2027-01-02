@@ -37,11 +37,13 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Clock
+import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Shield
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -131,20 +133,36 @@ fun StatusTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
-                                Text(
-                                    text = heroHeadline,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = scheme.onSurface,
-                                    style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(R.string.card_progress),
-                                    fontSize = 12.sp,
-                                    color = scheme.onSurfaceVariantSummary,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .squircleBackground(heroContainer, 16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SymbolGlyph(
+                                        symbol = MiuixIcons.Symbol.Key,
+                                        tint = heroAccent,
+                                        size = 26.dp,
+                                        weight = SymbolWeights.Demibold,
+                                    )
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column {
+                                    Text(
+                                        text = heroHeadline,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.onSurface,
+                                        style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = stringResource(R.string.card_progress),
+                                        fontSize = 12.sp,
+                                        color = scheme.onSurfaceVariantSummary,
+                                    )
+                                }
                             }
                         }
 
@@ -163,12 +181,11 @@ fun StatusTab(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Tips 提示槽（居中显示）
+                        // Tips 提示槽（居中显示，无背景框）
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .squircleBackground(scheme.surfaceContainerHigh.copy(alpha = 0.72f), 14.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
