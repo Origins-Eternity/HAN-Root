@@ -11,7 +11,7 @@ A one-click Android tool to obtain temporary root on Honor devices running 5.15.
 ## Features
 
 - One-click temporary root on 5.15.194 / 5.15.180 / 5.10 kernels; automatically lost after a full reboot
-- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a KSU / SukiSU manager if none is detected
+- Checks the runtime environment and kernel compatibility; blocks execution and prompts you to install a KSU / SukiSU / FinaSU manager if none is detected
 - Relocates and loads the KernelSU kernel module on the fly, auto-detecting the installed manager's UAPI version (4/5/6/7)
 - Built-in standalone `han_su`: connects directly to the `127.0.0.1:14444` root daemon, independent of the KernelSU allowlist or Shizuku
 - Self-healing 14444 daemon that restores the built-in su channel after a soft reboot
@@ -49,7 +49,7 @@ Notes:
 
 ## Usage
 
-1. Install a KSU / SukiSU manager, install and start Shizuku, and grant permission to HAN Root (the first one-click Root needs Shizuku to launch the payload).
+1. Install a KSU / SukiSU / FinaSU manager, install and start Shizuku, and grant permission to HAN Root (the first one-click Root needs Shizuku to launch the payload).
 2. Open the app, confirm kernel compatibility and battery level above 20%; if the manager list is empty, install a manager following the dialog.
 3. Tap "One-click Root", read the risk notice, and confirm manually.
 4. Wait for the flow to finish. The app detects the manager's UAPI before loading the ko and adjusts the reported value automatically — no manual package swapping is needed. On success it rebuilds the 14444 daemon as `u:r:ksu:s0` so the built-in `han_su` takes priority. To use KernelSU su / manager authorization, optionally grant root to HAN Root itself or Shell in the manager.
@@ -167,4 +167,5 @@ The bundled KernelSU ko is used under GPL-2.0; see [NOTICE.md](NOTICE.md) for th
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko source baseline
 - [KernelSU](https://github.com/tiann/KernelSU) (GPL-3.0) — origin of the root solution
 - [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — final manager (uapi6)
+- [FinaSU](https://github.com/LyraVoid/FinaSU) — compatible manager (uapi7, `me.yuki.fina`)
 - [HOneClick](https://github.com/search?q=HOneClick) — symbol relocation algorithm reference

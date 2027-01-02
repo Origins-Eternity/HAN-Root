@@ -11,7 +11,7 @@
 ## 功能
 
 - 一键获取 5.15.194 / 5.15.180 / 5.10 内核的临时 Root，完整重启后自动失效
-- 自动检查运行环境与内核兼容性；未检测到 KSU / SukiSU 管理器时阻止执行并提示先安装
+- 自动检查运行环境与内核兼容性；未检测到 KSU / SukiSU / FinaSU 管理器时阻止执行并提示先安装
 - 现场重定位并加载 KernelSU 模块，自动识别已安装管理器的 UAPI 版本（4/5/6/7）
 - 独立内置 `han_su`：直连 `127.0.0.1:14444` root 守护，不依赖 KernelSU allowlist 或 Shizuku 服务
 - 14444 守护自愈，软重启后自动恢复内置 su 通道
@@ -49,7 +49,7 @@
 
 ## 使用
 
-1. 安装 KSU / SukiSU 管理器，并安装启动 Shizuku、授权 HAN Root（首次一键 Root 需要 Shizuku 启动 payload）。
+1. 安装 KSU / SukiSU / FinaSU 管理器，并安装启动 Shizuku，授权 HAN Root（首次一键 Root 需要 Shizuku 启动 payload）。
 2. 打开 App，确认内核兼容且电量大于 20%；若管理器列表为空，按弹窗提示先安装管理器。
 3. 点击「一键 Root」，阅读风险提示并手动确认。
 4. 等待流程完成。App 会在加载 ko 前自动识别管理器 UAPI 并调整上报值，无需手动换包；成功后自动把 14444 守护重建为 `u:r:ksu:s0`，内置 `han_su` 优先可用。如需使用 KernelSU su / 管理器授权，可在管理器中给 HAN Root 本体或 Shell 授权（非必需）。
@@ -167,4 +167,5 @@ Apache License 2.0，见 [LICENSE](LICENSE)。
 - [BakaSU / ReSukiSU](https://github.com/Baka-SU/BakaSU) — ko 源码基线
 - [KernelSU](https://github.com/tiann/KernelSU)（GPL-3.0）— root 方案源头
 - [SukiSU-Ultra / SukiSU Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) — 最终管理器（uapi6）
+- [FinaSU](https://github.com/LyraVoid/FinaSU) — 兼容管理器（uapi7，`me.yuki.fina`）
 - [HOneClick](https://github.com/search?q=HOneClick) — 符号重定位算法参考

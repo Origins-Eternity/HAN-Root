@@ -3536,6 +3536,7 @@ done
 
     /** 需与 MainActivity.rootManagerPackages 保持同步；repairSuCompat 在 root shell 里按此顺序 pm path。 */
     private val KSU_MANAGER_PACKAGES = arrayOf(
+        "me.yuki.fina", "me.yuki.fina.pr",
         "com.sukisu.nova", "com.sukisu.nova.pr",
         "com.sukisu.ultra", "com.sukisu.ultra.pr",
         "com.sukisu.bakasu", "com.bakasu.manager", "com.resukisu.manager",
@@ -3584,7 +3585,7 @@ done
                 done
             fi
             if [ -z "${'$'}MGR" ]; then
-                for pkg in ${'$'}(pm list packages 2>/dev/null | sed 's/^package://' | grep -iE 'kernelsu|sukisu|bakasu|resukisu|ksunext|\.ksu'); do
+                for pkg in ${'$'}(pm list packages 2>/dev/null | sed 's/^package://' | grep -iE 'kernelsu|sukisu|bakasu|resukisu|ksunext|finasu|me\.yuki\.fina|\.ksu'); do
                     p=${'$'}(pm path "${'$'}pkg" 2>/dev/null | head -1 | sed 's/^package://')
                     if [ -n "${'$'}p" ]; then MGR="${'$'}p"; MGR_PKG="${'$'}pkg"; break; fi
                 done
@@ -3732,15 +3733,32 @@ done
      * 的 v2 证书实时调用 `ksud manager add` + `set-enabled true`（内核 dynamic_manager
      * 已编入全部内置 ko，重启后动态表清空，所以每轮提权自动重注册）。
      */
-    fun ensureDynamicManagerRegistered(managerPkg: String): String {
-        val resolved = resolveManagerApkPath() ?: return "DYNAMIC_MGR_SKIP_NO_APK"
+    fun ensureDynamicManagerRegistered(managerPkg: String, managerUid: Int = -1): String {
+        val explicit = runCatching {
+            appCtx?.packageManager?.getPackageInfo(managerPkg, 0)?.applicationInfo?.sourceDir
+        }.getOrNull()
+        val resolved = if (!explicit.isNullOrBlank()) managerPkg to explicit
+        else resolveManagerApkPath() ?: return "DYNAMIC_MGR_SKIP_NO_APK"
+        val pkg = resolved.first
+        // FinaSU (LyraVoid/FinaSU, me.yuki.fina) 用独立的 `ksud dynamic` 子命令，
+        // 不支持 SukiSU/KernelSU 的 `ksud manager set-enabled/add`。
+        // `dynamic set-uid <uid>` 一步完成 APK v2 证书提取、签名注册、appid 授权与内核回放。
+        if (pkg == "me.yuki.fina" || pkg == "me.yuki.fina.pr" || pkg.contains("finasu")) {
+            val uid = if (managerUid > 0) managerUid else runCatching {
+                appCtx?.packageManager?.getPackageInfo(pkg, 0)?.applicationInfo?.uid ?: -1
+            }.getOrDefault(-1)
+            if (uid <= 0) return "DYNAMIC_MGR_FINASU_SKIP_NO_UID pkg=$pkg"
+            val r = rootExec("/data/adb/ksud dynamic set-uid $uid 2>&1", 12_000)
+            val out = (r.stdout + " " + r.stderr).trim().take(400)
+            return "DYNAMIC_MGR_FINASU_SETUID pkg=$pkg uid=$uid out=${out.ifBlank { "ok" }}"
+        }
         val cert = apkV2Cert(resolved.second)
-            ?: return "DYNAMIC_MGR_SKIP_CERT_PARSE_FAIL pkg=${resolved.first}"
+            ?: return "DYNAMIC_MGR_SKIP_CERT_PARSE_FAIL pkg=$pkg"
         val cmd = "/data/adb/ksud manager set-enabled true 2>&1; " +
-            "/data/adb/ksud manager add '${resolved.first}' ${cert.first} ${cert.second} 2>&1"
+            "/data/adb/ksud manager add '$pkg' ${cert.first} ${cert.second} 2>&1"
         val r = rootExec(cmd, 8_000)
         val out = (r.stdout + " " + r.stderr).trim().take(300)
-        return "DYNAMIC_MGR_REGISTER pkg=${resolved.first} cert_size=${cert.first} " +
+        return "DYNAMIC_MGR_REGISTER pkg=$pkg cert_size=${cert.first} " +
             "sha256=${cert.second} out=${out.ifBlank { "ok" }}"
     }
 
@@ -3755,7 +3773,20 @@ done
         val verNum = Regex("ksud\\s+(\\d+)\\.(\\d+)", RegexOption.IGNORE_CASE)
             .find(ver)?.let { "${it.groupValues[1]}.${it.groupValues[2]}" }
         val p = managerPkg.lowercase()
+        val isFina = p == "me.yuki.fina" || p == "me.yuki.fina.pr" || p.contains("finasu")
         val branchOk = when {
+            isFina -> {
+                // FinaSU 的 ksud --version 输出 "<git describe> (uapi: 7)"，无 "ksud " 前缀；
+                // 且独有 `dynamic` 子命令（官方 KernelSU / SukiSU 的 ksud 不识别）。
+                val dyn = runCatching { rootExec("/data/adb/ksud dynamic list 2>&1", 6_000) }
+                    .getOrNull()?.let { (it.stdout + " " + it.stderr) }.orEmpty()
+                val unrecognized = dyn.contains("unrecognized subcommand", true) ||
+                    dyn.contains("unknown subcommand", true)
+                val looksFina = !ver.trim().startsWith("ksud ", ignoreCase = true) && !unrecognized &&
+                    (dyn.contains("signs", true) || dyn.contains("uids", true) ||
+                        dyn.contains("{}") || dyn.contains("[]"))
+                looksFina
+            }
             p.contains("sukisu") || p.contains("bakasu") || p.contains("resukisu") ->
                 verNum == null || verNum == "3.0" || verNum.startsWith("4.")
             p.contains("ksunext") -> verNum == null || verNum == "3.3" || verNum == "3.4"

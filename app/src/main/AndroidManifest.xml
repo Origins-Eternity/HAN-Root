@@ -24,6 +24,8 @@
         <package android:name="me.weishu.kernelsu.nova" />
         <package android:name="me.weishu.kernelsu.next" />
         <package android:name="com.rifsxd.ksunext" />
+        <package android:name="me.yuki.fina" />
+        <package android:name="me.yuki.fina.pr" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="moe.shizuku.manager" />
     </queries>

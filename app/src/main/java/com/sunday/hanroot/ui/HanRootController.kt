@@ -136,6 +136,8 @@ class HanRootController(
     }
 
     private val rootManagerPackages = arrayOf(
+        "me.yuki.fina",
+        "me.yuki.fina.pr",
         "com.sukisu.nova",
         "com.sukisu.ultra",
         "com.sukisu.bakasu",
@@ -1227,6 +1229,7 @@ class HanRootController(
                     runCatching {
                         RootEngine.ensureDynamicManagerRegistered(
                             managerPi?.packageName ?: "me.weishu.kernelsu",
+                            managerPi?.applicationInfo?.uid ?: -1,
                         )
                     }.getOrDefault("DYNAMIC_MGR_REGISTER_FAILED")
                         .lineSequence().filter { it.isNotBlank() }
@@ -1348,7 +1351,8 @@ class HanRootController(
             activity.packageManager.getInstalledPackages(0).filter { pi ->
                 val p = pi.packageName.lowercase(Locale.ROOT)
                 p.contains("kernelsu") || p.contains("sukisu") || p.contains("bakasu") ||
-                    p.contains("resukisu") || p.contains("ksunext") || p.contains(".ksu")
+                    p.contains("resukisu") || p.contains("ksunext") || p.contains("finasu") ||
+                    p.startsWith("me.yuki.fina") || p.contains(".ksu")
             }
         }.getOrDefault(emptyList())
         matched.forEach { found.putIfAbsent(it.packageName, it) }
@@ -1410,6 +1414,10 @@ class HanRootController(
     private fun managerUapiFrom(pkg: String, name: String, code: Long): Int {
         val n = name.lowercase(Locale.ROOT)
         val p = pkg.lowercase(Locale.ROOT)
+        // FinaSU (LyraVoid/FinaSU) 固定上报 UAPI7（uapi/supercall.h: KERNEL_SU_UAPI_VERSION = 7），
+        // versionCode = 30000 + git commit count，versionName = git describe；必须先于通用 code 段判定，
+        // 否则 32730..32799 / 35000..35188 段会把 FinaSU 误判成 UAPI6。
+        if (p == "me.yuki.fina" || p == "me.yuki.fina.pr" || p.contains("finasu")) return 7
         val isBaka = p.contains("bakasu") || p.contains("resukisu")
         val isSuki = p.contains("sukisu") && !isBaka
         val isKsu = p.contains("kernelsu") && !isSuki && !isBaka
