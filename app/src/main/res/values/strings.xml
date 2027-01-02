@@ -5,7 +5,7 @@
 
     <!-- 导航 -->
     <string name="nav_status">主页</string>
-    <string name="exploit_name">UAR · CVE-2026-143204</string>
+    <string name="exploit_name">CVE-2026-143204</string>
     <string name="nav_run">日志</string>
     <string name="nav_feature">功能</string>
     <string name="nav_settings">设置</string>
@@ -113,7 +113,9 @@
     <string name="tip_6">竞态失败属正常，重启后再试即可</string>
 
     <!-- 执行页（仅日志） -->
-    <string name="card_log">运行日志</string>
+    <string name="card_log">日志</string>
+    <string name="log_subtitle">功能日志</string>
+    <string name="feature_subtitle">基础功能</string>
     <string name="btn_history_log">查看历史日志</string>
     <string name="history_log_title">历史日志</string>
     <string name="history_log_empty">暂无历史日志</string>
@@ -236,7 +238,7 @@ ko 为 GPL-2.0 衍生作品，本工具不单独分发二进制。仅供技术�
     <string name="about_section_license">开源协议</string>
     <string name="about_section_disclaimer">风险提示</string>
     <string name="license_content">本项目遵循 Apache License 2.0（AP2.0）。可自由使用、修改与分发，但需保留版权和许可证声明，并遵守协议全部条款。\n\n内置 KernelSU ko 为 GPL-2.0 衍生作品，按 GPL-2.0 分发。</string>
-    <string name="about_content">一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型上验证可用，见兼容范围。</string>
+    <string name="about_content">一键在 5.15.194 / 5.15.180 / 5.10 内核的荣耀设备上取得临时 Root 并加载 KernelSU 的 Android 工具。\n\n已在荣耀 90 / 90 GT / 90 Pro、100 / 100 Pro、200、300、Magic4 / Magic4 Pro、Magic5 / Magic5 Pro、Magic V2、X60 GT 等机型上验证可用。\n\n本项目为技术研究产物，仅供个人在自有设备上研究使用。请遵守当地法律与设备保修条款。</string>
     <string name="thanks_title">感谢</string>
     <string name="thanks_content">UAR / CVE-2026-143204 上游研究者\nGhostLock 方法论参考\nSakuramoe233/magic5-one-click-root 提供 ko 与 BTF 对齐\nBakaSU / ReSukiSU 提供 ko 基线\nKernelSU 提供 root 方案\nSukiSU Nova 提供管理器\nHOneClick 提供符号重定位参考</string>
     <string name="browser_not_found">未找到浏览器</string>

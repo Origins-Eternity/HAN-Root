@@ -184,8 +184,8 @@ fun HanRootApp(
                 }
                 val topBarSubtitle = when (state.currentTab) {
                     0 -> stringResource(R.string.exploit_name)
-                    1 -> if (state.logSubTab == 0) stringResource(R.string.log_live_tab) else stringResource(R.string.log_history_tab)
-                    2 -> stringResource(R.string.feature_lsp_card)
+                    1 -> stringResource(R.string.log_subtitle)
+                    2 -> stringResource(R.string.feature_subtitle)
                     else -> state.appVersionLabel
                 }
 

@@ -124,13 +124,15 @@ fun FeatureTab(
 
     val zygiskStatusText = when {
         !state.rootDone -> stringResource(R.string.lsposed_need_root)
-        zv.isEmpty() -> stringResource(R.string.lsposed_not_ready)
-        else -> "$zv（${stringResource(if (state.zygiskReady) R.string.feature_zygisk_loaded else R.string.need_soft_reboot)}）"
+        state.zygiskReady -> if (zv.isEmpty()) stringResource(R.string.ready)
+        else "$zv（${stringResource(R.string.ready)}）"
+        zv.isEmpty() -> stringResource(R.string.need_fix)
+        else -> "$zv（${stringResource(R.string.need_fix)}）"
     }
     val (zygAccent, zygBg, zygBadge) = when {
-        !state.rootDone || zv.isEmpty() -> Triple(semantics.neutral, semantics.neutralContainer, stringResource(R.string.lsposed_not_ready))
-        state.zygiskReady -> Triple(semantics.ok, semantics.okContainer, stringResource(R.string.feature_zygisk_loaded))
-        else -> Triple(semantics.warn, semantics.warnContainer, stringResource(R.string.need_soft_reboot))
+        !state.rootDone -> Triple(semantics.neutral, semantics.neutralContainer, stringResource(R.string.lsposed_not_ready))
+        state.zygiskReady -> Triple(semantics.ok, semantics.okContainer, stringResource(R.string.ready))
+        else -> Triple(semantics.warn, semantics.warnContainer, stringResource(R.string.need_fix))
     }
 
     val canFixLsp = state.rootDone && !state.lsposedActive && !state.lspFixing && !state.busy
@@ -249,8 +251,6 @@ fun FeatureTab(
                         // 网络图标随状态自动红/绿切换
                         accent = if (!state.rootDone) semantics.neutral
                         else if (state.netHealthy) semantics.ok else semantics.fail,
-                        valueColor = if (!state.rootDone) scheme.onSurface
-                        else if (state.netHealthy) semantics.ok else semantics.fail,
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     TelemetryRow(
@@ -261,11 +261,6 @@ fun FeatureTab(
                             true -> semantics.ok
                             false -> semantics.fail
                             null -> semantics.neutral
-                        },
-                        valueColor = when (state.netRouteOk) {
-                            true -> semantics.ok
-                            false -> semantics.fail
-                            null -> scheme.onSurface
                         },
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
@@ -282,7 +277,6 @@ fun FeatureTab(
                         label = stringResource(R.string.feature_net_conn),
                         value = state.netConn,
                         accent = netAccent,
-                        valueColor = netAccent,
                     )
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp)) {
                         Button(

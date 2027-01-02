@@ -4,7 +4,7 @@
     <string name="subtitle">5.15.194 / 5.15.180 / 5.10 kernels · KernelSU one-tap</string>
 
     <string name="nav_status">Home</string>
-    <string name="exploit_name">UAR · CVE-2026-143204</string>
+    <string name="exploit_name">CVE-2026-143204</string>
     <string name="nav_run">Log</string>
     <string name="nav_feature">Features</string>
     <string name="nav_settings">Settings</string>
@@ -110,6 +110,8 @@
     <string name="tip_6">Race failures are normal. Reboot and retry</string>
 
     <string name="card_log">Log</string>
+    <string name="log_subtitle">Feature log</string>
+    <string name="feature_subtitle">Basic features</string>
     <string name="btn_history_log">View history</string>
     <string name="history_log_title">History</string>
     <string name="history_log_empty">No past logs yet</string>
@@ -229,7 +231,7 @@ ko is a GPL-2.0 derivative; binaries are not distributed here. For research only
     <string name="about_section_license">License</string>
     <string name="about_section_disclaimer">Disclaimer</string>
     <string name="license_content">This project is licensed under Apache License 2.0 (AP2.0). You may use, modify and distribute it provided you retain the copyright and license notices and comply with all terms.\n\nThe bundled KernelSU ko is a GPL-2.0 derivative distributed under GPL-2.0.</string>
-    <string name="about_content">A one-click Android tool to obtain temporary root on Honor devices running 5.15.194 / 5.15.180 / 5.10 kernels and load KernelSU. Verified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more — see Compatibility.</string>
+    <string name="about_content">A one-click Android tool to obtain temporary root on Honor devices running 5.15.194 / 5.15.180 / 5.10 kernels and load KernelSU.\n\nVerified on Honor 90 / 90 GT / 90 Pro, 100 / 100 Pro, 200, 300, Magic4 / Magic4 Pro, Magic5 / Magic5 Pro, Magic V2, X60 GT and more.\n\nThis project is a technical research artifact intended only for personal use on your own devices. Please comply with local laws and your device\'s warranty terms.</string>
     <string name="thanks_title">Credits</string>
     <string name="thanks_content">UAR / CVE-2026-143204 upstream researchers\nGhostLock for methodology\nSakuramoe233/magic5-one-click-root for ko and BTF alignment\nBakaSU / ReSukiSU for ko baseline\nKernelSU for root solution\nSukiSU Nova for manager\nHOneClick for symbol relocation</string>
     <string name="browser_not_found">No browser found</string>
